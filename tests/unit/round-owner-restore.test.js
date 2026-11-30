@@ -105,6 +105,13 @@ it('keeps a replacement made in another tab through a stale autosave, pagehide a
     expect(localStorage.getItem(KEY)).toBe(other);
 });
 
+it('does not recreate a round ended in another tab when the scorer backgrounds the phone', () => {
+    bootAs('coach', snapshot('coach', 'student'));
+    localStorage.removeItem(KEY);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(localStorage.getItem(KEY)).toBeNull();
+});
+
 it('writes the confirmed replacement and restores it for the coach who started it', async () => {
     document.body.insertAdjacentHTML('beforeend', `
         <div id="oncourse-setup"></div><div id="oncourse-hub"></div>

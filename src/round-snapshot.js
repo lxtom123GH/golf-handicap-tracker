@@ -39,9 +39,10 @@ export function confirmRoundStart(newId) {
     return true;
 }
 
-export function canSaveRound(roundId) {
+export function canSaveRound(roundId, firstWritePending) {
     const saved = readRoundSnapshot();
-    if (saved !== undefined && (!saved?.activeRoundId || saved.activeRoundId === roundId)) return true;
+    if (saved?.activeRoundId === roundId) return true;
+    if (firstWritePending && saved !== undefined && !saved?.activeRoundId) return true;
     return replacement?.newId === roundId && replacement.oldId === saved?.activeRoundId;
 }
 

@@ -149,6 +149,8 @@ export function markRoundBackupUnsynced(key) {
     }
 }
 
+let firstWritePending = false;
+
 /**
  * Save current round state to localStorage
  */
@@ -156,7 +158,7 @@ export function saveRoundState() {
     const roundId = AppState.activeRoundId;
     // A background tab can still receive stateChange or pagehide after the
     // golfer confirmed a replacement elsewhere.
-    if (!roundId || !canSaveRound(roundId)) return;
+    if (!roundId || !canSaveRound(roundId, firstWritePending)) return;
 
     const stateToSave = {};
     PERSIST_FIELDS.forEach(field => {
@@ -168,22 +170,26 @@ export function saveRoundState() {
     // silently stopped being saved with no error and no UI change. Prune the
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
-    try {
+    const write = () => {
         writeRoundSnapshot(roundId, payload);
+        firstWritePending = false;
+    };
+    try {
+        write();
     } catch (e) {
         console.warn("[Persistence] Round state write failed; pruning backups and retrying.", e);
         // The flight recorder's small fallback copy is given up first, before
         // any round backup is pruned. It only exists when IndexedDB failed.
         if (releaseRecorderStorage()) {
             try {
-                writeRoundSnapshot(roundId, payload);
+                write();
                 console.log("[Persistence] Round state saved after releasing diagnostics storage.");
                 return;
             } catch { /* still full: prune backups below */ }
         }
         pruneRoundBackups(0);
         try {
-            writeRoundSnapshot(roundId, payload);
+            write();
         } catch (e2) {
             console.error("[Persistence] Round state STILL not saved — device storage is full.", e2);
             alert("Your phone's storage is full, so this round can no longer be saved automatically. Finish and save the round, or free up space.");
@@ -202,6 +208,7 @@ export function loadRoundState(uid = AppState.currentUser?.uid) {
     const saved = readRoundSnapshot();
     if (restoreDecision(saved, uid) !== 'present') return false;
 
+    firstWritePending = false;
     applyingSnapshot = true;
     try {
         for (const field of PERSIST_FIELDS) {
@@ -300,6 +307,9 @@ window.addEventListener('stateChange', (e) => {
     // Auto-save when round fields change
     if (PERSIST_FIELDS.includes(property)) {
         if (applyingSnapshot) return;
+        // Only a new round may create an empty slot. Once persisted, an
+        // empty slot means another tab ended the round.
+        if (property === 'activeRoundId') firstWritePending = Boolean(newValue);
         if (property === 'activeRoundId' && !newValue) {
             // Round ended
             if (readRoundSnapshot()?.activeRoundId === e.detail.oldValue) clearRoundState();
