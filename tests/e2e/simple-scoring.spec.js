@@ -87,6 +87,44 @@ test('Simple mode: start with a guest, score two players, Next/Prev keeps scores
     await expect(page.locator('#oc-group-scores .compact-score-card').nth(1).locator('.oc-score-value')).toHaveText('5');
 });
 
+test('two tabs cannot silently lose a stroke from the same live round', async ({ page, context }) => {
+    await registerFreshUser(page);
+    await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
+    await page.locator('#btn-mode-simple').click();
+    await page.locator('#btn-round-18').click();
+    await page.locator('#oc-course-select').selectOption({ label: 'Ashgrove GC' });
+    await page.locator('#btn-oc-start').click();
+    const plus = tab => tab.locator('#oc-group-scores .btn-grid-plus').first();
+    const saved = tab => tab.evaluate(() => {
+        const round = JSON.parse(localStorage.getItem('golf_round_state'));
+        return { id: round.activeRoundId, strokes: round.liveRoundGroups[0].scores[1] || 0 };
+    });
+    await expect(plus(page)).toBeVisible();
+    const { id } = await saved(page);
+    const other = await context.newPage();
+    await other.goto('/');
+    await expect(other.locator('#app-loading-cloak')).toHaveClass(/cloak-hidden/);
+    // An editable second card must keep BOTH accepted taps. A single-editor
+    // browser instead shows how to resume, without offering a stale card.
+    if (await plus(other).isVisible()) {
+        await Promise.all([plus(page).click(), plus(other).click()]);
+        expect(await saved(page)).toEqual({ id, strokes: 2 });
+    } else {
+        await other.locator('.tab-btn[data-target="tab-oncourse"]').click();
+        await expect(other.getByRole('status').filter({ hasText: /scoring in another tab/i })).toBeVisible();
+        await plus(page).click();
+        expect(await saved(page)).toEqual({ id, strokes: 1 });
+        await page.close();
+        await other.getByRole('button', { name: 'Resume saved round' }).click();
+        await expect(plus(other)).toBeVisible();
+        expect(await saved(other)).toEqual({ id, strokes: 1 });
+        await plus(other).click();
+    }
+    await other.reload();
+    await expect(other.locator('#app-loading-cloak')).toHaveClass(/cloak-hidden/);
+    expect(await saved(other)).toEqual({ id, strokes: 2 });
+});
+
 test('Simple mode: Finish opens the round summary with the shots counted', async ({ page }) => {
     await registerFreshUser(page);
     await page.locator('.tab-btn[data-target="tab-oncourse"]').click();

@@ -83,6 +83,9 @@ test('a second tab leaving an abandoned round keeps it off the phone', async ({ 
     await page.locator('#btn-wizard-cancel').click();
 
     const second = await context.newPage();
+    // A browser without Web Locks can still have two restored editors.
+    // Exercise the round-ID guard when this older client leaves the page.
+    await second.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }));
     await second.goto('/');
     await expect(second.locator('body')).toHaveClass(/round-active/);
     page.once('dialog', d => d.accept());

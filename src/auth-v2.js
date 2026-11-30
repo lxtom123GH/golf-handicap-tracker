@@ -454,7 +454,7 @@ async function runAuthGate(user) {
                         const feedTabBtn = document.getElementById('tab-btn-feed');
                         if (feedTabBtn) feedTabBtn.classList.remove('hidden');
                         // Roles and bootstrapping handled by individual modules
-                        if (initializeAppCallback) initializeAppCallback();
+                        if (initializeAppCallback) await initializeAppCallback();
 
                         // Security Heartbeat: Explicitly sync UI state
                         try {

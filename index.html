@@ -619,6 +619,10 @@
             <!-- Setup Screen -->
             <div id="oncourse-setup" class="card">
                 <h2 style="margin-bottom:20px;">⛳ Start New Round</h2>
+                <div id="oc-round-in-use" class="hidden">
+                    <p role="status"></p>
+                    <button type="button" class="btn btn-primary">Resume saved round</button>
+                </div>
 
                 <!-- Quick start reuses a saved round setup when it remains available. -->
                 <div id="oc-quick-start" class="oc-quick-start hidden" aria-labelledby="oc-quick-start-title">
