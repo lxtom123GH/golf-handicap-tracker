@@ -14,6 +14,7 @@ import { isGuestId } from '../guests.js';
 import { recordSetup } from '../last-setup.js';
 import { applyRememberedWakeLock } from '../wakelock.js';
 import { confirmRoundStart } from '../round-snapshot.js';
+import { claimRoundEditor, releaseRoundEditor } from '../round-editor.js';
 
 /**
  * "Add guest" — a golfer with no account, whose card still builds a handicap.
@@ -810,6 +811,7 @@ export function bindStartRound() {
             // Re-read the slot after the last await. Another tab may have
             // started a round while the handicap lookups were in flight.
             if (AppState.currentUser?.uid !== ownerUid) return;
+            if (!await claimRoundEditor() || AppState.currentUser?.uid !== ownerUid) return;
             const roundId = `round_${Date.now()}`;
             if (!confirmRoundStart(roundId)) return;
 
@@ -928,7 +930,10 @@ export function bindStartRound() {
             // Decision 12: re-apply a remembered keep-awake NOW, inside the
             // tap - after the awaits below the gesture has expired on iOS.
             wakeAtTap = applyRememberedWakeLock({ gesture: true }).catch(() => null);
-            inFlight = startRoundOnce().finally(() => { inFlight = null; });
+            inFlight = startRoundOnce().finally(() => {
+                if (!AppState.activeRoundId) releaseRoundEditor();
+                inFlight = null;
+            });
             return inFlight;
         };
         _startRound = startRound;

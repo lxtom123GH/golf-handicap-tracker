@@ -34,10 +34,10 @@ beforeEach(() => {
 });
 
 // Same order as the approved auth callback and bootstrapApplication.
-function bootAs(uid, json) {
+async function bootAs(uid, json) {
     AppState.currentUser = { uid };
     localStorage.setItem(KEY, json);
-    initializeAppRouting();
+    await initializeAppRouting();
     initNavigation();
     presentRestoredRound(uid);
 }
@@ -45,8 +45,8 @@ function bootAs(uid, json) {
 it.each([
     ['opted-out scorer', 'scorer', 'guest_sam'],
     ['coach who picked a student', 'coach', 'student'],
-])('restores the card and current-hole shots for the %s', (_, owner, player) => {
-    bootAs(owner, snapshot(owner, player));
+])('restores the card and current-hole shots for the %s', async (_, owner, player) => {
+    await bootAs(owner, snapshot(owner, player));
     expect(AppState.activeRoundId).toBe('round_1000');
     expect(AppState.currentHole).toBe(3);
     expect(AppState.liveRoundGroups).toMatchObject([{ uid: player, scores: { 1: 5 } }]);
@@ -60,9 +60,9 @@ it.each([
 it.each([
     ['a participant in another scorer’s round', 'coach', 'student', 'student'],
     ['an ambiguous legacy round', undefined, 'guest_sam', 'scorer'],
-])('leaves %s on disk and boots the preferred tab', (_, owner, player, uid) => {
+])('leaves %s on disk and boots the preferred tab', async (_, owner, player, uid) => {
     const json = snapshot(owner, player);
-    bootAs(uid, json);
+    await bootAs(uid, json);
     expect(AppState.activeRoundId).toBeNull();
     expect(AppState.currentLiveCompId).toBeNull();
     expect(AppState.currentLiveCompRules).toEqual([]);
@@ -73,17 +73,36 @@ it.each([
     expect(localStorage.getItem(KEY)).toBe(json);
 });
 
-it('restores a legacy round for a member without claiming it for them', () => {
-    bootAs('member', snapshot(undefined, 'member'));
+it('restores a legacy round for a member without claiming it for them', async () => {
+    await bootAs('member', snapshot(undefined, 'member'));
     expect(AppState.activeRoundId).toBe('round_1000');
     expect(document.body.classList.contains('round-active')).toBe(true);
     expect(AppState.roundOwnerUid).toBeNull();
 });
 
-it('drops a foreign round already in memory without erasing its snapshot', () => {
+it('releases the editor when ownership changes before presentation', async () => {
+    let released = false;
+    const locks = vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+        locks: { request: async (_name, _options, useLock) => {
+            await useLock({});
+            released = true;
+        } },
+    });
+    try {
+        await bootAs('coach', snapshot('coach', 'student'));
+        presentRestoredRound('student');
+        await Promise.resolve();
+        expect(released).toBe(true);
+        expect(JSON.parse(localStorage.getItem(KEY)).activeRoundId).toBe('round_1000');
+    } finally {
+        locks.mockRestore();
+    }
+});
+
+it('drops a foreign round already in memory without erasing its snapshot', async () => {
     AppState.currentUser = { uid: 'coach' };
     localStorage.setItem(KEY, snapshot('coach', 'student'));
-    initializeAppRouting();
+    await initializeAppRouting();
     const saved = localStorage.getItem(KEY);
     presentRestoredRound('student');
     expect(AppState.activeRoundId).toBeNull();
@@ -93,8 +112,8 @@ it('drops a foreign round already in memory without erasing its snapshot', () =>
     expect(localStorage.getItem(KEY)).toBe(saved);
 });
 
-it('keeps a replacement made in another tab through a stale autosave, pagehide and cleanup', () => {
-    bootAs('coach', snapshot('coach', 'student'));
+it('keeps a replacement made in another tab through a stale autosave, pagehide and cleanup', async () => {
+    await bootAs('coach', snapshot('coach', 'student'));
     const other = JSON.stringify({ activeRoundId: 'round_2000', roundOwnerUid: 'other' });
     localStorage.setItem(KEY, other);
     AppState.currentHole = 4;
@@ -105,8 +124,8 @@ it('keeps a replacement made in another tab through a stale autosave, pagehide a
     expect(localStorage.getItem(KEY)).toBe(other);
 });
 
-it('does not recreate a round ended in another tab when the scorer backgrounds the phone', () => {
-    bootAs('coach', snapshot('coach', 'student'));
+it('does not recreate a round ended in another tab when the scorer backgrounds the phone', async () => {
+    await bootAs('coach', snapshot('coach', 'student'));
     localStorage.removeItem(KEY);
     window.dispatchEvent(new Event('pagehide'));
     expect(localStorage.getItem(KEY)).toBeNull();
@@ -143,7 +162,7 @@ it('writes the confirmed replacement and restores it for the coach who started i
     AppState.roundOwnerUid = null;
     AppState.liveRoundGroups = [];
     document.body.className = '';
-    bootAs('coach', saved);
+    await bootAs('coach', saved);
     expect(AppState.activeRoundId).toBe(newId);
     expect(document.body.classList.contains('round-active')).toBe(true);
 });

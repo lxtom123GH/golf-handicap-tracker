@@ -3,6 +3,7 @@
 // LocalStorage Persistence for AppState
 // ==========================================
 import { AppState } from './state.js';
+import { claimRoundEditor, releaseRoundEditor } from './round-editor.js';
 import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, writeRoundSnapshot } from './round-snapshot.js';
@@ -235,6 +236,7 @@ export function forgetRoundInMemory() {
         for (const [field, value] of roundDefaults) AppState[field] = structuredClone(value);
     } finally {
         applyingSnapshot = false;
+        releaseRoundEditor();
     }
 }
 
@@ -242,11 +244,12 @@ export function forgetRoundInMemory() {
  * The approved auth callback bootstraps routing before round listeners and
  * tab selection. Presentation runs after the navigation handlers are bound.
  */
-export function initializeAppRouting() {
-    const hasActiveRound = loadRoundState();
-    if (hasActiveRound) {
-        console.log("[Persistence] Active round hydrated; presentation deferred until the approved session is confirmed (BL-UX-11).");
-    }
+export async function initializeAppRouting() {
+    const uid = AppState.currentUser?.uid;
+    if (restoreDecision(readRoundSnapshot(), uid) !== 'present') return;
+    if (!await claimRoundEditor()) return;
+    // Another tab may have finished the round while the lock was requested.
+    if (AppState.currentUser?.uid !== uid || !loadRoundState(uid)) releaseRoundEditor();
 }
 
 /**
@@ -313,6 +316,7 @@ window.addEventListener('stateChange', (e) => {
         if (property === 'activeRoundId' && !newValue) {
             // Round ended
             if (readRoundSnapshot()?.activeRoundId === e.detail.oldValue) clearRoundState();
+            releaseRoundEditor();
         } else if (AppState.activeRoundId) {
             // Only save if an active round is ongoing
             saveRoundState();
