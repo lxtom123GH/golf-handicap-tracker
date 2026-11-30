@@ -231,9 +231,8 @@ describe('D30: shot-list writes go through mutateList (D-03)', () => {
     it('editing a shot reaches the round snapshot even when nothing else saves', async () => {
         AppState.currentHoleShots = [{ id: 's1', hole: 1, shotNumber: 1, club: 'Driver' }];
         me().scores[1] = 1;
-        localStorage.clear();
         AppState.currentShotData = { id: 's1', hole: 1, shotNumber: 1, club: '3 Wood' };
-        localStorage.clear(); // only the edit's own write may fill it
+        expect(snapshot().currentHoleShots[0].club).toBe('Driver');
         await Promise.race([saveShotData(), settle()]);
         expect(snapshot()?.currentHoleShots?.[0]?.club).toBe('3 Wood');
     });
