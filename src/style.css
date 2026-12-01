@@ -111,6 +111,24 @@ body {
     font-size: var(--text-100);
 }
 
+#player-select,
+#btn-manage-coaches,
+#explainer-handicaps > summary {
+    min-height: 44px;
+}
+
+#explainer-handicaps > summary {
+    padding-block: 0.7rem;
+}
+
+@media (max-width: 600px) {
+    #tab-whs .player-management-bar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-8);
+    }
+}
+
 .btn-sm {
     padding: 8px 16px;
     font-size: var(--text-090);

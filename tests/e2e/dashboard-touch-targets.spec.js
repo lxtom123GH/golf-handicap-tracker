@@ -79,3 +79,20 @@ test('Coach can open the athlete, reach the note action and return to the roster
     await page.locator('#btn-coach-back').click();
     await expectTouchTargets(view, 1);
 });
+
+test('Handicap controls give the golfer room to select a player and open explanations', async ({ page }, info) => {
+    await openTab(page, 'player', 'whs');
+    const selector = page.locator('#player-select');
+    const [player] = await findDocs('users', 'email', personas.player.email);
+    await expect(selector).toHaveValue(player._id);
+    await capture(page.locator('#tab-whs .player-management-bar'), info, 'player-bar');
+    await page.locator('#btn-manage-coaches').click();
+    await expect(page.locator('#manage-coaches-container')).toBeVisible();
+    await page.locator('#btn-close-coaches').click();
+    const explainer = page.locator('#explainer-handicaps');
+    await explainer.locator('summary').click();
+    await expect(explainer.getByText('score differential', { exact: true })).toBeVisible();
+    await explainer.locator('summary').click();
+    await capture(page.locator('#index-explainer-section'), info, 'handicap-help');
+    await expectTouchTargets(page.locator('#player-select, #btn-manage-coaches, #explainer-handicaps > summary'), 3);
+});
