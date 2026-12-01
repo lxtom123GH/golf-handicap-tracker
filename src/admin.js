@@ -6,6 +6,7 @@
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
 import { escapeHtml } from './escape.js';
+import { convertStablefordToAGS } from './stableford-score.js';
 
 window.refreshAdminDashboard = async () => {
     if (!window.currentUserIsAdmin) return;
@@ -194,13 +195,18 @@ export function bindAdminInvite() {
                 let gross = parseFloat(row.adjustedGross);
                 const cr = parseFloat(row.courseRating);
                 const sr = parseFloat(row.slopeRating);
-                const holes = parseInt(row.holes) || 18;
+                const holes = Number(row.holes || 18);
+                if (holes !== 9 && holes !== 18) {
+                    errors++;
+                    continue;
+                }
 
                 if (isNaN(gross) && row.stablefordPoints && row.dailyHandicap) {
                     const stbf = parseInt(row.stablefordPoints);
                     const dh = parseInt(row.dailyHandicap);
-                    const par = parseInt(row.par) || 72;
-                    if (!isNaN(stbf) && !isNaN(dh)) gross = par + dh + 36 - stbf;
+                    // Keep the historic 18-hole default. A nine needs its own par.
+                    const par = Number(row.par || (holes === 18 ? 72 : NaN));
+                    if (Number.isInteger(par) && par > 0) gross = convertStablefordToAGS(stbf, dh, par, holes);
                 }
                 if (!row.date || !row.course || isNaN(gross) || isNaN(cr) || isNaN(sr)) {
                     errors++;
@@ -210,7 +216,7 @@ export function bindAdminInvite() {
                 try {
                     await addDoc(collection(db, 'whs_rounds'), {
                         uid: targetUid, course: row.course, rating: cr, slope: sr,
-                        adjustedGross: gross, holes, notCounting: row.isCounting === 'false',
+                        adjustedGross: gross, holes, holesPlayed: holes, notCounting: row.isCounting === 'false',
                         date: new Date(row.date), importedAt: serverTimestamp()
                     });
                     imported++;
