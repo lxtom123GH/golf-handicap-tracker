@@ -1,5 +1,7 @@
+import axe from 'axe-core';
 import { expect, test } from '@playwright/test';
-import { seedUxHarnessFixtures, UX_HARNESS_PASSWORD, UX_HARNESS_PERSONAS as personas } from './helpers/emulator.js';
+import { findDocs, seedUxHarnessFixtures, UX_HARNESS_PASSWORD, UX_HARNESS_PERSONAS as personas,
+    writeDocFields } from './helpers/emulator.js';
 
 test.beforeAll(seedUxHarnessFixtures);
 
@@ -37,4 +39,43 @@ test('Admin quota and import controls support touch and recover from missing inp
     const controls = pending.getByRole('spinbutton').or(page.locator('#admin-preapprove-form button, ' +
         '#btn-download-csv-template, #btn-import-csv, #excel-file-input'));
     await expectTouchTargets(controls, 5);
+});
+
+test('Coach can open the athlete, reach the note action and return to the roster at touch size', async ({ page }, info) => {
+    const [coach] = await findDocs('users', 'email', personas.coach.email);
+    const athlete = 'Roster athlete ' + info.project.name;
+    const uid = 'roster-target-' + info.project.name;
+    await writeDocFields('users/' + uid, { uid, displayName: athlete, isApproved: true, coaches: [coach._id] });
+    await openTab(page, 'coach', 'coach');
+    const card = page.locator('.coach-roster-card').filter({ hasText: athlete });
+    const view = card.getByRole('button', { name: 'View' });
+    await capture(card, info, 'roster-card');
+    await view.click();
+    await expect(page.locator('#coach-view-name')).toHaveText(athlete);
+    const noteCard = page.locator('#btn-save-coach-note').locator('..');
+    await capture(noteCard, info, 'athlete-note');
+    if (page.viewportSize().width <= 900) {
+        const grid = await page.locator('#coach-player-view .dashboard-grid').boundingBox();
+        const note = await noteCard.boundingBox();
+        expect(note.width).toBeGreaterThanOrEqual(grid.width - 1);
+    }
+    await expectTouchTargets(page.locator('#btn-coach-back, #btn-save-coach-note'), 2);
+    const messages = [
+        page.locator('#coach-shot-dispersion p').filter({ hasText: 'No detailed shots match' }),
+        page.locator('#coach-drill-impact p').filter({ hasText: 'No drills assigned yet' }),
+    ];
+    for (const message of messages) {
+        await expect(message).toBeVisible();
+        const [background, foreground] = await message.evaluate(el => [
+            getComputedStyle(el.closest('.card')).backgroundColor, getComputedStyle(el).color,
+        ]);
+        const { Color, getContrast } = axe.commons.color;
+        const bg = new Color();
+        const fg = new Color();
+        bg.parseRgbString(background);
+        fg.parseRgbString(foreground);
+        expect.soft(getContrast(bg, fg), await message.textContent()).toBeGreaterThanOrEqual(4.5);
+    }
+    await page.locator('#btn-coach-back').click();
+    await expectTouchTargets(view, 1);
 });

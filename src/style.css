@@ -372,6 +372,17 @@ body {
     background-color: #ced4da;
 }
 
+.coach-roster-card .athlete-view-btn,
+#btn-coach-back,
+#btn-save-coach-note {
+    min-height: 44px;
+}
+
+/* A two-column span would create an implicit track in the single-column dashboard. */
+@media (max-width: 900px) {
+    #coach-player-view .two-span { grid-column: 1 / -1; }
+}
+
 #coach-player-view h3 + .section-desc {
     margin-top: 0;
 }
