@@ -161,6 +161,7 @@ function listenToCompetitions() {
  *  archive filter (BL-4.12). */
 function rebuildCompSelects() {
     if (!UI.compSelect) return;
+    const previousLink = UI.ocLinkComp?.selectedOptions[0];
     UI.compSelect.innerHTML = '<option value="" disabled selected>-- Select a Competition --</option>';
     if (UI.ocLinkComp) {
         UI.ocLinkComp.innerHTML = '<option value="">-- No Competition Linked --</option>';
@@ -187,7 +188,9 @@ function rebuildCompSelects() {
 
         // On-course link dropdown: never offer archived comps for NEW rounds.
         if (UI.ocLinkComp && !data.archived) {
-            UI.ocLinkComp.appendChild(opt.cloneNode(true));
+            const link = opt.cloneNode(true);
+            link.selected = data.id === previousLink?.value;
+            UI.ocLinkComp.appendChild(link);
         }
 
         // Template select (archived comps still make fine templates)
@@ -199,6 +202,14 @@ function rebuildCompSelects() {
             tmplSelect.appendChild(opt3);
         }
     });
+
+    // Only rebuild the quick-add checkboxes if their selection or roster changed.
+    if (previousLink?.value) {
+        const currentLink = UI.ocLinkComp.selectedOptions[0];
+        if (currentLink.value !== previousLink.value || currentLink.dataset.regulars !== previousLink.dataset.regulars) {
+            UI.ocLinkComp.dispatchEvent(new Event('change'));
+        }
+    }
 
     // Restore active selection if it still exists in the filtered list
     if (activeCompId) {
