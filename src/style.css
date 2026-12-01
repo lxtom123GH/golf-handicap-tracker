@@ -605,6 +605,17 @@ body {
     flex-shrink: 0;
 }
 
+.auth-card .btn,
+.auth-card a,
+#btn-logout {
+    min-height: 44px;
+}
+
+.auth-card a {
+    display: inline-flex;
+    align-items: center;
+}
+
 /* Keep tall registration cards scrollable instead of centring the top
    outside the viewport when text is enlarged or the keyboard is open. */
 @media (max-height: 760px) {
@@ -734,7 +745,8 @@ body {
        scrollable container handles enlarged text rather than truncating
        every destination when the user doubles their font size. */
     flex: 1 0 auto;
-    min-width: min-content;
+    min-width: 44px;
+    min-height: 44px;
     display: flex;
     flex-direction: column;
     align-items: center;
