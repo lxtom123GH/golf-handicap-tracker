@@ -18,7 +18,7 @@ const RANGES = [[0, 'All time'], [90, '90 days'], [30, '30 days']];
 export async function aggregateShotPatterns(uid) {
     const dispEl = document.getElementById('coach-shot-dispersion');
     if (!dispEl) return;
-    dispEl.innerHTML = '<p style="color:#94a3b8;">Analysing shot history… Please wait.</p>';
+    dispEl.innerHTML = '<p style="color:var(--text-muted);">Analysing shot history… Please wait.</p>';
 
     try {
         // Fresh fetch on every dashboard open; the cache exists so filter
@@ -60,7 +60,7 @@ function renderShotPatterns(uid, dispEl) {
             </div>`;
 
         if (!shots.length) {
-            dispEl.innerHTML = filterBar + '<p style="color:#94a3b8;">No detailed shots match these filters. Try All and All time, or record shots in Detailed mode.</p>';
+            dispEl.innerHTML = filterBar + '<p style="color:var(--text-muted);">No detailed shots match these filters. Try All and All time, or record shots in Detailed mode.</p>';
             bindDispersionFilters(uid, dispEl);
             return;
         }
