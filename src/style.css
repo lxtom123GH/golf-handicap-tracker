@@ -358,6 +358,51 @@ body {
     background-color: #ced4da;
 }
 
+#coach-player-view h3 + .section-desc {
+    margin-top: 0;
+}
+
+.dispersion-filters {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+}
+
+.dispersion-filters [role="group"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+@media (max-width: 520px) {
+    .dispersion-filters [role="group"] {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+    }
+}
+
+.dispersion-filters button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--card-bg);
+    color: #475569;
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dispersion-filters button[aria-pressed="true"] {
+    border-color: #1e3c72;
+    background: #1e3c72;
+    color: white;
+}
+
 .btn-text {
     background: none;
     color: var(--danger);
