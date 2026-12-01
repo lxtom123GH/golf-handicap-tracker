@@ -308,6 +308,20 @@ body {
     font-size: 1rem;
 }
 
+.oc-mode-btn,
+.oc-roundtype-btn,
+#oc-course-stats input,
+#oc-dh-override,
+#oc-guest-name,
+#btn-oc-add-guest,
+#explainer-course-ratings > summary {
+    min-height: 44px;
+}
+
+#explainer-course-ratings > summary {
+    padding-block: 0.7rem;
+}
+
 .form-group small {
     color: var(--text-muted);
     font-size: 0.75rem;
