@@ -3864,6 +3864,15 @@ body.play-mode.round-active #footer-version { visibility: hidden; }
 .admin-user-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .admin-user-toggle input { width: 20px; height: 20px; margin: 0; flex: none; }
 .admin-user-quota { display: flex; flex-direction: column; gap: 4px; }
+.admin-user-quota input,
+#admin-preapprove-form button,
+#btn-download-csv-template,
+#btn-import-csv,
+#excel-file-input::file-selector-button {
+    min-height: 44px;
+}
+#admin-preapprove-form button { width: auto; }
+#btn-download-csv-template { display: inline-flex; align-items: center; }
 .admin-user-field { font-size: 0.8rem; font-weight: 700; }
 @media (max-width: 600px) {
     #tab-admin .dashboard-grid > .card { min-width: 0; grid-column: 1 / -1; }
