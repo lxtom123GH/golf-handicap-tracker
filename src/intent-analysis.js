@@ -85,6 +85,8 @@ export function summariseClub(shots) {
     const club = (shots && shots.length && shots[0].club) || '';
 
     const planned = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
+    // Compare like-for-like flights. Endpoint-only plans still belong in the planned totals.
+    const observedPlans = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
     const executed = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
     const longs = [], rights = [];
     let n = 0;
@@ -106,8 +108,14 @@ export function summariseClub(shots) {
             const exec = (shot.derived && shot.derived.startLine)
                 ? shot.derived
                 : classifyCurve(shot.lineActual);
-            if (exec.startLine in executed.startLine) executed.startLine[exec.startLine]++;
-            if (exec.shape in executed.shape) executed.shape[exec.shape]++;
+            if (exec.startLine in executed.startLine) {
+                executed.startLine[exec.startLine]++;
+                if (plan.startLine in observedPlans.startLine) observedPlans.startLine[plan.startLine]++;
+            }
+            if (exec.shape in executed.shape) {
+                executed.shape[exec.shape]++;
+                if (plan.shape in observedPlans.shape) observedPlans.shape[plan.shape]++;
+            }
         }
 
         // Finish offset: prefer the stored (possibly GPS-measured) offset,
@@ -121,7 +129,7 @@ export function summariseClub(shots) {
 
     const summary = {
         club, n,
-        planned, executed,
+        planned, observedPlans, executed,
         finish: { meanLongM: mean(longs), meanRightM: mean(rights), sdLongM: sd(longs), sdRightM: sd(rights) },
         sentence: '',
     };
@@ -147,10 +155,14 @@ export function sentenceFor(summary) {
         return `Log ${MIN_SHOTS_FOR_PATTERN} ${summary?.club || 'club'} shots with both lines to see your pattern.`;
     }
     const phrase = (word) => (word === 'hit it straight' ? 'hit it straight' : `${word} it`);
-    const pStart = START_WORD[modeOf(summary.planned.startLine)] || 'centre';
-    const pShape = SHAPE_WORD[modeOf(summary.planned.shape)] || 'swing it';
-    const eStart = START_WORD[modeOf(summary.executed.startLine)] || 'centre';
-    const eShape = SHAPE_WORD[modeOf(summary.executed.shape)] || 'swing it';
+    const planned = summary.observedPlans || summary.planned;
+    const pStart = START_WORD[modeOf(planned.startLine)];
+    const pShape = SHAPE_WORD[modeOf(planned.shape)];
+    const eStart = START_WORD[modeOf(summary.executed.startLine)];
+    const eShape = SHAPE_WORD[modeOf(summary.executed.shape)];
+    if (!pStart || !pShape || !eStart || !eShape) {
+        return 'Log shots with both flight lines to compare planned and executed shape.';
+    }
     if (pStart === eStart && pShape === eShape) {
         return `You do what you plan: start ${pStart}, ${pShape}.`;
     }
