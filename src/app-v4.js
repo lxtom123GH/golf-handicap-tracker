@@ -179,6 +179,11 @@ export function bindWHSForm() {
     let previousRoundEntryPlayerId = null;
 
     if (UI.addRoundForm) {
+        const form = UI.addRoundForm;
+        window.addEventListener('stateChange', ({ detail }) => {
+            if (detail.property !== 'currentUser' || detail.oldValue?.uid === detail.newValue?.uid) return;
+            form.querySelectorAll('[data-round-retry-owner]').forEach(row => row.remove());
+        });
         const courseSelect = document.getElementById('course-select');
         const dateInput = document.getElementById('date');
         // Default to today and cap there, matching the on-course picker. Both
@@ -515,6 +520,8 @@ export function bindWHSForm() {
 
         UI.addRoundForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const btn = e.target.querySelector('button[type="submit"]');
+            if (btn.disabled) return;
 
             if (AppState.viewingPlayerId !== AppState.currentUser.uid) {
                 alert("You can only log rounds for your own account.");
@@ -584,7 +591,6 @@ export function bindWHSForm() {
                 return;
             }
 
-            const btn = e.target.querySelector('button[type="submit"]');
             btn.disabled = true;
             btn.textContent = 'Saving...';
 
@@ -600,26 +606,51 @@ export function bindWHSForm() {
                 : `Course rating / slope don't look right for a ${holesPlayed}-hole round`;
             const notCounting = !document.getElementById('is-counting').checked || !!ratingReason;
 
+            const uid = AppState.currentUser.uid;
+            let retryRow;
+            const onQueued = async (acknowledged, retry) => {
+                showRoundSaveToast('Round queued. Waiting for sync confirmation.');
+                try {
+                    await acknowledged;
+                } catch {
+                    if (AppState.currentUser?.uid !== uid) return;
+                    if (!retryRow) {
+                        retryRow = document.createElement('p');
+                        retryRow.dataset.roundRetryOwner = uid;
+                        retryRow.textContent = `Could not save ${course} on ${datePlayed} (score ${score}). `;
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.dataset.retryRound = '';
+                        button.className = 'btn btn-secondary btn-sm';
+                        button.textContent = 'Retry save';
+                        button.onclick = async () => {
+                            if (button.disabled || AppState.currentUser?.uid !== uid) return;
+                            button.disabled = true;
+                            try { await onQueued(Promise.resolve().then(retry), retry); }
+                            finally { button.disabled = false; }
+                        };
+                        retryRow.append(button);
+                        UI.addRoundForm.prepend(retryRow);
+                    }
+                    showRoundSaveToast('Could not save your round. Open Log a past round to retry.');
+                    return;
+                }
+                retryRow?.remove();
+                if (AppState.currentUser?.uid === uid) showRoundSaveToast(ratingReason
+                    ? `Round saved, but not counted: ${ratingReason}.`
+                    : 'Round saved to your WHS record.');
+            };
             const success = await addRound(course, rating, slope, score, stats, notCounting,
-                { holesPlayed, datePlayed, notCountingReason: ratingReason });
+                { holesPlayed, datePlayed, notCountingReason: ratingReason, onQueued });
 
             if (!success) {
                 alert("Failed to log round. Ensure fields are filled.");
             } else {
-                // F-9: the write is queued, not acknowledged. Offline that is
-                // still a save — Firestore replays it on reconnect — but the
-                // player is entitled to know which of the two happened.
-                if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-                    alert("Round saved on this device. It will sync to your record when you're back online — don't enter it again.");
-                }
                 UI.addRoundForm.reset();
                 courseSelect.dispatchEvent(new Event('change'));
                 document.querySelector('input[value="hole-by-hole"]').click(); // Reset to default mode
                 UI.addRoundContainer.classList.add('hidden'); // close the modal after a successful save
                 previousRoundEntryPlayerId = null;
-                showRoundSaveToast(ratingReason
-                    ? `Round saved, but not counted: ${ratingReason}.`
-                    : 'Round saved to your WHS record.');
             }
 
             btn.disabled = false;
