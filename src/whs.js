@@ -769,9 +769,10 @@ export function syncStartingIndexButton(calculatedIndex, shownIndex = null, esta
  * @param {boolean} [notCounting=false] - Whether the round is excluded from the handicap index.
  * @param {Object} [opts] - visibility, holesPlayed and the date played.
  * @param {string} [opts.datePlayed] - The YYYY-MM-DD day from the form's Date Played.
- * @returns {Promise<boolean>} Success status.
+ * @param {Function} [opts.onQueued] - Observe the acknowledgement and retry the same document.
+ * @returns {Promise<boolean>} Whether the SDK accepted the write locally.
  */
-export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null } = {}) {
+export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null, onQueued } = {}) {
     try {
         // PRODUCT SWEEP 2026-09-10 F-8: the "Log a past round" form has a
         // REQUIRED Date Played that nothing read, and this wrote the moment of
@@ -816,13 +817,12 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
         // addDoc mints a new id every time, that produced a DUPLICATE round the
         // moment signal returned.
         //
-        // The document is durable in Firestore's own IndexedDB queue the instant
-        // it is handed over, so the honest answer is "saved" as soon as the
-        // write is issued. Minting the id client-side (doc(collection(...)))
-        // needs no network and makes the write idempotent, which is why the
-        // on-course save survives a double tap and this did not.
+        // Reuse both the reference and the captured card if the server refuses it.
         const ref = doc(collection(db, "whs_rounds"));
-        setDoc(ref, roundData).catch(e => console.error("Cloud Save Fail (addRound):", e));
+        const write = () => setDoc(ref, roundData);
+        const acknowledged = write();
+        if (onQueued) onQueued(acknowledged, write);
+        else acknowledged.catch(e => console.error("Cloud Save Fail (addRound):", e));
         return true;
     } catch (e) {
         console.error("Error adding document: ", e);
