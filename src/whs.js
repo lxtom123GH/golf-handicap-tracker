@@ -24,6 +24,7 @@ import { isValidRound, isCountingRound, appExcludedReason } from './round-validi
 export { expectedNineDifferential, roundDifferential };
 
 let unsubscribeWHS = null;
+let whsListenerVersion = 0;
 
 // Core WHS Math
 /**
@@ -422,16 +423,19 @@ export async function fetchIndexHistory(uid) {
  * Automatically recalculates the handicap index on every data change.
  */
 export function listenToWHSRounds() {
+    const version = ++whsListenerVersion;
+    const viewed = AppState.viewingPlayerId;
+    let latestSnapshot;
     if (unsubscribeWHS) unsubscribeWHS();
 
-    if (AppState.viewingPlayerId === null) {
+    if (viewed === null) {
         AppState.currentRounds = [];
         return;
     }
 
     const q = query(
         collection(db, "whs_rounds"),
-        where("uid", "==", AppState.viewingPlayerId),
+        where("uid", "==", viewed),
         orderBy("date", "desc")
     );
 
@@ -442,6 +446,11 @@ export function listenToWHSRounds() {
     document.getElementById('btn-set-start-index')?.classList.add('hidden');
 
     unsubscribeWHS = onSnapshot(q, async (snapshot) => {
+        latestSnapshot = snapshot;
+        // Unsubscribing stops deliveries. Reads already started by a callback
+        // can still finish after a newer snapshot or a replacement listener.
+        const isCurrent = () => version === whsListenerVersion && latestSnapshot === snapshot
+            && AppState.viewingPlayerId === viewed;
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
 
         const newRounds = [];
@@ -449,12 +458,8 @@ export function listenToWHSRounds() {
             newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() }));
         });
 
-        const viewed = AppState.viewingPlayerId;
         const { lowHI, priorHI, established } = await fetchLowHI(viewed);
-        // A coach who switched players while the profile read was pending: this
-        // snapshot is for the previous player. Applying it would show their index
-        // (and could publish it to the coach's own profile).
-        if (AppState.viewingPlayerId !== viewed) return;
+        if (!isCurrent()) return;
         const { index, usedIds, details } = calculateIndex(newRounds, lowHI, priorHI, established);
         _lastCalculated = { uid: viewed, index };
         // Until the rounds establish one, the index on the profile (a declared
@@ -476,7 +481,7 @@ export function listenToWHSRounds() {
         // as a scratch golfer (F-4); a declared starting index set through the
         // dashboard field stays untouched until 54 counting holes establish one.
         if (index != null && AppState.currentUser && AppState.viewingPlayerId === AppState.currentUser.uid) {
-            updateUserHandicapIndexArray(index);
+            updateUserHandicapIndexArray(index, isCurrent);
         }
     }, (err) => {
         console.error("WHS Listen Error:", err);
@@ -589,14 +594,16 @@ function announceIndexHistoryChanged() {
  * so it only lands while the old rules are live.
  *
  * @param {string} index - The current 1-decimal handicap index string.
+ * @param {() => boolean} isCurrent - Whether the originating snapshot still applies.
  */
-async function updateUserHandicapIndexArray(index) {
+async function updateUserHandicapIndexArray(index, isCurrent) {
     if (!AppState.currentUser) return;
     try {
         const uid = AppState.currentUser.uid;
         const profRef = doc(db, "profiles", uid);
         const privRef = doc(db, ...privateHandicapPath(uid));
         const [privRead, profRead] = await Promise.allSettled([getDoc(privRef), getDoc(profRef)]);
+        if (!isCurrent() || AppState.currentUser?.uid !== uid) return;
         if (profRead.status === 'rejected') throw profRead.reason;
         // The private doc refused outright: the old rules are still live (the
         // client deploys first). The legacy field is the only store they allow.
@@ -639,6 +646,7 @@ async function updateUserHandicapIndexArray(index) {
         if (publish) announceIndexHistoryChanged();
 
         const [privResult, profResult] = await Promise.allSettled([privWrite, profWrite]);
+        if (!isCurrent() || AppState.currentUser?.uid !== uid) return;
         if (profResult.status === 'rejected') console.error("Failed to update profile handicap index:", profResult.reason);
         if (privResult.status === 'rejected') {
             console.error("Failed to write private index history:", privResult.reason);
