@@ -20,6 +20,17 @@
 export const SHOT_ENTRY_PREFS = ['draw', 'buttons', 'both', 'map'];
 export const DEFAULT_SHOT_ENTRY = 'map';
 
+export function nextStrokeNumber(shots, hole) {
+    let next = 1;
+    for (const shot of shots || []) {
+        if (shot.planned || (shot.hole != null && shot.hole !== hole)) continue;
+        const penalties = shot.penalty === 'Local Rule (Fairway Drop)' ? 2 : Number(Boolean(shot.penalty));
+        const number = Number.isInteger(shot.shotNumber) ? shot.shotNumber : next;
+        next = Math.max(next, number + 1 + penalties);
+    }
+    return next;
+}
+
 export function normaliseShotEntry(pref) {
     return SHOT_ENTRY_PREFS.includes(pref) ? pref : DEFAULT_SHOT_ENTRY;
 }

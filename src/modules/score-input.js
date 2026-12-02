@@ -20,7 +20,7 @@ import { createCapture, GPS_POLICY } from "../gps-capture.js";
 // S1 Part A geometry: derive startLine/shape/missPattern from the swipes.
 import { classifyCurve, missPatternFrom } from "../shot-shape.js";
 import { classifyCaptureRole, expectedStartXY } from "../shot-start.js";
-import { shotEntryVisibility } from "../shot-entry.js";
+import { nextStrokeNumber, shotEntryVisibility } from "../shot-entry.js";
 import { trackWrite } from "../diagnostics/recorder.js";
 // S11: the step line, button labels and captions are pure functions of the shot.
 import { wizardStepText, shotButtons, modeCaption, trackButtonLabel, loggedToast, undoCardText } from "../wizard-flow.js";
@@ -921,7 +921,7 @@ function _beginCapture() {
 function flowState() {
     const d = AppState.currentShotData || {};
     return {
-        shotNumber: d.shotNumber || (AppState.currentHoleShots?.length || 0) + 1,
+        shotNumber: d.shotNumber || nextStrokeNumber(AppState.currentHoleShots, AppState.currentHole),
         hasIntended: !!(d.lineIntended && d.lineIntended.length >= 2),
         hasActual: !!(d.lineActual && d.lineActual.length >= 2),
         flightUnseen: !!d.flightUnseen,
@@ -1037,7 +1037,7 @@ export function startNewShotInput(forcedShotNum = null) {
         const pending = pendingPlannedShot();
         if (pending) { loadExistingShotData(pending.id, { mapFirst: mapFirstWanted(), playDefaults: true }); return; }
     }
-    const shotNum = forcedShotNum || (AppState.currentHoleShots?.length || 0) + 1;
+    const shotNum = forcedShotNum || nextStrokeNumber(AppState.currentHoleShots, AppState.currentHole);
     AppState.currentShotData = newShotData(shotNum);
     resetCurveUndo(); // D29: a new shot starts with an empty line history
 
@@ -1635,7 +1635,7 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
     dismissUndoCard();
     // A plan saved from the wizard for this hole is the shot being logged.
     const pending = pendingPlannedShot();
-    const d = pending ? { ...pending } : newShotData((AppState.currentHoleShots?.length || 0) + 1);
+    const d = pending ? { ...pending } : newShotData(nextStrokeNumber(AppState.currentHoleShots, AppState.currentHole));
     if (club) d.club = club;
     if (Array.isArray(intended) && intended.length >= 2) d.lineIntended = toObjs(intended);
     d.lineActual = toObjs(actual);
