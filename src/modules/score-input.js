@@ -432,7 +432,22 @@ async function syncShotLineOverlay() {
         delete d.planId;
     }
     const useBtn = document.getElementById('btn-line-use-plan');
-    if (useBtn) useBtn.classList.toggle('hidden', !planLine);
+    if (useBtn) {
+        useBtn.classList.toggle('hidden', !planLine);
+        // Bind the plan and its frame to this mount. A newer mount may still be loading.
+        useBtn.onclick = () => {
+            if (!planLine || seq !== _mountSeq || !_lineCtl) return;
+            const { origin, bearing } = _lineCtl.frame;
+            _lineCtl.setCurves({ intended: planLine });
+            AppState.currentShotData = {
+                ...AppState.currentShotData,
+                lineIntended: toObjs(planLine),
+                lineFrame: { origin: { lat: origin[0], lon: origin[1] }, bearing, courseSlug: slug, physicalHole: physical },
+            };
+            setLineMode('intended');
+            lineReadout();
+        };
+    }
     // S7: mount immediately with empty ghosts - the query is async and a
     // golfer can swipe the moment the canvas appears. loadGhosts applies via
     // setGhosts when it resolves (guarded against a re-mounted controller).
@@ -469,22 +484,6 @@ async function syncShotLineOverlay() {
                     controller.setGhosts({ ghosts: currentGhosts, ghostMode });
                 } else {
                     void syncShotLineOverlay();
-                }
-                return;
-            }
-            // S3: one tap for players who agree with the coach — the plan
-            // becomes the intended line (the same state a swipe would set).
-            if (e.target.closest('#btn-line-use-plan')) {
-                const planLine = planCache.get(planIdFor(slug, physical));
-                if (planLine && _lineCtl) {
-                    const d = { ...AppState.currentShotData };
-                    _lineCtl.setCurves({ intended: planLine });
-                    d.lineIntended = toObjs(planLine);
-                    const f = _lineCtl.frame;
-                    d.lineFrame = { origin: { lat: f.origin[0], lon: f.origin[1] }, bearing: f.bearing, courseSlug: slug, physicalHole: physical };
-                    AppState.currentShotData = d;
-                    setLineMode('intended');
-                    lineReadout();
                 }
             }
         });
