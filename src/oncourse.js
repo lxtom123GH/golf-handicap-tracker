@@ -162,6 +162,25 @@ export function endRoundCleanup() {
     closeBigNumbersView();
     updateBigNumbersView({});
     stopAudioTimer();
+    audioSession++;
+    if (audioDiaryState === 'recording' && !recorderBusy) {
+        recorderBusy = true;
+        AudioService.stopRecording().catch(() => {}).finally(() => {
+            recorderBusy = false;
+            updateAudioUI();
+        });
+    }
+    audioDiaryState = 'idle';
+    audioBlob = null;
+    if (_audioObjectUrl) { URL.revokeObjectURL(_audioObjectUrl); _audioObjectUrl = null; }
+    updateAudioUI();
+    const analysis = document.getElementById('btn-post-analyze');
+    if (analysis) {
+        analysis.textContent = '📊 Run Stat Analysis';
+        analysis.disabled = false;
+        for (const prop of ['background-color', 'border-color', 'color']) analysis.style.removeProperty(prop);
+    }
+    document.getElementById('btn-post-home')?.classList.remove('pulse-highlight');
     cancelVoiceSession();
     document.body.classList.remove('round-active');
     if (gpsWatchId) toggleGPS(); // the watcher belongs to the round; stop it and forget "on"
@@ -1364,6 +1383,8 @@ let audioBlob = null;
 let audioTimerInterval = null;
 let recordingSeconds = 0;
 let audioDiaryState = 'idle'; // 'idle', 'recording', 'review'
+let audioSession = 0;
+let recorderBusy = false;
 let _audioObjectUrl = null; // Tracked for revocation to prevent memory leaks
 function initVoiceRules() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1460,7 +1481,10 @@ function bindAudioDiaryUI() {
 
 async function handleAudioDiaryClick() {
     const btnAudio = document.getElementById('btn-post-audio');
-    if (!btnAudio) return;
+    if (!btnAudio || recorderBusy || audioDiaryState === 'review') return;
+    const session = audioSession;
+    recorderBusy = true;
+    btnAudio.disabled = true;
 
     // State Machine
     if (audioDiaryState === 'idle') {
@@ -1469,27 +1493,35 @@ async function handleAudioDiaryClick() {
             recordingSeconds = 0;
             updateAudioUI();
             await AudioService.startRecording();
+            if (session !== audioSession) {
+                await AudioService.stopRecording();
+                return;
+            }
             startAudioTimer();
         } catch (err) {
+            if (session !== audioSession) return;
             console.error("Recording start failed:", err);
             audioDiaryState = 'idle';
-            updateAudioUI();
             alert("Could not start recording. Please ensure microphone permissions are granted.");
+        } finally {
+            recorderBusy = false;
+            updateAudioUI();
         }
     } else if (audioDiaryState === 'recording') {
         try {
             stopAudioTimer();
-            audioBlob = await AudioService.stopRecording();
+            const recorded = await AudioService.stopRecording();
+            if (session !== audioSession) return;
+            audioBlob = recorded;
             audioDiaryState = 'review';
-            updateAudioUI();
         } catch (err) {
+            if (session !== audioSession) return;
             console.error("Recording stop failed:", err);
             audioDiaryState = 'idle';
+        } finally {
+            recorderBusy = false;
             updateAudioUI();
         }
-    } else if (audioDiaryState === 'review') {
-        // Handled by specific sub-buttons or re-tap logic
-        // For simplicity, we'll implement sub-button click listeners in updateAudioUI
     }
 }
 
@@ -1511,11 +1543,13 @@ function stopAudioTimer() {
 function updateAudioUI() {
     const btnAudio = document.getElementById('btn-post-audio');
     if (!btnAudio) return;
+    const actions = document.getElementById('audio-review-actions');
+    actions?.classList.toggle('hidden', audioDiaryState !== 'review');
 
     if (audioDiaryState === 'idle') {
         btnAudio.innerHTML = "🎙️ Record Audio Diary";
         btnAudio.className = "btn btn-secondary";
-        btnAudio.disabled = false;
+        btnAudio.disabled = recorderBusy;
         btnAudio.style.width = "100%";
     }
     else if (audioDiaryState === 'recording') {
@@ -1523,17 +1557,12 @@ function updateAudioUI() {
         const secs = (recordingSeconds % 60).toString().padStart(2, '0');
         btnAudio.innerHTML = `🛑 Stop (${mins}:${secs})`;
         btnAudio.className = "btn btn-danger pulse-highlight";
+        btnAudio.disabled = recorderBusy;
     }
     else if (audioDiaryState === 'review') {
-        // Modern split UI for Play and Upload
-        // We replace the button content with two smaller buttons
-        btnAudio.innerHTML = "";
-        btnAudio.disabled = true; // Disable the parent container click
-        btnAudio.style.display = "flex";
-        btnAudio.style.gap = "8px";
-        btnAudio.style.background = "none";
-        btnAudio.style.border = "none";
-        btnAudio.style.padding = "0";
+        if (!actions) return;
+        actions.replaceChildren();
+        btnAudio.classList.add('hidden');
 
         const btnPlay = document.createElement('button');
         btnPlay.className = "btn btn-primary";
@@ -1553,8 +1582,7 @@ function updateAudioUI() {
             uploadRecordedDiary();
         };
 
-        btnAudio.appendChild(btnPlay);
-        btnAudio.appendChild(btnUpload);
+        actions.append(btnPlay, btnUpload);
     }
 }
 
@@ -1573,20 +1601,23 @@ async function uploadRecordedDiary() {
     if (!audioBlob) return;
 
     const btnAudio = document.getElementById('btn-post-audio');
-    const uploadBtn = btnAudio?.querySelector('.btn-success');
+    const actions = document.getElementById('audio-review-actions');
+    const uploadBtn = actions?.querySelector('.btn-success');
+    const recording = audioBlob;
+    const roundId = AppState.activeRoundId;
+    const uid = auth.currentUser?.uid;
     if (uploadBtn) {
         uploadBtn.disabled = true;
         uploadBtn.innerHTML = "⌛ Uploading...";
     }
 
     try {
-        const roundId = AppState.activeRoundId || `manual_${Date.now()}`;
-        const url = await AudioService.uploadDiary(audioBlob, roundId);
+        const url = await AudioService.uploadDiary(recording, roundId || `manual_${Date.now()}`);
         console.log("Diary uploaded successfully:", url);
 
         // v6.15.0: The Handshake — persist the audioUrl to the specific round document
-        if (AppState.activeRoundId && auth.currentUser) {
-            const docId = `${AppState.activeRoundId}_${auth.currentUser.uid}`;
+        if (roundId && uid && auth.currentUser?.uid === uid) {
+            const docId = `${roundId}_${uid}`;
             const roundRef = doc(db, "whs_rounds", docId);
             try {
                 await updateDoc(roundRef, { audioUrl: url });
@@ -1598,26 +1629,24 @@ async function uploadRecordedDiary() {
 
         // Final State: Success. Owner feedback 2026-07-05: "saved to cloud,
         // analyse later — no way to find it later." Say WHERE it lives.
-        if (btnAudio) {
+        if (btnAudio && audioBlob === recording) {
+            actions?.classList.add('hidden');
             btnAudio.innerHTML = "✅ Saved — find it in Handicap → Round History (🔊 plays it, 💡 gets the AI briefing)";
             btnAudio.className = "btn btn-success";
             btnAudio.disabled = true;
-            btnAudio.style.display = "block";
-            btnAudio.style.width = "100%";
-            btnAudio.style.background = "#10b981";
-            btnAudio.style.whiteSpace = "normal";
         }
     } catch (err) {
+        if (audioBlob !== recording) return;
         console.error("Upload failed:", err);
         alert("Could not upload the diary. Check your connection, then record it again before uploading.");
-        if (uploadBtn) {
-            uploadBtn.disabled = false;
-            uploadBtn.innerHTML = "📤 Upload Diary";
-        }
+        audioDiaryState = 'idle';
+        updateAudioUI();
     } finally {
         // CRITICAL: Guaranteed revocation and memory release per Audit Specification
-        if (_audioObjectUrl) { URL.revokeObjectURL(_audioObjectUrl); _audioObjectUrl = null; }
-        audioBlob = null;
+        if (audioBlob === recording) {
+            if (_audioObjectUrl) { URL.revokeObjectURL(_audioObjectUrl); _audioObjectUrl = null; }
+            audioBlob = null;
+        }
     }
 }
 
