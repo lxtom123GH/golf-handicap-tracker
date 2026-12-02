@@ -159,8 +159,8 @@ export function computeMatchPlay(p1, p2, totalHoles, strokeIndex, holes = totalH
     const up = Math.abs(diff);
     let statusText;
     if (thru === 0) statusText = 'No holes completed yet';
-    else if (closed) statusText = `${leader.name} wins ${up}&${totalHoles - thru}`;
     else if (thru === totalHoles) statusText = leader ? `${leader.name} wins ${up} UP` : 'Match halved';
+    else if (closed) statusText = `${leader.name} wins ${up}&${totalHoles - thru}`;
     else statusText = leader ? `${leader.name} ${up} UP thru ${thru}` : `All square thru ${thru}`;
 
     return { leaderUid: leader ? leader.uid : null, up, thru, closed, statusText, unavailable: null };
