@@ -25,6 +25,33 @@ describe('coach list state copy', () => {
     });
 });
 
+it('shows which side of a drill comparison has no recorded observations', async () => {
+    document.body.innerHTML = '<div id="coach-roster-list"></div><div id="coach-view-name"></div><div id="coach-drill-impact"></div>';
+    const timestamp = day => ({ toDate: () => new Date(2026, 0, day) });
+    const snap = data => {
+        const docs = data.map((value, i) => ({ id: String(i), data: () => value }));
+        return { docs, empty: !docs.length, forEach: fn => docs.forEach(fn) };
+    };
+    const rounds = [1, 2, 4, 5].map(day => ({
+        date: timestamp(day), stats: { putts: 30, gir: day < 3 ? null : 0, fwy: null },
+    }));
+    collection.mockImplementation((_db, ...path) => path.join('/'));
+    getDoc.mockResolvedValue({ exists: () => false });
+    getDocs.mockImplementation(async ([path]) => {
+        if (path === 'users') return snap([{ displayName: 'Player' }]);
+        if (path.endsWith('/assignedDrills')) return snap([{ completed: true, completedAt: timestamp(3) }]);
+        return snap(path === 'whs_rounds' ? rounds : []);
+    });
+    window.currentUserIsCoach = true;
+    bindCoachDashboard();
+    await vi.waitFor(() => expect(document.querySelector('.athlete-view-btn')).not.toBeNull());
+    document.querySelector('.athlete-view-btn').click();
+    const panel = document.getElementById('coach-drill-impact');
+    await vi.waitFor(() => expect(panel.textContent).toContain('Putts/18'));
+    expect(panel.textContent).toMatch(/GIR\/18: Not recorded → 0/);
+    expect(panel.textContent).toMatch(/FIR\/18: Not recorded/);
+});
+
 // PR #17 review, 13 Oct, P3 (issuecomment-6146051522).
 it('bounds practice history independently of the complete WHS pairing record', async () => {
     document.body.innerHTML = '<div id="coach-roster-list"></div><div id="coach-view-name"></div>';
