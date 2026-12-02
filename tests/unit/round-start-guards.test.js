@@ -138,6 +138,14 @@ describe('Start Round opens the first shot in a Detailed round', () => {
 });
 
 describe('Start Round runs one at a time', () => {
+    it('starts a casual round without the previous competition link', async () => {
+        mocks.appState.currentLiveCompId = 'prior-comp';
+        mocks.appState.currentLiveCompRules = [{ name: 'Birdie', pts: 2 }];
+        await bindStartRound()();
+        expect(mocks.appState.currentLiveCompId).toBeNull();
+        expect(mocks.appState.currentLiveCompRules).toEqual([]);
+    });
+
     it('starts at the selected course hole and records that as the round order origin', async () => {
         document.getElementById('oc-start-hole').value = '10';
         await bindStartRound()();
