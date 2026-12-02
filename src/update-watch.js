@@ -149,8 +149,9 @@ export function startUpdateWatch({
      *   the golfer asked explicitly (the Settings button).
      */
     async function check({ force = false } = {}) {
-        if (win.navigator && win.navigator.onLine === false) return false;
-        const remote = await fetchRemoteBuild(fetchImpl);
+        const offline = win.navigator?.onLine === false;
+        const remote = offline ? null : await fetchRemoteBuild(fetchImpl);
+        if (force && !remote?.commit) throw new Error('Remote build unavailable');
         if (!isNewerBuild(remote, local)) return false;
         if (!force && remote.commit === dismissedCommit) return false;
         if (onNewer) onNewer(remote);
