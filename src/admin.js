@@ -202,7 +202,9 @@ export function bindAdminInvite() {
                     const par = parseInt(row.par) || 72;
                     if (!isNaN(stbf) && !isNaN(dh)) gross = par + dh + 36 - stbf;
                 }
-                if (!row.date || !row.course || isNaN(gross) || isNaN(cr) || isNaN(sr)) {
+                const counting = (row.isCounting || 'true').toLowerCase();
+                if (!row.date || !row.course || isNaN(gross) || isNaN(cr) || isNaN(sr)
+                    || (counting !== 'true' && counting !== 'false')) {
                     errors++;
                     continue;
                 }
@@ -210,7 +212,7 @@ export function bindAdminInvite() {
                 try {
                     await addDoc(collection(db, 'whs_rounds'), {
                         uid: targetUid, course: row.course, rating: cr, slope: sr,
-                        adjustedGross: gross, holes, notCounting: row.isCounting === 'false',
+                        adjustedGross: gross, holes, notCounting: counting === 'false',
                         date: new Date(row.date), importedAt: serverTimestamp()
                     });
                     imported++;
