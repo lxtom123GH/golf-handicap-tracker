@@ -2644,10 +2644,9 @@ function bindReviewModal() {
             UI.reviewContent.innerHTML = '<p style="text-align:center; padding:20px; color:#64748b;">Generating detailed review...</p>';
 
             const courseName = AppState.currentRoundCourseName;
-            const teeName = AppState.currentRoundTee || UI.ocTeeSelect.value;
+            const teeName = AppState.currentRoundTee || UI.ocTeeSelect?.value;
             const teeData = COURSE_DATA[courseName]?.[teeName] || {};
-            const manualPar = document.getElementById('oc-stat-par');
-            const par = manualPar ? parseFloat(manualPar.value) : (teeData.par || 72);
+            const par = AppState.currentRoundRatings?.par || teeData.par || resolveRoundRatings(courseName, teeName).par;
 
             const shotsQuery = query(
                 collection(db, "shots"),
@@ -2671,15 +2670,16 @@ function bindReviewModal() {
                 const pShots = allRoundShots.filter(s => s.uid === p.uid);
 
                 const reviewHoles = AppState.currentRoundHoles || 9;
+                const reviewSI = getStrokeIndex(teeData, reviewHoles);
+                const canScore = Number.isFinite(par) && par > 0 && !scoringUnavailableReason(reviewSI, p.dailyHandicap);
                 for (let h = 1; h <= reviewHoles; h++) {
                     const gross = p.scores[h] || 0;
                     totalGross += gross;
 
                     const holeIdx = h - 1;
-                    const hPar = (teeData.pars && teeData.pars[holeIdx]) || AppState.currentCoursePars[holeIdx] || 4;
+                    const hPar = AppState.currentCoursePars[holeIdx] || teeData.pars?.[holeIdx] || 4;
                     let hPts = null;
-                    const reviewSI = getStrokeIndex(teeData, reviewHoles);
-                    if (teeData.pars && reviewSI && !scoringUnavailableReason(reviewSI, p.dailyHandicap)) {
+                    if (canScore) {
                         const hSI = reviewSI[holeIdx];
                         if (hPar && hSI && gross > 0) {
                             hPts = calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, reviewHoles);
@@ -2698,7 +2698,9 @@ function bindReviewModal() {
                         </tr>`);
                 }
 
-                const ags = convertStablefordToAGS(totalStableford, p.dailyHandicap, par, reviewHoles);
+                const played = scoredHoles(p.scores).length;
+                const ags = canScore && played ? convertStablefordToAGS(
+                    totalStableford + unplayedNetParPoints(reviewHoles, played), p.dailyHandicap, par, reviewHoles) : null;
 
                 const playerCard = document.createElement('div');
                 playerCard.className = 'card';
@@ -2726,11 +2728,11 @@ function bindReviewModal() {
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pts</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${totalStableford}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${canScore ? totalStableford : '—'}</div>
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">AGS</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${ags || totalGross}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${ags ?? '—'}</div>
                         </div>
                     </div>
                     <table class="leaderboard-table" style="width:100%; font-size:0.8rem; margin-top:12px;">
