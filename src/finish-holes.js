@@ -42,6 +42,12 @@ export function nineOnEighteenReason(holesPlayed, teePar) {
     return 'Nine holes off an 18-hole tee: there is no nine-hole Course Rating for it, so this round is saved but not counted in your index.';
 }
 
+/** Keep the recorded holes of a partial nine without pairing it as a full nine. */
+export function incompleteNineReason(holesPlayed, scoredCount) {
+    if (Number(holesPlayed) !== 9 || scoredCount >= 9) return null;
+    return 'A nine-hole score needs all nine holes scored. This round is saved but not counted in your index.';
+}
+
 /** WHS: an 18-hole score needs at least 14 holes played. */
 export const MIN_HOLES_FOR_EIGHTEEN = 14;
 

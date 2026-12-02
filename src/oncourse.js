@@ -33,7 +33,7 @@ import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday, parseLocalDate } from './dates.js';
-import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
+import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, incompleteNineReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
 import { holeOrder, holePosition, nextHole, previousHole } from './round-hole-order.js';
 
 
@@ -592,7 +592,7 @@ export function openFinishModal() {
         const scoredCount = scoredHoles(me?.scores).length;
         const tooFew = tooFewForEighteenReason(holesSel.value, scoredCount);
         const text = [holesMismatchText(scoredCount, holesSel.value),
-            nine ? "Nine holes off an 18-hole tee won't count in your index." : '',
+            nine ? "Nine holes off an 18-hole tee won't count in your index." : incompleteNineReason(holesSel.value, scoredCount),
             tooFew ? "Fewer than 14 holes won't count as an 18." : ''].filter(Boolean).join(' ');
         warn.textContent = text;
         warn.classList.toggle('hidden', !text);
@@ -2018,7 +2018,7 @@ async function saveRoundToDatabase() {
             const pStrokeIndex = pHoles === holesPlayed ? strokeIndex : getStrokeIndex(teeData, pHoles);
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
             const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
-                || tooFewForEighteenReason(pHoles, played.length);
+                || incompleteNineReason(pHoles, played.length) || tooFewForEighteenReason(pHoles, played.length);
             if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
             // The route can wrap at a late start, but score keys remain the
