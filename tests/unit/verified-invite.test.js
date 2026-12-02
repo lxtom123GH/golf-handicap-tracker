@@ -86,7 +86,7 @@ describe('password registration verification workflow', () => {
         const user = { uid: 'synthetic-user', email: 'player@example.org', emailVerified: false };
         const order = [];
         const result = await registerPasswordAccount({
-            auth: { name: 'synthetic-auth' }, email: user.email, password: 'safe-test-password',
+            auth: { name: 'synthetic-auth' }, email: 'Player@Example.org', password: 'safe-test-password',
             displayName: 'Player',
             createAccount: vi.fn(async () => { order.push('create'); return { user }; }),
             updateProfile: vi.fn(async () => { order.push('profile'); }),
