@@ -360,6 +360,7 @@ service cloud.firestore {
       // which is the entire point of an attestation.
       allow update: if isAuthenticated()
         && resource.data.playerUid == request.auth.uid
+        && resource.data.status == 'pending'
         && request.resource.data.playerUid == resource.data.playerUid
         && request.resource.data.markerUid == resource.data.markerUid
         && request.resource.data.status in ['approved', 'declined'];

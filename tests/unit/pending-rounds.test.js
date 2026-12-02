@@ -19,6 +19,7 @@ vi.mock('../../src/firebase-config.js', () => ({
 const addDocMock = vi.fn(async () => ({ id: 'pending-1' }));
 const setDocMock = vi.fn(async () => { });
 const updateDocMock = vi.fn(async () => { });
+const commitMock = vi.fn(async () => {});
 const deleteDocMock = vi.fn(async () => { });
 const getDocsMock = vi.fn(async () => ({ docs: [] }));
 
@@ -28,6 +29,7 @@ vi.mock('firebase/firestore', () => ({
     addDoc: (...a) => addDocMock(...a),
     setDoc: (...a) => setDocMock(...a),
     updateDoc: (...a) => updateDocMock(...a),
+    writeBatch: () => ({ set: setDocMock, update: updateDocMock, commit: commitMock }),
     deleteDoc: (...a) => deleteDocMock(...a),
     getDocs: (...a) => getDocsMock(...a),
     query: vi.fn((c) => c),
@@ -43,7 +45,7 @@ const ME = 'playeruser0000000000000000';
 const MARKER = 'markeruser0000000000000000';
 
 beforeEach(() => {
-    addDocMock.mockClear(); setDocMock.mockClear();
+    commitMock.mockClear(); addDocMock.mockClear(); setDocMock.mockClear();
     updateDocMock.mockClear(); deleteDocMock.mockClear(); getDocsMock.mockClear();
 });
 
@@ -115,9 +117,12 @@ describe('approving a card', () => {
         }
     });
 
-    it('marks the proposal approved once the round is written', async () => {
+    it('queues the round and approval in one commit', async () => {
         await approve(pending());
+        expect(commitMock).toHaveBeenCalledTimes(1);
         expect(setDocMock).toHaveBeenCalledTimes(1);
+        expect(setDocMock.mock.invocationCallOrder[0]).toBeLessThan(commitMock.mock.invocationCallOrder[0]);
+        expect(updateDocMock.mock.invocationCallOrder[0]).toBeLessThan(commitMock.mock.invocationCallOrder[0]);
         const [ref, data] = updateDocMock.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
         expect(data.status).toBe(APPROVED);
