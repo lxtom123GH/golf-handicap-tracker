@@ -191,18 +191,19 @@ export function bindAdminInvite() {
                 if (values.length < headers.length) continue;
                 const row = {};
                 headers.forEach((h, idx) => { row[h] = values[idx]; });
-                let gross = parseFloat(row.adjustedGross);
-                const cr = parseFloat(row.courseRating);
-                const sr = parseFloat(row.slopeRating);
-                const holes = parseInt(row.holes) || 18;
-
-                if (isNaN(gross) && row.stablefordPoints && row.dailyHandicap) {
-                    const stbf = parseInt(row.stablefordPoints);
-                    const dh = parseInt(row.dailyHandicap);
-                    const par = parseInt(row.par) || 72;
-                    if (!isNaN(stbf) && !isNaN(dh)) gross = par + dh + 36 - stbf;
+                const numericFields = ['adjustedGross', 'courseRating', 'slopeRating', 'holes', 'stablefordPoints', 'dailyHandicap', 'par'];
+                if (numericFields.some(field => row[field] && !isCsvNumber(row[field]))) {
+                    errors++;
+                    continue;
                 }
-                if (!row.date || !row.course || isNaN(gross) || isNaN(cr) || isNaN(sr)) {
+                const cr = Number(row.courseRating), sr = Number(row.slopeRating);
+                const holes = Number(row.holes || 18);
+                let gross = row.adjustedGross ? Number(row.adjustedGross) : NaN;
+                if (!row.adjustedGross && row.stablefordPoints && row.dailyHandicap) {
+                    gross = Number(row.par || 72) + Number(row.dailyHandicap) + 36 - Number(row.stablefordPoints);
+                }
+                if (!row.date || !row.course || !row.courseRating || !row.slopeRating || !Number.isFinite(gross)
+                    || ![9, 18].includes(holes)) {
                     errors++;
                     continue;
                 }
@@ -221,4 +222,8 @@ export function bindAdminInvite() {
             importMsgEl.style.color = errors > 0 ? '#92400e' : 'var(--success-readable)';
         });
     }
+}
+
+function isCsvNumber(value) {
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value));
 }
