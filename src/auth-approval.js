@@ -52,7 +52,7 @@ export async function registerPasswordAccount({
     const credential = await createAccount(auth, email, password);
     const user = credential.user;
     await updateProfile(user, { displayName });
-    await createUserDoc(user, { displayName, email, authProvider: 'password' });
+    await createUserDoc(user, { displayName, email: user.email, authProvider: 'password' });
     if (user.emailVerified !== true) await sendVerification(user);
     return user;
 }
