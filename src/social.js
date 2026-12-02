@@ -5,7 +5,7 @@ import { db } from './firebase-config.js';
 import { AppState, normalizeUserDoc } from './state.js';
 import { escapeHtml } from './escape.js';
 import {
-    collection, doc, setDoc, deleteDoc, getDocs,
+    collection, doc, setDoc, deleteDoc, getDocs, writeBatch,
     query, where, orderBy, limit, getDoc, startAfter
 } from "firebase/firestore";
 
@@ -168,16 +168,10 @@ async function loadFollowRequests() {
 
 export async function unfollowPlayer(targetUid) {
     const myUid = AppState.currentUser.uid;
-    // F-20: revoke the consent record first — the follower is allowed to, and
-    // onFollowerWritten removes the following edge in response, so the two
-    // halves cannot drift apart. Deleting the edge here as well keeps the UI
-    // honest immediately rather than waiting on the trigger.
-    try {
-        await deleteDoc(doc(db, 'users', targetUid, 'followers', myUid));
-    } catch (err) {
-        console.error('[Social] Failed to revoke follow consent:', err);
-    }
-    await deleteDoc(doc(db, 'users', myUid, 'following', targetUid));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', targetUid, 'followers', myUid));
+    batch.delete(doc(db, 'users', myUid, 'following', targetUid));
+    await batch.commit();
     loadFollowing();
     loadFeed();
 }
@@ -203,7 +197,17 @@ async function loadFollowing() {
             const li = document.createElement('li');
             li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;';
             li.innerHTML = `<span>${escapeHtml(name)}</span><button data-uid="${escapeHtml(uid)}" class="btn btn-secondary btn-sm unfollow-btn" style="width:auto;margin:0;font-size:0.78rem;">Unfollow</button>`;
-            li.querySelector('.unfollow-btn').addEventListener('click', (e) => unfollowPlayer(e.target.dataset.uid));
+            li.querySelector('.unfollow-btn').addEventListener('click', async e => {
+                const button = e.currentTarget;
+                if (button.disabled) return;
+                button.disabled = true;
+                try {
+                    await unfollowPlayer(uid);
+                } catch {
+                    button.textContent = 'Unfollow failed — retry';
+                    button.disabled = false;
+                }
+            });
             if (listEl) listEl.appendChild(li);
         }
     } catch (err) {
