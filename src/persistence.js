@@ -50,13 +50,13 @@ export function markRoundSaved(roundId) {
 const MAX_ROUND_BACKUPS = 5;
 
 /**
- * List the end-of-round backup keys, oldest first (the suffix is Date.now()).
+ * List the end-of-round backup keys, oldest first (both legacy timestamps and timestamp-prefixed keys).
  * @returns {string[]}
  */
 function listRoundBackups() {
     return Object.keys(localStorage)
         .filter(k => k.startsWith(BACKUP_PREFIX))
-        .sort((a, b) => Number(a.slice(BACKUP_PREFIX.length)) - Number(b.slice(BACKUP_PREFIX.length)));
+        .sort((a, b) => parseInt(a.slice(BACKUP_PREFIX.length), 10) - parseInt(b.slice(BACKUP_PREFIX.length), 10));
 }
 
 /**
@@ -78,23 +78,41 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  *   correct the `synced` flag it was optimistically stamped with (F-5).
  */
 export function writeRoundBackup(backup) {
-    const key = `${BACKUP_PREFIX}${Date.now()}`;
-    let json;
+    let key;
     try {
-        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
-        json = JSON.stringify(backup);
-        localStorage.setItem(key, json);
-        return key;
-    } catch (e) {
-        // A backup outranks diagnostics: give back the flight recorder's
-        // fallback copy (if any) and retry once.
-        if (json !== undefined && releaseRecorderStorage()) {
-            try { localStorage.setItem(key, json); return key; } catch { /* still full */ }
+        // Separate tabs can finish different rounds in the same millisecond.
+        const nonce = crypto.getRandomValues(new Uint32Array(2)).join('-');
+        key = `${BACKUP_PREFIX}${Date.now()}_${nonce}`;
+        const json = JSON.stringify(backup);
+        try {
+            localStorage.setItem(key, json);
+        } catch (err) {
+            if (!releaseRecorderStorage()) throw err;
+            localStorage.setItem(key, json);
         }
-        // A backup that cannot be written must never break the save it backs up.
+    } catch (e) {
         console.warn("[Persistence] Round backup not written:", e);
         return null;
     }
+
+    try {
+        const previous = listRoundBackups().filter(k => k !== key);
+        const excess = previous.length + 1 - MAX_ROUND_BACKUPS;
+        if (excess > 0) {
+            const synced = [];
+            const unconfirmed = [];
+            for (const oldKey of previous) {
+                let confirmed = false;
+                try { confirmed = JSON.parse(localStorage.getItem(oldKey))?.synced === true; }
+                catch { /* Legacy copies without a readable sync flag get priority. */ }
+                (confirmed ? synced : unconfirmed).push(oldKey);
+            }
+            for (const oldKey of synced.concat(unconfirmed).slice(0, excess)) localStorage.removeItem(oldKey);
+        }
+    } catch (e) {
+        console.warn("[Persistence] Could not prune old round backups:", e);
+    }
+    return key;
 }
 
 /**
@@ -116,7 +134,7 @@ export function hasRoundBackup(roundId) {
         try {
             const backup = JSON.parse(localStorage.getItem(key) || 'null');
             if (backup?.roundId) return backup.roundId === roundId;
-            const savedAt = Number(key.slice(BACKUP_PREFIX.length));
+            const savedAt = parseInt(key.slice(BACKUP_PREFIX.length), 10);
             return Number.isFinite(started) && savedAt >= started;
         } catch {
             return false;
