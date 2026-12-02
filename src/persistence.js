@@ -60,13 +60,20 @@ function listRoundBackups() {
 }
 
 /**
- * Drop the oldest end-of-round backups until at most `keep` remain.
+ * Drop synced backups first, oldest first within each group.
  * @param {number} keep - How many backups to leave behind.
  * @returns {number} How many keys were removed.
  */
-export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
+export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS, protectedKey = null) {
     const keys = listRoundBackups();
-    const doomed = keys.slice(0, Math.max(0, keys.length - keep));
+    const excess = keys.length - keep;
+    if (excess <= 0) return 0;
+    const synced = key => {
+        try { return JSON.parse(localStorage.getItem(key))?.synced === true; }
+        catch { return false; }
+    };
+    const doomed = keys.filter(key => key !== protectedKey)
+        .sort((a, b) => Number(synced(b)) - Number(synced(a))).slice(0, excess);
     doomed.forEach(k => localStorage.removeItem(k));
     return doomed.length;
 }
@@ -78,23 +85,25 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  *   correct the `synced` flag it was optimistically stamped with (F-5).
  */
 export function writeRoundBackup(backup) {
-    pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
-    const key = `${BACKUP_PREFIX}${Date.now()}`;
-    let json;
+    let key;
     try {
-        json = JSON.stringify(backup);
-        localStorage.setItem(key, json);
-        return key;
-    } catch (e) {
-        // A backup outranks diagnostics: give back the flight recorder's
-        // fallback copy (if any) and retry once.
-        if (json !== undefined && releaseRecorderStorage()) {
-            try { localStorage.setItem(key, json); return key; } catch { /* still full */ }
+        const json = JSON.stringify(backup);
+        let stamp = Date.now();
+        do { key = `${BACKUP_PREFIX}${stamp++}`; } while (localStorage.getItem(key) !== null);
+        try {
+            localStorage.setItem(key, json);
+        } catch (error) {
+            if (!releaseRecorderStorage()) throw error;
+            localStorage.setItem(key, json);
         }
-        // A backup that cannot be written must never break the save it backs up.
+    } catch (e) {
         console.warn("[Persistence] Round backup not written:", e);
         return null;
     }
+    // Only rotate after the new record exists. A failed trim leaves an extra copy.
+    try { pruneRoundBackups(MAX_ROUND_BACKUPS, key); }
+    catch (error) { console.warn("[Persistence] Could not trim round backups:", error); }
+    return key;
 }
 
 /**

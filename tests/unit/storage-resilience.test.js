@@ -38,7 +38,7 @@ vi.mock('../../src/course-data.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { presentRestoredRound, saveRoundState, writeRoundBackup } from '../../src/persistence.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -85,6 +85,36 @@ describe('F-14 the round snapshot survives a full localStorage', () => {
 
         expect(snapshot().activeRoundId).toBe('round_1000');
         expect(localStorage.getItem('round_backup_1000')).toBeNull();
+    });
+});
+
+describe('end-of-round backup rotation', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        for (let i = 1; i <= 5; i++) {
+            localStorage.setItem(`round_backup_${i}`, JSON.stringify({ roundId: i, synced: false }));
+        }
+    });
+
+    it.each([16, 10000])('preserves five pending rounds when a %i-byte card cannot be stored', size => {
+        const before = Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)]));
+        const proto = Object.getPrototypeOf(localStorage);
+        const spy = vi.spyOn(proto, 'setItem').mockImplementation(() => {
+            throw new DOMException('full', 'QuotaExceededError');
+        });
+        try {
+            expect(writeRoundBackup({ roundId: 6, notes: 'x'.repeat(size) })).toBeNull();
+        } finally { spy.mockRestore(); }
+        for (const [key, value] of Object.entries(before)) expect(localStorage.getItem(key)).toBe(value);
+        expect(Object.keys(localStorage)).toHaveLength(5);
+    });
+
+    it('keeps pending backups ahead of synced ones after a successful write', () => {
+        localStorage.setItem('round_backup_3', JSON.stringify({ roundId: 3, synced: true }));
+        const key = writeRoundBackup({ roundId: 6, synced: false });
+        expect(JSON.parse(localStorage.getItem(key)).roundId).toBe(6);
+        expect(localStorage.getItem('round_backup_3')).toBeNull();
+        expect(Object.keys(localStorage)).toHaveLength(5);
     });
 });
 
