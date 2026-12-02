@@ -33,14 +33,16 @@ function toPairs(curve) {
 
 /**
  * Rotate and translate both curves so the intended line starts at (0,0) and
- * its chord points +y. Returns null when the shot lacks both curves. A
+ * its chord points +y. Endpoint-only GPS fixes supply a finish without a flight path. A
  * rotated copy of the same curve overlays itself (checkpoint test).
  */
 export function normaliseToIntent(shot) {
-    if (!shot) return null;
+    if (!shot || shot.planned === true) return null;
     const intended = toPairs(shot.lineIntended);
     const actual = toPairs(shot.lineActual);
-    if (!intended || !actual) return null;
+    const offset = shot.derived?.finishOffset;
+    const measured = Number.isFinite(offset?.rightM) && Number.isFinite(offset?.longM);
+    if (!intended || (!actual && !(shot.actualEndpointOnly && measured))) return null;
     const o = intended[0];
     const chordX = intended[intended.length - 1][0] - o[0];
     const chordY = intended[intended.length - 1][1] - o[1];
@@ -48,11 +50,15 @@ export function normaliseToIntent(shot) {
     // maps the chord onto the +y axis.
     const theta = Math.atan2(chordX, chordY);
     const cos = Math.cos(theta), sin = Math.sin(theta);
-    const map = (curve) => curve.map(([x, y]) => {
+    const map = ([x, y]) => {
         const dx = x - o[0], dy = y - o[1];
         return [dx * cos - dy * sin, dx * sin + dy * cos];
-    });
-    return { intended: map(intended), actual: map(actual) };
+    };
+    const target = intended.at(-1);
+    const finish = measured
+        ? [target[0] + offset.rightM, target[1] + offset.longM]
+        : actual.at(-1);
+    return { intended: intended.map(map), actual: (actual || []).map(map), finish: map(finish) };
 }
 
 function modeOf(counts) {
