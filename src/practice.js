@@ -226,6 +226,7 @@ export function initPractice() {
 
                 // Reset form
                 UI.logPracticeForm.reset();
+                if (dateInput) dateInput.value = localToday();
                 UI.logPracticeContainer.classList.add('hidden');
                 UI.practiceSelect.value = "";
                 currentDrillDefinition = null;
@@ -621,4 +622,3 @@ async function initCoachSelection() {
         });
     }
 }
-
