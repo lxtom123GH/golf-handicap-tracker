@@ -188,6 +188,21 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(String(lastSetDoc.data.notCountingReason)).toMatch(/stroke index/i);
     });
 
+    it.each([0, 1, 8, 9])('saves a rated nine with %i scored holes and its eligibility', async count => {
+        await playNine({ course: 'Keperra - Old Course (9 holes)' });
+        const { mutateList } = await import('../../src/state.js');
+        const scores = Object.fromEntries(PARS.slice(0, count).map((par, i) => [i + 1, par]));
+        mutateList('liveRoundGroups', groups => { groups[0] = { ...groups[0], scores }; });
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await vi.waitFor(() => expect(lastSetDoc).not.toBeNull());
+
+        expect(lastSetDoc.data.holeScores).toHaveLength(count);
+        expect(lastSetDoc.data.notCounting).toBe(count < 9);
+        if (count < 9) expect(lastSetDoc.data.notCountingReason).toMatch(/nine-hole score/);
+    });
+
     it('still scores a tee that DOES publish a stroke index', async () => {
         await playNine({ course: 'Keperra - Old Course (9 holes)' });
         const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');
