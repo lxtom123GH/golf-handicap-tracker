@@ -77,6 +77,24 @@ test('⋯ Abandon deletes the round\'s shots on the server (non-admin golfer)', 
     expect(errors.filter(e => /Discard sync failed/.test(e))).toEqual([]);
 });
 
+test('a second tab leaving an abandoned round keeps it off the phone', async ({ page, context }) => {
+    await registerFreshUser(page);
+    await startDetailedRound(page);
+    await page.locator('#btn-wizard-cancel').click();
+
+    const second = await context.newPage();
+    await second.goto('/');
+    await expect(second.locator('body')).toHaveClass(/round-active/);
+    page.once('dialog', d => d.accept());
+    await page.locator('#btn-oc-more').click();
+    await page.locator('#btn-oc-exit').click();
+    await expect(page.locator('#oncourse-setup')).toBeVisible();
+    expect(await activeRoundId(page)).toBeUndefined();
+
+    await second.goto('about:blank');
+    expect(await activeRoundId(page)).toBeUndefined();
+});
+
 // Review P3: a double-tap on ✕ Abandon asked twice.
 test('a double-tap on ✕ Abandon asks once', async ({ page }) => {
     await registerFreshUser(page);
