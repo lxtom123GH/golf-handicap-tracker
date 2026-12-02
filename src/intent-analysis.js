@@ -41,6 +41,11 @@ export function normaliseToIntent(shot) {
     const intended = toPairs(shot.lineIntended);
     const actual = toPairs(shot.lineActual);
     if (!intended || !actual) return null;
+    const mapPoint = intentFrame(intended);
+    return { intended: intended.map(mapPoint), actual: actual.map(mapPoint) };
+}
+
+function intentFrame(intended) {
     const o = intended[0];
     const chordX = intended[intended.length - 1][0] - o[0];
     const chordY = intended[intended.length - 1][1] - o[1];
@@ -48,11 +53,10 @@ export function normaliseToIntent(shot) {
     // maps the chord onto the +y axis.
     const theta = Math.atan2(chordX, chordY);
     const cos = Math.cos(theta), sin = Math.sin(theta);
-    const map = (curve) => curve.map(([x, y]) => {
+    return ([x, y]) => {
         const dx = x - o[0], dy = y - o[1];
         return [dx * cos - dy * sin, dx * sin + dy * cos];
-    });
-    return { intended: map(intended), actual: map(actual) };
+    };
 }
 
 function modeOf(counts) {
@@ -70,6 +74,22 @@ const sd = (xs) => {
     const m = mean(xs);
     return Math.sqrt(xs.reduce((s, x) => s + (x - m) * (x - m), 0) / xs.length);
 };
+
+/** Position and spread of finishes in the same frame as the displayed curves. */
+export function landingDispersion(shots) {
+    const xs = [], ys = [];
+    for (const shot of shots || []) {
+        if (!shot || shot.planned || (!shot.actualEndpointOnly && !toPairs(shot.lineActual))) continue;
+        const intended = toPairs(shot.lineIntended);
+        const offset = shot.derived?.finishOffset || finishOffsetRaw(shot);
+        if (!intended || !Number.isFinite(offset?.longM) || !Number.isFinite(offset.rightM)) continue;
+        const [x, y] = intended.at(-1);
+        const [right, forward] = intentFrame(intended)([x + offset.rightM, y + offset.longM]);
+        xs.push(right);
+        ys.push(forward);
+    }
+    return { x: mean(xs), y: mean(ys), sdX: sd(xs), sdY: sd(ys) };
+}
 
 /**
  * Aggregate the shots of ONE club (caller filters) into the planned-vs-
