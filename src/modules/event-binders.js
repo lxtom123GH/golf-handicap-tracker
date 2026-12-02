@@ -362,8 +362,16 @@ export function bindShotWizard() {
 
     // Final Save
     if (UI.btnSaveShotFinal) {
-        UI.btnSaveShotFinal.addEventListener('click', () => {
-             import('./score-input.js').then(module => module.saveShotData());
+        UI.btnSaveShotFinal.addEventListener('click', async event => {
+            const button = event.currentTarget;
+            if (button.disabled || !document.body.classList.contains('active-wizard-mode')) return;
+            button.disabled = true;
+            try {
+                const { saveShotData } = await import('./score-input.js');
+                await saveShotData();
+            } finally {
+                button.disabled = false;
+            }
         });
     }
     // S11: save the intended line before the shot — no stroke counted.
