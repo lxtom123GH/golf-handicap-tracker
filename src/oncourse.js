@@ -2425,7 +2425,8 @@ export async function runStatAnalysis() {
 
     // 2. Shot-level analytics (Penalties, Mental Score, Shape)
     let penaltyTotal = 0;
-    const sq = query(collection(db, "shots"), where("roundId", "==", AppState.activeRoundId));
+    const sq = query(collection(db, "shots"),
+        where("roundId", "==", AppState.activeRoundId), where("uid", "==", p.uid));
     const snap = await getDocs(sq);
     const shapeCounts = {};
     const myShots = [];
@@ -2649,18 +2650,17 @@ function bindReviewModal() {
             const manualPar = document.getElementById('oc-stat-par');
             const par = manualPar ? parseFloat(manualPar.value) : (teeData.par || 72);
 
-            const shotsQuery = query(
-                collection(db, "shots"),
-                where("roundId", "==", AppState.activeRoundId)
-            );
-
-            // Fetch and organize shots
-            let allRoundShots = [];
-            try {
-                const snap = await getDocs(shotsQuery);
-                snap.forEach(d => allRoundShots.push(d.data()));
-                allRoundShots.sort((a, b) => (a.hole - b.hole) || (a.shotNumber - b.shotNumber));
-            } catch (e) { console.error("Error fetching shots for review:", e); }
+            const allRoundShots = [];
+            const viewer = auth.currentUser;
+            if (viewer) {
+                try {
+                    const filters = [where("roundId", "==", AppState.activeRoundId)];
+                    if (!viewer.isAdmin) filters.push(where("uid", "==", viewer.uid));
+                    const snap = await getDocs(query(collection(db, "shots"), ...filters));
+                    snap.forEach(d => allRoundShots.push(d.data()));
+                    allRoundShots.sort((a, b) => (a.hole - b.hole) || (a.shotNumber - b.shotNumber));
+                } catch (e) { console.error("Error fetching shots for review:", e); }
+            }
 
             UI.reviewContent.innerHTML = '';
 

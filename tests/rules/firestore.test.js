@@ -892,6 +892,20 @@ describe('Invite document access', () => {
     });
 });
 
+it('reads the owner-scoped shot history from a shared round', async () => {
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+        const db = ctx.firestore();
+        await db.doc('users/alice').set({ isApproved: true, isAdmin: false });
+        await db.doc('shots/a').set({ uid: 'alice', roundId: 'shared' });
+        await db.doc('shots/b').set({ uid: 'bob', roundId: 'shared' });
+    });
+    const db = testEnv.authenticatedContext('alice').firestore();
+    const round = db.collection('shots').where('roundId', '==', 'shared');
+    await assertFails(round.get());
+    const own = await assertSucceeds(round.where('uid', '==', 'alice').get());
+    expect(own.docs.map(d => d.id)).toEqual(['a']);
+});
+
 describe('owner fields are immutable on round and competition result updates', () => {
     const seed = async () => {
         await testEnv.withSecurityRulesDisabled(async (context) => {
