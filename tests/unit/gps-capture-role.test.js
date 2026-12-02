@@ -145,6 +145,21 @@ describe('GPS capture role — start or finish of this shot', () => {
         expect(AppState.currentShotData).not.toBe(captured);
     });
 
+    it('applies the new hole’s plan and frame when the wizard is reused', async () => {
+        startNewShotInput();
+        await mounted();
+        const hole = { tee: { lat: 0, lon: 0 }, green: { centre: { lat: 0.003, lon: 0 } } };
+        loadCourseOverlay.mockResolvedValueOnce({ holes: { 2: hole } });
+        getDoc.mockResolvedValueOnce({ exists: () => true,
+            data: () => ({ line: [{ x: 0, y: 0 }, { x: 2, y: 220 }] }) });
+        AppState.currentHole = 2;
+        startNewShotInput();
+        await vi.waitFor(() => expect(h.mounts.at(-1).opts.plan).toEqual([[0, 0], [2, 220]]));
+        document.getElementById('btn-line-use-plan').click();
+        expect(AppState.currentShotData.lineFrame).toMatchObject({ courseSlug: 'keperra', physicalHole: 2 });
+        expect(AppState.currentShotData.lineIntended).toEqual([{ x: 0, y: 0 }, { x: 2, y: 220 }]);
+    });
+
     it.each(['cancel', 'next hole'])('ignores a pending capture after %s', async (action) => {
         let release;
         const course = new Promise(resolve => { release = resolve; });
