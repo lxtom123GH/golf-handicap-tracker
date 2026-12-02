@@ -65,8 +65,9 @@ vi.mock('../../src/course-data.js', () => ({
 import { AppState } from '../../src/state.js';
 import { bindHoleNav, loadHole } from '../../src/oncourse.js';
 import { saveShotData } from '../../src/modules/score-input.js';
-import { bindGlobalRoundActions } from '../../src/modules/event-binders.js';
-import { writeBatch, doc, getDocs, where } from 'firebase/firestore';
+import { bindGlobalRoundActions, bindShotWizard } from '../../src/modules/event-binders.js';
+import { UI } from '../../src/ui.js';
+import { writeBatch, doc, getDocs, setDoc, where } from 'firebase/firestore';
 
 /** A save/log must complete within a tick — never wait on the server ack. */
 const settleUi = () => new Promise(r => setTimeout(r, 20));
@@ -133,6 +134,30 @@ describe('F-11 Detailed-mode shots are recorded offline', () => {
         startRound();
         goOffline();
         AppState.currentShotData = { hole: 1, shotNumber: 2, club: '7 Iron', roundId };
+    });
+
+    it('logs one putt per Save gesture even if the button is double-tapped offline', async () => {
+        const wizard = document.getElementById('oncourse-wizard');
+        wizard.innerHTML = '<button id="btn-save-shot-final">Log Shot</button>';
+        const save = UI.btnSaveShotFinal = wizard.querySelector('button');
+        bindShotWizard();
+        AppState.currentShotData.club = 'Putter';
+        setDoc.mockClear();
+
+        save.click();
+        save.click();
+        await vi.dynamicImportSettled();
+        expect(setDoc).toHaveBeenCalledTimes(1);
+        expect(AppState.currentHoleShots).toHaveLength(1);
+        expect(AppState.liveRoundGroups[0].scores[1]).toBe(5);
+        expect(AppState.liveRoundGroups[0].simpleStats[1].putts).toBe(1);
+
+        wizard.classList.remove('hidden');
+        AppState.currentShotData = { hole: 1, shotNumber: 3, club: 'Putter', roundId };
+        save.click();
+        await vi.dynamicImportSettled();
+        expect(setDoc).toHaveBeenCalledTimes(2);
+        expect(AppState.liveRoundGroups[0].simpleStats[1].putts).toBe(2);
     });
 
     it('adds the stroke without waiting for the server ack', async () => {
