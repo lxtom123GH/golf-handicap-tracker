@@ -97,7 +97,9 @@ describe('first installation prepares the actual offline boot', () => {
     it.each(['/assets/index-test.js', '/assets/index-test.css'])(
         'serves public build asset %s despite the module request Origin variant', async path => {
             const w = worker();
-            const cached = { path, cached: true };
+            const cached = { path, ok: true, type: 'basic', headers: new Headers({
+                'Content-Type': path.endsWith('.css') ? 'text/css' : 'text/javascript'
+            }) };
             w.caches.match = vi.fn(async (_req, options) => options?.ignoreVary ? cached : undefined);
             expect(await w.request(path)).toBe(cached);
             expect(w.fetch).not.toHaveBeenCalled();
