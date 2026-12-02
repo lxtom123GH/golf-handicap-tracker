@@ -339,9 +339,11 @@ export function bindCoachDashboard() {
                 const number = diffNum === null ? '--' : formatHandicap(diffNum);
                 const diff = number + (r.holesPlayed === 9 ? `<small>${escapeHtml(nineHoleStatus(r, record))}</small>` : '');
                 const date = r.date?.toDate ? r.date.toDate().toLocaleDateString('en-AU') : '--';
-                if (r.stats?.putts) putts.push(r.stats.putts);
-                if (r.stats?.fwy) fwy.push(r.stats.fwy);
-                if (r.stats?.gir) gir.push(r.stats.gir);
+                for (const [key, samples] of [['putts', putts], ['fwy', fwy], ['gir', gir]]) {
+                    const value = r.stats?.[key];
+                    const count = typeof value === 'string' && value.trim() ? Number(value) : value;
+                    if (Number.isFinite(count)) samples.push(count);
+                }
                 const tr = document.createElement('tr');
                 tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${r.adjustedGross}</td><td>${diff}</td><td>${r.stats?.putts ?? '--'}</td><td>${r.stats?.fwy ?? '--'}</td><td>${r.stats?.gir ?? '--'}</td>`;
                 tbodyWhs.appendChild(tr);
