@@ -555,6 +555,42 @@ export function loadHole() {
     }
 }
 
+async function readPlayerRoundShots(uid, roundId) {
+    const snapshot = await getDocs(query(collection(db, 'shots'),
+        where('uid', '==', uid), where('roundId', '==', roundId)));
+    const shots = [];
+    snapshot.forEach(doc => {
+        const shot = doc.data();
+        if (shot.uid === uid && !shot.planned) shots.push(shot);
+    });
+    return shots;
+}
+
+function penaltyStrokes(shots) {
+    return shots.reduce((total, shot) => {
+        if (!shot.penalty) return total;
+        return total + (shot.penalty === 'Local Rule (Fairway Drop)' ? 2 : 1);
+    }, 0);
+}
+
+let finishPenaltyRead = 0;
+async function renderFinishPenalties(element) {
+    const read = ++finishPenaltyRead;
+    const uid = AppState.currentUser?.uid;
+    const roundId = AppState.activeRoundId;
+    element.textContent = '—';
+    if (!uid || !roundId) return;
+    let text;
+    try {
+        text = String(penaltyStrokes(await readPlayerRoundShots(uid, roundId)));
+    } catch {
+        text = 'Unavailable';
+    }
+    if (read === finishPenaltyRead && roundId === AppState.activeRoundId && uid === AppState.currentUser?.uid) {
+        element.textContent = text;
+    }
+}
+
 export function openFinishModal() {
     const modal = document.getElementById('oc-finish-modal');
     if (!modal) return;
@@ -569,7 +605,7 @@ export function openFinishModal() {
     if (UI.sumTotalPutts) UI.sumTotalPutts.textContent = stats.putts;
     if (UI.sumTotalFir) UI.sumTotalFir.textContent = stats.fir;
     if (UI.sumTotalGir) UI.sumTotalGir.textContent = stats.gir;
-    if (UI.sumTotalPen) UI.sumTotalPen.textContent = stats.penalties;
+    if (UI.sumTotalPen) void renderFinishPenalties(UI.sumTotalPen);
 
     modal.classList.remove('hidden');
     // Simplify C20: default to the holes actually scored (9 when nobody has a
@@ -621,18 +657,17 @@ export function openFinishModal() {
 /**
  * Aggregates live statistics (shots, points, putts, FIR, GIR) for the current player's round review.
  * Called immediately prior to displaying the end-of-round summary.
- * @returns {Object} An object containing aggregated statistics: { shots, points, putts, fir, gir, penalties }
+ * @returns {Object} An object containing aggregated statistics: { shots, points, putts, fir, gir }
  */
 function recalculateReviewStats() {
     const p = AppState.liveRoundGroups.find(x => x.uid === AppState.currentUser?.uid);
-    if (!p) return { shots: 0, points: 0, putts: 0, fir: 0, gir: 0, penalties: 0 };
+    if (!p) return { shots: 0, points: 0, putts: 0, fir: 0, gir: 0 };
 
     let totalShots = 0;
     let totalPoints = 0;
     let totalPutts = 0;
     let totalFIR = 0;
     let totalGIR = 0;
-    let totalPen = 0;
 
     const courseName = AppState.currentRoundCourseName;
     // The tee <select> resets on reload; the round's own tee does not.
@@ -663,12 +698,6 @@ function recalculateReviewStats() {
             if (fairwayHit(p.simpleStats[h], hPar)) totalFIR++; // C25: par 4/5 only
             if (girOf({ par: hPar, gross: score, putts: p.simpleStats[h].putts, stored: p.simpleStats[h].gir })) totalGIR++;
         }
-
-        // Penalties (Search in shots if available)
-        const holeShots = AppState.currentHoleShots.filter(s => s.hole === h);
-        holeShots.forEach(s => {
-            if (s.penalty) totalPen++; // Basic count, though some penalties are +2
-        });
     }
 
     return {
@@ -676,8 +705,7 @@ function recalculateReviewStats() {
         points: totalPoints,
         putts: totalPutts,
         fir: totalFIR,
-        gir: totalGIR,
-        penalties: totalPen
+        gir: totalGIR
     };
 }
 
@@ -2424,26 +2452,14 @@ export async function runStatAnalysis() {
     });
 
     // 2. Shot-level analytics (Penalties, Mental Score, Shape)
-    let penaltyTotal = 0;
-    const sq = query(collection(db, "shots"), where("roundId", "==", AppState.activeRoundId));
-    const snap = await getDocs(sq);
+    const myShots = await readPlayerRoundShots(p.uid, AppState.activeRoundId);
     const shapeCounts = {};
-    const myShots = [];
-    snap.forEach(d => {
-        const s = d.data();
-        if (s.uid !== p.uid) return;
-        myShots.push(s);
+    myShots.forEach(s => {
         if (s.shape) {
             shapeCounts[s.shape] = (shapeCounts[s.shape] || 0) + 1;
         }
     });
     const puttDiag = computePuttDiagnostics(myShots);
-
-    Object.keys(simpleStats).forEach(holeNum => {
-        const hStats = simpleStats[holeNum];
-        if (!hStats) return;
-        if (hStats.penalties && hStats.penalties > 0) penaltyTotal += hStats.penalties;
-    });
 
     let dominantShape = null;
     let maxShapeCount = 0;
@@ -2464,7 +2480,7 @@ export async function runStatAnalysis() {
         fairwaysHit: fwyOpportunityCount > 0 ? parseFloat((fwyHitCount / fwyOpportunityCount).toFixed(2)) : null,
         girPercent: holesPlayed > 0 ? parseFloat((girCount / holesPlayed).toFixed(2)) : null,
         puttsPerGir: girCount > 0 ? parseFloat((puttOnGirTotal / girCount).toFixed(2)) : null,
-        penalties: penaltyTotal,
+        penalties: penaltyStrokes(myShots),
         shotShapeTendency: dominantShape
     };
 
