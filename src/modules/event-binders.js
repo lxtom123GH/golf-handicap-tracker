@@ -534,20 +534,23 @@ export async function updateDhPreview() {
     const courseName = document.getElementById('oc-course-select')?.value;
     const teeName = document.getElementById('oc-tee-select')?.value;
     const category = document.getElementById('oc-handicap-category')?.value;
+    const dateInput = document.getElementById('oc-round-date');
+    const playedDate = dateInput?.value;
     const overrideInput = document.getElementById('oc-dh-override');
     if (overrideInput && !boundDhInputs.has(overrideInput)) {
         overrideInput.addEventListener('input', () => automaticDhValues.delete(overrideInput));
         boundDhInputs.add(overrideInput);
     }
     const ocModule = await import('../oncourse.js');
-    const hi = await ocModule.getPlayerHandicap(AppState.currentUser.uid);
+    const hi = await ocModule.getPlayerHandicap(AppState.currentUser.uid, playedDate);
     // Codex P2 (quick start): a preview still waiting on the handicap lookup
     // when the course or tee changes (Play again sets both at once) must not
     // write the OLD course's daily handicap into the override box — Start
     // Round would read it as a manual override. The newer preview writes.
     if (document.getElementById('oc-course-select')?.value !== courseName
         || document.getElementById('oc-tee-select')?.value !== teeName
-        || document.getElementById('oc-handicap-category')?.value !== category) return;
+        || document.getElementById('oc-handicap-category')?.value !== category
+        || dateInput?.value !== playedDate) return;
     const { rating, slope, par } = ocModule.resolveRoundRatings(courseName, teeName);
     const dhValue = document.getElementById('oc-dh-value');
     const dhOverride = document.getElementById('oc-dh-override');
@@ -564,7 +567,8 @@ export async function updateDhPreview() {
         // not 0 — 0 is a scratch golfer's Daily Handicap, and showing it here
         // is how a 26-marker ended up receiving no strokes. The override box
         // stays empty so a player who knows their DH can type it in.
-        if (dhValue) dhValue.textContent = '—';
+        if (dhValue) dhValue.textContent = playedDate && playedDate < localToday() && hi == null
+            ? 'No index for this date. Enter an override or play gross-only.' : '—';
         if (dhOverride && manualDhValue(dhOverride) === null) {
             dhOverride.value = '';
             automaticDhValues.delete(dhOverride);
@@ -607,6 +611,7 @@ function renderSetupRatings(courseName, teeName) {
 }
 
 export function bindCourseSelect() {
+    document.getElementById('oc-round-date')?.addEventListener('change', updateDhPreview);
     if (UI.ocCourseSelect) {
         UI.ocCourseSelect.addEventListener('change', () => {
             const courseName = UI.ocCourseSelect.value;
@@ -758,6 +763,7 @@ export function bindStartRound() {
             }
 
             const dateInput = document.getElementById('oc-round-date');
+            const playedDate = dateInput?.value || localToday();
             // Validate before resolving handicaps or changing round metadata.
             // A rejected future date must leave the setup state untouched.
             // T3-dateValidation: the max attribute stops the picker, but typed
@@ -785,11 +791,12 @@ export function bindStartRound() {
                 ? requestedStartHole : 1;
             const dhOverrideEl = document.getElementById('oc-dh-override');
             const resolvedPlayers = [];
+            const grossOnlyNames = [];
 
             // Resolve every player before changing round state. A missing or
             // failed lookup remains null: unknown is gross-only, never scratch.
             for (const p of AppState.liveRoundGroups) {
-                const hi = await ocModule.getPlayerHandicap(p.uid);
+                const hi = await ocModule.getPlayerHandicap(p.uid, playedDate);
                 let dailyHandicap = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
                     categoryForRating(p.uid === AppState.currentUser?.uid
@@ -805,6 +812,7 @@ export function bindStartRound() {
                     dailyHandicap = p.dailyHandicapOverride;
                 }
                 resolvedPlayers.push({ uid: p.uid, handicapIndex: hi, dailyHandicap });
+                if (playedDate < localToday() && hi == null && dailyHandicap == null) grossOnlyNames.push(p.name);
             }
 
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
@@ -826,7 +834,7 @@ export function bindStartRound() {
                 AppState.currentLiveCompRules = [];
             }
 
-            AppState.currentRoundDate = (dateInput && dateInput.value) ? dateInput.value : localToday();
+            AppState.currentRoundDate = playedDate;
 
             AppState.currentRoundHoles = roundHoles;
             AppState.currentRoundStartHole = startHole;
@@ -883,6 +891,9 @@ export function bindStartRound() {
             // while the display says the real par, silently skewing stableford.
             ocModule.bindHoleNav(); // Re-bind on start (resets par-select to default)
             ocModule.loadHole();
+            if (grossOnlyNames.length) {
+                import('./score-input.js').then(m => m.showToast(`${grossOnlyNames.join(', ')}: no index for ${playedDate}. Scoring gross-only.`));
+            }
             // Decision 12: GPS on with the round on a mapped course, and the
             // golfer's remembered keep-awake choice re-applied (a tap, so iOS
             // grants the wake lock).

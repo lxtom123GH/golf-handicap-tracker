@@ -201,6 +201,22 @@ describe('on-course round-start handicap resolution', () => {
         });
     });
 
+    it('resolves the handicap for the played date and accepts an explicit override', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<input id="oc-round-date" value="2026-08-10"><input id="oc-dh-override" value="3">');
+        mocks.oncourse.getPlayerHandicap.mockImplementation(async (_uid, day) => day === '2026-08-10' ? 10 : 20);
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups[0]).toMatchObject({ handicapIndex: 10, dailyHandicap: 3 });
+        expect(mocks.appState.currentRoundDate).toBe('2026-08-10');
+    });
+
+    it('explains gross-only scoring when the backdated index cannot be established', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<input id="oc-round-date" value="2026-08-10">');
+        mocks.toast.mockClear();
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBeNull();
+        await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.stringMatching(/New Golfer.*gross.only/i)));
+    });
+
     it('keeps an explicit player Daily Handicap of zero distinct from an unknown index', async () => {
         mocks.appState.liveRoundGroups = [group('host-uid', 'Host', { dailyHandicapOverride: 0 })];
 
@@ -278,7 +294,7 @@ describe('on-course round-start handicap resolution', () => {
 
         const startRound = bindStartRound();
         const startPromise = startRound();
-        await vi.waitFor(() => expect(mocks.oncourse.getPlayerHandicap).toHaveBeenCalledWith('host-uid'));
+        await vi.waitFor(() => expect(mocks.oncourse.getPlayerHandicap).toHaveBeenCalledWith('host-uid', '2026-09-28'));
         mocks.appState.liveRoundGroups = [
             group('host-uid', 'Host'),
             group('late-player', 'Late Player'),
