@@ -125,12 +125,14 @@ export function bindCoachDashboard() {
     const rosterCount = document.getElementById('coach-roster-count');
     const playerView = document.getElementById('coach-player-view');
     const rosterSection = rosterEl?.parentElement;
+    let selection = 0;
 
     const btnBack = document.getElementById('btn-coach-back');
     if (btnBack) {
         btnBack.addEventListener('click', () => {
             playerView?.classList.add('hidden');
             rosterSection?.classList.remove('hidden');
+            selection++;
             _coachViewUid = null;
         });
     }
@@ -320,13 +322,30 @@ export function bindCoachDashboard() {
     }
 
     async function loadCoachPlayerView(athlete) {
+        const current = ++selection;
         _coachViewUid = athlete.uid;
+        // Each background renderer keeps its own output element while its reads settle.
+        for (const id of ['coach-notes-list', 'coach-drill-impact', 'coach-shot-dispersion', 'coach-student-videos']) {
+            const previous = document.getElementById(id);
+            if (previous) previous.replaceWith(previous.cloneNode(false));
+        }
+        for (const id of ['coach-plan-root', 'coach-intent-card', 'coach-whs-tbody', 'coach-practice-tbody']) {
+            document.getElementById(id)?.replaceChildren();
+        }
+        for (const id of ['coach-view-hi', 'coach-stat-putts', 'coach-stat-fwy', 'coach-stat-gir']) {
+            const stat = document.getElementById(id);
+            if (stat) stat.textContent = '--';
+        }
+        const planName = document.getElementById('coach-plan-name');
+        if (planName) planName.textContent = athlete.displayName || athlete.email;
         rosterSection?.classList.add('hidden');
         playerView?.classList.remove('hidden');
         document.getElementById('coach-view-name').textContent = athlete.displayName || athlete.email;
 
         const athleteHI = await fetchAthleteIndex(athlete.uid);
+        if (selection !== current) return;
         const roundsSnap = await getDocs(query(collection(db, 'whs_rounds'), where('uid', '==', athlete.uid), orderBy('date', 'desc')));
+        if (selection !== current) return;
         const tbodyWhs = document.getElementById('coach-whs-tbody');
         if (tbodyWhs) {
             tbodyWhs.innerHTML = '';
@@ -358,6 +377,7 @@ export function bindCoachDashboard() {
                     orderBy('timestamp', 'desc'),
                     limit(500)
                 ));
+                if (selection !== current) return;
                 const shots = [];
                 shotsSnap.forEach(d => shots.push(d.data()));
                 const intentCard = document.getElementById('coach-intent-card');
@@ -369,15 +389,16 @@ export function bindCoachDashboard() {
             // S3 Part B: the hole-plan editor for THIS athlete — the coach
             // draws; the plan lands in the athlete's holePlans with
             // authorRole 'coach'.
+            if (selection !== current) return;
             const planRoot = document.getElementById('coach-plan-root');
             if (planRoot) {
-                document.getElementById('coach-plan-name').textContent = athlete.displayName || athlete.email;
                 mountHolePlanCard(planRoot, { authorRole: 'coach', targetUid: athlete.uid });
             }
-            document.getElementById('coach-view-hi').textContent = await fetchAthleteIndex(athlete.uid) ?? '--';
+            document.getElementById('coach-view-hi').textContent = athleteHI ?? '--';
         }
 
         const pracSnap = await getDocs(query(collection(db, 'practice_rounds'), where('uid', '==', athlete.uid), orderBy('date', 'desc'), limit(10)));
+        if (selection !== current) return;
         const tbodyPrac = document.getElementById('coach-practice-tbody');
         if (tbodyPrac) {
             tbodyPrac.innerHTML = '';
@@ -393,8 +414,9 @@ export function bindCoachDashboard() {
         aggregateShotPatterns(athlete.uid);
         loadDrillImpact(athlete.uid);
         // BL-VID-01: the student's swing videos, read-only for the coach.
+        const videos = document.getElementById('coach-student-videos');
         import('./videos.js').then(m =>
-            m.renderVideoLibrary(athlete.uid, document.getElementById('coach-student-videos'), { canDelete: false })
+            m.renderVideoLibrary(athlete.uid, videos, { canDelete: false })
         ).catch(e => console.error('[Coach] video library failed:', e));
     }
 }
