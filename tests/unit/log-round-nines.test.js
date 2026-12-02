@@ -97,6 +97,26 @@ describe('Log a past round: nine-hole cards', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
+    it.each(['hole-by-hole', 'total-stableford'])('refuses an empty %s card', async (entryMode) => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode(entryMode);
+        $('date').value = '2026-09-01';
+        await submit();
+        expect(writes.last).toBeNull();
+        expect($('score').value).toBe('');
+    });
+
+    it('accepts an explicitly entered zero Stableford total', async () => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode('total-stableford');
+        $('total-stableford-pts').value = '0';
+        $('date').value = '2026-09-01';
+        await submit();
+        expect(writes.last?.adjustedGross).toBeGreaterThan(100);
+    });
+
     it('a rated Keperra nine passes the browser limits and saves as a counting nine', async () => {
         await boot();
         pick('Keperra – Old Course (9 holes)|Blue (Men)');
