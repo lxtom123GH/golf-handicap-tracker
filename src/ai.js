@@ -186,11 +186,15 @@ export async function generateAIResponse(uid, role) {
             return bGap - aGap;
         })[0] : null;
 
-        let pracSummary = [];
+        const datedDrills = [];
         pracSnap.forEach(d => {
             const p = d.data();
-            pracSummary.push(`${p.drillName} (score: ${p.score})`);
+            const played = p.date?.toDate?.() ?? p.date;
+            const time = played == null ? NaN : new Date(played).getTime();
+            if (Number.isFinite(time)) datedDrills.push({ id: d.id, time, drill: p });
         });
+        datedDrills.sort((a, b) => b.time - a.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const pracSummary = datedDrills.slice(0, 6).map(({ drill }) => `${drill.drillName} (score: ${drill.score})`);
 
         let misses = {};
         shotsSnap.forEach(d => {
@@ -209,7 +213,7 @@ export async function generateAIResponse(uid, role) {
         if (weakest) prompt += `- **Identified Weakest Area: ${weakest.name}** (avg ${weakest.value} vs benchmark ~${weakest.benchmark})\n`;
         if (topMiss) prompt += `- Most common miss: ${topMiss[0]} (${topMiss[1]} shots)\n`;
         prompt += `\n**Practice Drills Logged (recent):**\n`;
-        prompt += pracSummary.length ? pracSummary.slice(0, 6).join(', ') : 'No drills logged yet.';
+        prompt += pracSummary.length ? pracSummary.join(', ') : 'No dated drills logged yet.';
         prompt += `\n\n`;
 
         if (role === 'player') {
