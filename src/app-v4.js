@@ -177,16 +177,19 @@ function showRoundSaveToast(message) {
 
 export function bindWHSForm() {
     let previousRoundEntryPlayerId = null;
+    const dateInput = document.getElementById('date');
+    const refreshDate = () => {
+        if (!dateInput) return;
+        const today = localToday();
+        dateInput.max = today;
+        if (!dateInput.value) dateInput.value = today;
+    };
 
     if (UI.addRoundForm) {
         const courseSelect = document.getElementById('course-select');
-        const dateInput = document.getElementById('date');
         // Default to today and cap there, matching the on-course picker. Both
         // read the player's day, not the UTC one (F-7/F-8).
-        if (dateInput) {
-            if (!dateInput.value) dateInput.value = localToday();
-            dateInput.max = localToday();
-        }
+        refreshDate();
         const customCourseGroup = document.getElementById('course-name-custom-group');
         const customCourseInput = document.getElementById('course-name');
         const crInput = document.getElementById('course-rating');
@@ -649,6 +652,7 @@ export function bindWHSForm() {
     if (btnOpenLogRound && logRoundModal) {
         btnOpenLogRound.addEventListener('click', () => {
             if (!AppState.currentUser?.uid) return;
+            refreshDate();
             previousRoundEntryPlayerId = AppState.viewingPlayerId;
             if (UI.playerSelect) {
                 UI.playerSelect.value = AppState.currentUser.uid;

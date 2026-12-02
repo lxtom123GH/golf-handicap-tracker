@@ -150,6 +150,32 @@ describe('Log a past round: nine-hole cards', () => {
         expect($('stat-putts').checkValidity()).toBe(true);
     }, 60_000);
 
+    it('refreshes the date ceiling after midnight and keeps a valid chosen date', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(new Date(2026, 11, 2, 23, 59));
+            // The open button is in On Course, outside the WHS tab fixture.
+            vi.resetModules();
+            mountShippedMarkup();
+            $('player-select').innerHTML = '<option value="u1">Test player</option>';
+            document.body.insertAdjacentHTML('beforeend', '<button id="btn-oc-log-past-round"></button>');
+            const { AppState } = await import('../../src/state.js');
+            AppState.currentUser = { uid: 'u1' };
+            const { bindWHSForm } = await import('../../src/app-v4.js');
+            bindWHSForm();
+            const date = $('date');
+            expect(date.max).toBe('2026-12-02');
+            date.value = '2026-11-15';
+            vi.setSystemTime(new Date(2026, 11, 3, 0, 1));
+            $('btn-oc-log-past-round').click();
+            expect(date.value).toBe('2026-11-15');
+            date.value = '2026-12-03';
+            expect(date.checkValidity()).toBe(true);
+            date.value = '2026-12-04';
+            expect(date.validity.rangeOverflow).toBe(true);
+        } finally { vi.useRealTimers(); }
+    });
+
     it('ratings that fail the nine-aware check save as NOT counting, with a reason', async () => {
         await boot();
         pick('Custom');
