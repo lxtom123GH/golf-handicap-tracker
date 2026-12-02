@@ -559,10 +559,14 @@ export function bindWHSForm() {
                 return;
             }
 
-            const putts = parseInt(document.getElementById('stat-putts').value) || null;
-            const fwy = parseInt(document.getElementById('stat-fwy').value) || null;
-            const gir = parseInt(document.getElementById('stat-gir').value) || null;
-            const stats = (putts || fwy || gir) ? { putts, fwy, gir } : null;
+            const readStat = id => {
+                const value = document.getElementById(id).value.trim();
+                return value === '' ? null : Number(value);
+            };
+            const putts = readStat('stat-putts');
+            const fwy = readStat('stat-fwy');
+            const gir = readStat('stat-gir');
+            const stats = { putts, fwy, gir };
             // The box limits catch this in a browser; this catches a par
             // changed after the stats were typed (and keeps the rule testable).
             const { holes: statHoles, fwyMax, girMax } = statLimits();
