@@ -249,6 +249,8 @@ export function forgetRoundInMemory() {
         AppState.activeRoundId = null;
         AppState.liveRoundGroups = [];
         AppState.currentHoleShots = [];
+        AppState.currentLiveCompId = null;
+        AppState.currentLiveCompRules = [];
         AppState.currentHole = 1;
         AppState.currentRoundStartHole = 1;
     } finally {
