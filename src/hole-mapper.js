@@ -97,15 +97,15 @@ export function mapperAdd(model, kind, xy) {
     return { ok: true };
 }
 
-function locate(model, target) {
+function locate(model, target, allowEnd = false) {
     // target: { draft: kind, index } or { feature: id, index }
     if (target.draft && model.drafts[target.draft]) {
         const v = model.drafts[target.draft].vertices;
-        if (target.index < 0 || target.index >= v.length) return null;
+        if (target.index < 0 || target.index >= v.length + Number(allowEnd)) return null;
         return { list: v, index: target.index, isDraft: true, kind: target.draft };
     }
     const f = model.features.find(x => x.id === target.feature);
-    if (f && target.index >= 0 && target.index < f.vertices.length) {
+    if (f && target.index >= 0 && target.index < f.vertices.length + Number(allowEnd)) {
         return { list: f.vertices, index: target.index, isDraft: false, feature: f };
     }
     return null;
@@ -172,7 +172,7 @@ export function mapperUndo(model) {
         return { ok: true };
     }
     if (action.type === 'delete') {
-        const loc = locate(model, action.target);
+        const loc = locate(model, action.target, true);
         if (!loc) return { ok: false, reason: 'undo-target-gone' };
         loc.list.splice(loc.index, 0, action.vertex);
         dropUndoFrom(model, model.undoStack.length - 1);
