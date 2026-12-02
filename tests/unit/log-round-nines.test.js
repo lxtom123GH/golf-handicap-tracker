@@ -150,6 +150,26 @@ describe('Log a past round: nine-hole cards', () => {
         expect($('stat-putts').checkValidity()).toBe(true);
     }, 60_000);
 
+    it.each(['hole-by-hole', 'total-stableford'])('refuses an entirely blank %s card', async entry => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode(entry);
+        $('date').value = '2026-09-01';
+        await submit();
+        expect(writes.last).toBeNull();
+        expect($('score').value).toBe('');
+    });
+
+    it('accepts an explicitly entered zero-point total', async () => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode('total-stableford');
+        $('total-stableford-pts').value = '0';
+        $('date').value = '2026-09-01';
+        await submit();
+        expect(writes.last?.adjustedGross).toBeGreaterThan(100);
+    });
+
     it('ratings that fail the nine-aware check save as NOT counting, with a reason', async () => {
         await boot();
         pick('Custom');

@@ -458,6 +458,14 @@ export function bindWHSForm() {
             }
 
             const hi = indexForCard();
+            const emptyCard = mode === 'hole-by-hole'
+                ? !Array.from(holeGrid.querySelectorAll('.hole-score-input')).some(input => input.value !== '')
+                : !totalStablefordInput?.value.trim();
+            if (emptyCard) {
+                scoreInput.value = '';
+                if (estStablefordDisplay) estStablefordDisplay.textContent = '—';
+                return;
+            }
             // A par of 36-ish is a nine: GA halves the index, the stroke chart
             // wraps at 9, and the Stableford baseline is 18 points rather than
             // 36 (PRODUCT SWEEP 2026-09-10 F-1/F-2/F-6).
