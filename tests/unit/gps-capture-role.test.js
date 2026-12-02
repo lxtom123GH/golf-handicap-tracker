@@ -133,6 +133,24 @@ describe('GPS capture role — start or finish of this shot', () => {
         }
     });
 
+    it('applies the current physical hole’s plan after moving the wizard to another hole', async () => {
+        h.watch = false;
+        startNewShotInput();
+        await mounted();
+
+        const nextHole = { tee: { lat: 0, lon: 0 }, green: { centre: { lat: 0.004, lon: 0 } } };
+        loadCourseOverlay.mockResolvedValueOnce({ holes: { 2: nextHole } });
+        getDoc.mockResolvedValueOnce({ exists: () => true,
+            data: () => ({ line: [{ x: 0, y: 0 }, { x: 2, y: 222 }] }) });
+        AppState.currentHole = 2;
+        startNewShotInput();
+        await vi.waitFor(() => expect(h.mounts).toHaveLength(2));
+
+        document.getElementById('btn-line-use-plan').click();
+        expect(AppState.currentShotData.lineFrame).toMatchObject({ courseSlug: 'keperra', physicalHole: 2 });
+        expect(AppState.currentShotData.lineIntended).toEqual([{ x: 0, y: 0 }, { x: 2, y: 222 }]);
+    });
+
     it('keeps a plan selected after GPS replaces the shot record', async () => {
         startNewShotInput();
         await mounted();
