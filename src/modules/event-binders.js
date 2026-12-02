@@ -805,6 +805,10 @@ export function bindStartRound() {
 
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
             // must never depend on the tee <select>, which resets on reload.
+            AppState.currentRoundCourseName = courseName === 'Custom Course'
+                ? document.getElementById('oc-custom-course-name')?.value.trim() || courseName
+                : courseName;
+            AppState.currentCoursePars = [...(COURSE_DATA[courseName]?.[teeName]?.pars || [])];
             AppState.currentRoundTee = teeName;
             AppState.currentRoundRatings = { rating, slope, par: totalPar, counting };
             AppState.currentSideGame = sideGame || null;
