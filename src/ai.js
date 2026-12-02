@@ -10,10 +10,48 @@ import { httpsCallable } from "firebase/functions";
 import { UI } from './ui.js';
 import { AppState } from './state.js';
 import { formatHandicap, grossDifferentialDecimal, meanHandicap } from './handicap-decimal.js';
+import { COURSE_DATA } from './course-data.js';
 
 let _lastAiUid = null;
 let _lastAiRole = null;
 let _aiGeneratorBound = false;
+
+function cardOpportunities(round) {
+    const scores = Array.isArray(round.holeScores) ? round.holeScores : [];
+    // Manual rounds store the selected tee in the course label. Live rounds
+    // carry the pars of the holes actually played, including a partial card.
+    const label = round.course || '';
+    const split = label.lastIndexOf(' - ');
+    const tee = split < 0 ? null : COURSE_DATA[label.slice(0, split)]?.[label.slice(split + 3)];
+    const length = round.holesPlayed ?? round.holes;
+    const holes = scores.length || ([9, 18].includes(length) ? length : tee?.pars?.length);
+    const pars = scores.length ? scores.map(h => h.par) : tee?.pars;
+    const fairways = holes && pars?.length === holes && pars.every(p => Number.isFinite(p) && p > 0)
+        ? pars.filter(p => p >= 4).length : null;
+    return { holes, fairways };
+}
+
+function measuredTotals(rounds, stat, denominator) {
+    let total = 0, eligible = 0, unknownHits = 0, unknownCards = 0;
+    for (const round of rounds) {
+        const value = round.stats?.[stat];
+        if (!Number.isFinite(value)) continue;
+        const opportunities = round[denominator];
+        if (!Number.isFinite(opportunities)) {
+            unknownHits += value;
+            unknownCards++;
+        } else {
+            total += value;
+            eligible += opportunities;
+        }
+    }
+    let summary = eligible ? (stat === 'putts' ? `${total} over ${eligible} holes` : `${total}/${eligible}`) : '';
+    if (unknownCards) {
+        const unit = stat === 'putts' ? 'putts' : 'hits';
+        summary += (summary ? ', plus ' : '') + `${unknownHits} ${unit} across ${unknownCards} card(s) with unknown opportunities`;
+    }
+    return { summary: summary || 'Not tracked yet', rate: eligible ? total / eligible : null };
+}
 
 /**
  * Initializes and binds event listeners for the AI Coach interface.
@@ -152,7 +190,7 @@ export async function generateAIResponse(uid, role) {
         roundsSnap.forEach(d => {
             const r = d.data();
             const exactDiff = grossDifferentialDecimal(r);
-            rounds.push({ diff: exactDiff.toNumber(), exactDiff, date: r.date?.toDate?.() || new Date(r.date), stats: r.stats || null });
+            rounds.push({ diff: exactDiff.toNumber(), exactDiff, date: r.date?.toDate?.() || new Date(r.date), stats: r.stats || null, ...cardOpportunities(r) });
         });
         rounds.sort((a, b) => b.date - a.date);
         const recent5 = rounds.slice(0, 5).map(r => formatHandicap(r.exactDiff));
@@ -171,15 +209,14 @@ export async function generateAIResponse(uid, role) {
             else trend = 'STABLE (no significant change)';
         }
 
-        const puttsList = rounds.filter(r => r.stats?.putts).map(r => r.stats.putts);
-        const fwyList = rounds.filter(r => r.stats?.fwy).map(r => r.stats.fwy);
-        const girList = rounds.filter(r => r.stats?.gir).map(r => r.stats.gir);
-        const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) : null;
+        const putts = measuredTotals(rounds, 'putts', 'holes');
+        const fwy = measuredTotals(rounds, 'fwy', 'fairways');
+        const gir = measuredTotals(rounds, 'gir', 'holes');
 
         const statsData = [];
-        if (avg(puttsList)) statsData.push({ name: 'Putting', value: +avg(puttsList), benchmark: 32, higherIsBad: true });
-        if (avg(fwyList)) statsData.push({ name: 'Fairways Hit', value: +avg(fwyList), benchmark: 7, higherIsBad: false });
-        if (avg(girList)) statsData.push({ name: 'Greens in Regulation', value: +avg(girList), benchmark: 9, higherIsBad: false });
+        if (putts.rate !== null) statsData.push({ name: 'Putting per 18 holes', value: putts.rate * 18, benchmark: 32, higherIsBad: true });
+        if (fwy.rate !== null) statsData.push({ name: 'Fairways Hit per 14 opportunities', value: fwy.rate * 14, benchmark: 7, higherIsBad: false });
+        if (gir.rate !== null) statsData.push({ name: 'Greens in Regulation per 18 holes', value: gir.rate * 18, benchmark: 9, higherIsBad: false });
         const weakest = statsData.length ? statsData.sort((a, b) => {
             const aGap = a.higherIsBad ? a.value - a.benchmark : a.benchmark - a.value;
             const bGap = b.higherIsBad ? b.value - b.benchmark : b.benchmark - b.value;
@@ -203,10 +240,8 @@ export async function generateAIResponse(uid, role) {
         prompt += `${role === 'player' ? '**Player Stats:**' : '**Student Stats:**'}\n`;
         prompt += `- Recent Differentials (newest first): [${recent5.join(', ')}]\n`;
         prompt += `- Trend: ${trend}\n`;
-        prompt += `- Avg Putts/Round: ${avg(puttsList) || 'Not tracked yet'}\n`;
-        prompt += `- Avg Fairways Hit: ${avg(fwyList) ? avg(fwyList) + '/14' : 'Not tracked yet'}\n`;
-        prompt += `- Avg GIR: ${avg(girList) ? avg(girList) + '/18' : 'Not tracked yet'}\n`;
-        if (weakest) prompt += `- **Identified Weakest Area: ${weakest.name}** (avg ${weakest.value} vs benchmark ~${weakest.benchmark})\n`;
+        prompt += `- Putts: ${putts.summary}\n- Fairways hit: ${fwy.summary}\n- GIR: ${gir.summary}\n`;
+        if (weakest) prompt += `- **Identified Weakest Area: ${weakest.name}** (${weakest.value.toFixed(1)} vs benchmark ~${weakest.benchmark})\n`;
         if (topMiss) prompt += `- Most common miss: ${topMiss[0]} (${topMiss[1]} shots)\n`;
         prompt += `\n**Practice Drills Logged (recent):**\n`;
         prompt += pracSummary.length ? pracSummary.slice(0, 6).join(', ') : 'No drills logged yet.';
