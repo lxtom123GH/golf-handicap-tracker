@@ -100,6 +100,11 @@ describe('Signing a card — who decides', () => {
         );
     });
 
+    it.each(['approved', 'declined'])('keeps the %s decision final on a repeated approval', async status => {
+        await seedPending('p1', { status });
+        await assertFails(db(PLAYER).collection('pending_rounds').doc('p1').update({ status: 'approved' }));
+    });
+
     it('lets the player decline it', async () => {
         await seedPending();
         await assertSucceeds(
