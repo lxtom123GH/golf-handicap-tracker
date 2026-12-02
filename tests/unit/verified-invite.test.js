@@ -82,11 +82,11 @@ describe('verified invite approval policy', () => {
 });
 
 describe('password registration verification workflow', () => {
-    it('writes a pending password account, then asks Firebase to send verification email', async () => {
+    it.each(['player@example.org', 'Player@Example.org'])('writes the Auth email for signup %s, then sends verification', async typedEmail => {
         const user = { uid: 'synthetic-user', email: 'player@example.org', emailVerified: false };
         const order = [];
         const result = await registerPasswordAccount({
-            auth: { name: 'synthetic-auth' }, email: user.email, password: 'safe-test-password',
+            auth: { name: 'synthetic-auth' }, email: typedEmail, password: 'safe-test-password',
             displayName: 'Player',
             createAccount: vi.fn(async () => { order.push('create'); return { user }; }),
             updateProfile: vi.fn(async () => { order.push('profile'); }),
