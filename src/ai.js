@@ -162,9 +162,7 @@ export async function generateAIResponse(uid, role) {
         if (recent10.length >= 4) {
             const half = Math.floor(recent10.length / 2);
             const recentAvg = meanHandicap(recent10.slice(0, half));
-            // Preserve the existing denominator for this diagnostic trend;
-            // any odd-window behaviour is outside this rounding-only change.
-            const olderAvg = recent10.slice(half).reduce((sum, value) => sum.plus(value), recentAvg.times(0)).div(half);
+            const olderAvg = meanHandicap(recent10.slice(half));
             const delta = recentAvg.minus(olderAvg);
             if (delta.lt(-0.5)) trend = `IMPROVING (differential has dropped ${formatHandicap(delta.abs())} strokes recently)`;
             else if (delta.gt(0.5)) trend = `DECLINING (differential has increased ${formatHandicap(delta)} strokes recently — needs attention)`;
