@@ -130,6 +130,29 @@ describe('Log a past round: nine-hole cards', () => {
         expect($('stat-putts').checkValidity()).toBe(true);
     }, 60_000);
 
+    it.each([1, 13, 14, 18])('applies Finish eligibility and net-par credit to %i played holes', async played => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        const cells = [...document.querySelectorAll('.hole-score-input')];
+        for (const cell of cells.slice(0, played)) cell.value = '5';
+        // A pickup on the eligibility boundary (or the last hole) was played for zero points.
+        if (played >= 14) cells[played - 1].value = '0';
+        cells[0].dispatchEvent(new Event('input'));
+        const par = Number($('course-par').value);
+        const { calculateDailyHandicap } = await import('../../src/whs.js');
+        const dh = calculateDailyHandicap(18, Number($('slope-rating').value),
+            Number($('course-rating').value), par, 18, 'men');
+        await vi.waitFor(() => expect(Number($('calc-stableford-pts').textContent)).toBeGreaterThan(0));
+        const points = Number($('calc-stableford-pts').textContent);
+        await submit();
+        expect(writes.last.notCounting).toBe(played < 14);
+        if (played < 14) expect(writes.last.notCountingReason).toMatch(/14 holes/);
+        expect(writes.last.adjustedGross).toBe(par + dh + 36 - points - 2 * (18 - played));
+        if (played >= 14) expect(cells[played - 1].min).toBe('0');
+    }, 60_000);
+
     it('ratings that fail the nine-aware check save as NOT counting, with a reason', async () => {
         await boot();
         pick('Custom');

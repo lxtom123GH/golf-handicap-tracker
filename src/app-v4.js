@@ -71,6 +71,7 @@ import { initSocialFeed } from './social.js';
 import { COURSE_DATA, holesForPar, getStrokeIndex, isPlausibleRating } from './course-data.js';
 import { localToday, isRoundDateInFuture } from './dates.js';
 import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS } from './whs.js';
+import { tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
 
 // New Sub-Modules
 import { bindAdminTools, bindAdminInvite } from './admin.js';
@@ -327,7 +328,7 @@ export function bindWHSForm() {
                 div.innerHTML = `
                     <div style="font-size:0.75rem; color:#64748b; font-weight:bold;">H${idx}</div>
                     <div style="font-size:0.7rem; color:#94a3b8; margin-bottom:2px;">P${p} I${indexVal}</div>
-                    <input type="number" class="hole-score-input" data-idx="${i}" min="1" max="15" 
+                    <input type="number" class="hole-score-input" data-idx="${i}" min="0" max="15"
                            style="width:100%; padding:8px 4px; text-align:center; box-sizing:border-box;">
                 `;
                 holeGrid.appendChild(div);
@@ -474,6 +475,7 @@ export function bindWHSForm() {
             }
 
             let totalPts = 0;
+            let playedCount;
             if (mode === 'hole-by-hole' && courseSelect.value !== "Custom" && courseSelect.value !== "") {
                 const [cName, tName] = courseSelect.value.split('|');
                 const teeData = COURSE_DATA[cName] && COURSE_DATA[cName][tName] ? COURSE_DATA[cName][tName] : null;
@@ -486,9 +488,12 @@ export function bindWHSForm() {
                 }
 
                 const inputs = document.querySelectorAll('.hole-score-input');
+                playedCount = 0;
                 inputs.forEach(inp => {
-                    const gross = parseInt(inp.value);
-                    if (!isNaN(gross) && gross > 0) {
+                    const gross = inp.valueAsNumber;
+                    if (Number.isInteger(gross) && gross >= 0) {
+                        playedCount++;
+                        if (gross === 0) return; // explicitly picked up
                         const holeIdx = parseInt(inp.dataset.idx);
                         const holePar = teeData.pars[holeIdx];
                         const pts = calculateHoleStableford(gross, holePar, formSI[holeIdx], dailyHandicap, holes);
@@ -496,12 +501,18 @@ export function bindWHSForm() {
                     }
                 });
                 estStablefordDisplay.textContent = totalPts;
+                if (!playedCount) {
+                    scoreInput.value = '';
+                    return 0;
+                }
+                totalPts += unplayedNetParPoints(holes, playedCount);
             } else if (mode === 'total-stableford') {
                 totalPts = parseInt(totalStablefordInput.value) || 0;
             }
 
             const calculatedAgs = convertStablefordToAGS(totalPts, dailyHandicap, par, holes);
             scoreInput.value = Math.max(0, calculatedAgs);
+            return playedCount;
         }
 
         UI.addRoundForm.addEventListener('submit', async (e) => {
@@ -524,7 +535,7 @@ export function bindWHSForm() {
             const slope = parseFloat(srInput.value);
             // Re-derive from the date now in the box: the AGS must come from
             // the index on the day played, even if the date was typed last.
-            recalculateAGS();
+            const playedCount = recalculateAGS();
             const score = parseInt(scoreInput.value);
             if (isNaN(score)) {
                 // A converted mode with no AGS: the index note says why (still
@@ -585,10 +596,11 @@ export function bindWHSForm() {
             const ratingReason = isPlausibleRating(rating, slope, parseFloat(parInput.value))
                 ? null
                 : `Course rating / slope don't look right for a ${holesPlayed}-hole round`;
-            const notCounting = !document.getElementById('is-counting').checked || !!ratingReason;
+            const notCountingReason = ratingReason || (playedCount == null ? null : tooFewForEighteenReason(holesPlayed, playedCount));
+            const notCounting = !document.getElementById('is-counting').checked || !!notCountingReason;
 
             const success = await addRound(course, rating, slope, score, stats, notCounting,
-                { holesPlayed, datePlayed, notCountingReason: ratingReason });
+                { holesPlayed, datePlayed, notCountingReason });
 
             if (!success) {
                 alert("Failed to log round. Ensure fields are filled.");
@@ -604,8 +616,8 @@ export function bindWHSForm() {
                 document.querySelector('input[value="hole-by-hole"]').click(); // Reset to default mode
                 UI.addRoundContainer.classList.add('hidden'); // close the modal after a successful save
                 previousRoundEntryPlayerId = null;
-                showRoundSaveToast(ratingReason
-                    ? `Round saved, but not counted: ${ratingReason}.`
+                showRoundSaveToast(notCountingReason
+                    ? `Round saved, but not counted: ${notCountingReason}`
                     : 'Round saved to your WHS record.');
             }
 
