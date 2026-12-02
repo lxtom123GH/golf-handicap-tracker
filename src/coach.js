@@ -16,7 +16,7 @@ import { mountHolePlanCard } from './modules/hole-plan-card.js';
 import { renderIntentPanel } from './modules/intent-render.js';
 import { escapeHtml } from './escape.js';
 import { roundDifferential } from './differential.js';
-import { formatHandicap } from './handicap-decimal.js';
+import { formatHandicap, meanHandicap } from './handicap-decimal.js';
 
 let _coachViewUid = null;
 // F-10: an athlete's Handicap Index lives in `profiles`, not `users`, so it
@@ -258,10 +258,11 @@ export function bindCoachDashboard() {
 
             let trendBadge = '';
             if (rounds.length >= 4) {
-                const half = Math.floor(rounds.length / 2);
-                const recent = rounds.slice(0, half).reduce((a, b) => a + b.diff, 0) / half;
-                const older = rounds.slice(half, half * 2).reduce((a, b) => a + b.diff, 0) / (rounds.length - half);
-                const delta = recent - older;
+                const diffs = rounds.map(round => round.diff);
+                const half = Math.floor(diffs.length / 2);
+                const recent = meanHandicap(diffs.slice(0, half));
+                const older = meanHandicap(diffs.slice(half));
+                const delta = recent.minus(older).toNumber();
                 if (delta < -0.5) trendBadge = '<span class="status-badge success">📉 Improving</span>';
                 else if (delta > 0.5) trendBadge = '<span class="status-badge error">📈 Declining</span>';
                 else trendBadge = '<span class="status-badge info">→ Stable</span>';
