@@ -275,8 +275,11 @@ export function setActiveCompetition(compId) {
 
     const sp = startingPoints || {};
     const parts = [];
-    if (sp.round?.enabled) parts.push(`+${sp.round.value||0}/round`);
-    if (sp.hole?.enabled)  parts.push(`+${sp.hole.value||0}/hole`);
+    for (const unit of ['round', 'hole']) {
+        const rule = sp[unit];
+        if (rule?.enabled) parts.push(rule.type === 'handicap_calculated'
+            ? `(${rule.value || 0} − handicap)/${unit}` : `+${rule.value || 0}/${unit}`);
+    }
     const spEl = document.getElementById('active-comp-sp-summary');
     if (spEl) spEl.textContent = parts.length ? `Starting points: ${parts.join(' · ')}` : '';
 
@@ -715,7 +718,8 @@ function bindCompetitionLogging() {
 
     UI.logCompRoundForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!activeCompId || !AppState.currentCompData) return;
+        const form = e.currentTarget;
+        if (!activeCompId || !AppState.currentCompData || form.dataset.submitting) return;
 
         const playerSelect = document.getElementById('comp-player-select');
         const targetUid = playerSelect.value;
@@ -752,15 +756,17 @@ function bindCompetitionLogging() {
 
         // Add starting points if enabled
         const sp = AppState.currentCompData.startingPoints || {};
-        if (sp.round?.enabled) {
-            totalPoints += sp.round.value || 0;
-        }
-        if (sp.hole?.enabled) {
-            // PRODUCT SWEEP 2026-09-10 SECOND PASS F-8: this was `* 18`, so a
-            // nine-hole competition round was credited with twice the per-hole
-            // allowance it should get. The same "18 is not always 18" class
-            // PR #134 swept through whs.js and did not follow into this file.
-            totalPoints += (sp.hole.value || 0) * holesPlayed;
+        const selectedIndex = playerSelect.selectedOptions[0]?.dataset.handicapIndex;
+        const ownIndex = targetUid === AppState.currentUser?.uid ? AppState.handicapIndex : null;
+        const handicap = parseFloat(selectedIndex ?? ownIndex);
+        for (const [rule, count] of [[sp.round, 1], [sp.hole, holesPlayed]]) {
+            if (!rule?.enabled) continue;
+            const calculated = rule.type === 'handicap_calculated';
+            if (calculated && !Number.isFinite(handicap)) {
+                alert('A handicap index is required to calculate starting points for this player.');
+                return;
+            }
+            totalPoints += ((Number(rule.value) || 0) - (calculated ? handicap : 0)) * count;
         }
 
         const payload = {
@@ -778,6 +784,9 @@ function bindCompetitionLogging() {
             createdAt: serverTimestamp()
         };
 
+        const submit = form.querySelector('button[type="submit"]');
+        form.dataset.submitting = 'true';
+        if (submit) submit.disabled = true;
         try {
             await addDoc(collection(db, "comp_rounds"), payload);
             UI.logCompRoundForm.reset();
@@ -786,6 +795,9 @@ function bindCompetitionLogging() {
         } catch (err) {
             console.error("Error logging round:", err);
             alert("Failed to log round.");
+        } finally {
+            delete form.dataset.submitting;
+            if (submit) submit.disabled = false;
         }
     });
 
@@ -800,6 +812,7 @@ function bindCompetitionLogging() {
                 const opt = document.createElement('option');
                 opt.value = d.id;
                 opt.textContent = data.displayName || d.id;
+                if (data.handicapIndex != null) opt.dataset.handicapIndex = data.handicapIndex;
                 if (d.id === AppState.currentUser?.uid) opt.selected = true;
                 select.appendChild(opt);
             }
