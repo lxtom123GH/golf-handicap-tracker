@@ -15,6 +15,14 @@
 //   untouched passthrough — caching an API response here would be a lie.
 
 const CACHE_NAME = 'golf-app-v7.1.0-shell';
+function validShellResponse(path, res) {
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const validType = path === '/' ? mime === 'text/html'
+        : path.endsWith('.css') ? mime === 'text/css'
+        : ['text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript'].includes(mime);
+    return res.ok && res.type === 'basic' && validType;
+}
+
 const PRECACHE = ['/', '/manifest.json', '/favicon.ico'];
 
 // The first page loads its JS/CSS before this worker controls it. Waiting for
@@ -32,11 +40,7 @@ async function prepareOfflineShell() {
     const paths = ['/', ...new Set(assets)];
     const responses = await Promise.all(paths.map(async path => {
         const res = await fetch(path, { cache: 'no-store', redirect: 'error' });
-        const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-        const validType = path === '/' ? mime === 'text/html'
-            : path.endsWith('.css') ? mime === 'text/css'
-            : ['text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript'].includes(mime);
-        if (!res.ok || res.type !== 'basic' || !validType) {
+        if (!validShellResponse(path, res)) {
             throw new Error(`Invalid offline shell response: ${path}`);
         }
         return res;
@@ -128,13 +132,15 @@ self.addEventListener('fetch', (event) => {
         // Keep normal Vary matching for icons and every other resource.
         const publicBuildAsset = /^\/assets\/[\w.-]+\.(?:js|css)$/.test(url.pathname);
         event.respondWith(
-            caches.match(req, { ignoreVary: publicBuildAsset }).then(hit => hit || fetch(req).then(res => {
-                if (res.ok) {
+            caches.match(req, { ignoreVary: publicBuildAsset }).then(async hit => {
+                if (hit && (!publicBuildAsset || validShellResponse(url.pathname, hit))) return hit;
+                const res = await fetch(req);
+                if (res.ok && (!publicBuildAsset || validShellResponse(url.pathname, res))) {
                     const copy = res.clone();
                     caches.open(CACHE_NAME).then(c => c.put(req, copy));
                 }
                 return res;
-            }))
+            })
         );
     }
     // Anything else (Vite dev modules etc.): default network handling.
