@@ -211,8 +211,37 @@ async function loadFollowing() {
     }
 }
 
-// Last document of the most recent feed page — fuels the "load more" cursor.
-let lastFeedDoc = null;
+const FEED_PAGE_SIZE = 20;
+
+async function readFeedPage(user, afterDoc) {
+    const constraints = [where('recipientUid', '==', user.uid), orderBy('createdAt', 'desc')];
+    if (afterDoc) constraints.push(startAfter(afterDoc));
+    constraints.push(limit(FEED_PAGE_SIZE));
+    const feed = collection(db, 'feed');
+    if (user.isAdmin) return (await getDocs(query(feed, ...constraints))).docs;
+
+    // Each query names the actor so Firestore can check their current consent.
+    const following = await getDocs(collection(db, 'users', user.uid, 'following'));
+    const pages = await Promise.all(following.docs.map(async edge => {
+        try {
+            return (await getDocs(query(feed, where('actorUid', '==', edge.id), ...constraints))).docs;
+        } catch (err) {
+            // Revocation can precede deletion of the mirrored following edge.
+            if (err.code !== 'permission-denied') throw err;
+            const consent = await getDoc(doc(db, 'users', edge.id, 'followers', user.uid));
+            if (consent.exists()) throw err;
+            return [];
+        }
+    }));
+    // Match Firestore's descending timestamp and implicit descending document ID
+    // across actors, including timestamp ties at the shared page cursor.
+    return pages.flat().sort((a, b) => {
+        const left = a.get('createdAt');
+        const right = b.get('createdAt');
+        return right.seconds - left.seconds || right.nanoseconds - left.nanoseconds
+            || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+    }).slice(0, FEED_PAGE_SIZE);
+}
 
 function feedDash(value) {
     return (value === null || value === undefined || value === '') ? '—' : String(value);
@@ -268,38 +297,32 @@ async function loadFeed(afterDoc = null) {
     try {
         const feedEl = document.getElementById('feed-activity-list');
         if (!feedEl) return;
-        const myUid = AppState.currentUser?.uid;
-        if (!myUid) return;
+        const user = AppState.currentUser;
+        if (!user?.uid) return;
 
         if (!afterDoc) {
             feedEl.innerHTML = '<p style="color:var(--text-muted);">Loading recent activity… Please wait.</p>';
         }
 
-        const constraints = [
-            where('recipientUid', '==', myUid),
-            orderBy('createdAt', 'desc'),
-        ];
-        if (afterDoc) constraints.push(startAfter(afterDoc));
-        constraints.push(limit(20));
+        const docs = await readFeedPage(user, afterDoc);
+        if (AppState.currentUser?.uid !== user.uid) return;
+        const existingLoadMore = feedEl.querySelector('.feed-load-more-btn');
+        if (existingLoadMore) existingLoadMore.remove();
 
-        const feedSnap = await getDocs(query(collection(db, 'feed'), ...constraints));
-
-        if (feedSnap.empty) {
+        if (!docs.length) {
             if (!afterDoc) {
                 feedEl.innerHTML = '<p style="color:var(--text-muted);">Follow some players to see their recent rounds here.</p>';
             }
             return;
         }
 
-        lastFeedDoc = feedSnap.docs[feedSnap.docs.length - 1];
+        const lastFeedDoc = docs[docs.length - 1];
 
         if (!afterDoc) feedEl.innerHTML = '';
-        const existingLoadMore = feedEl.querySelector('.feed-load-more-btn');
-        if (existingLoadMore) existingLoadMore.remove();
 
-        feedSnap.forEach(d => feedEl.appendChild(buildFeedCard(d.data())));
+        docs.forEach(d => feedEl.appendChild(buildFeedCard(d.data())));
 
-        if (feedSnap.size === 20) {
+        if (docs.length === FEED_PAGE_SIZE) {
             const loadMoreBtn = document.createElement('button');
             loadMoreBtn.className = 'btn btn-secondary btn-sm feed-load-more-btn';
             loadMoreBtn.style.cssText = 'width:100%;margin-top:8px;';
