@@ -474,7 +474,7 @@ export function bindWHSForm() {
             }
 
             let totalPts = 0;
-            if (mode === 'hole-by-hole' && courseSelect.value !== "Custom" && courseSelect.value !== "") {
+            if (mode === 'hole-by-hole') {
                 const [cName, tName] = courseSelect.value.split('|');
                 const teeData = COURSE_DATA[cName] && COURSE_DATA[cName][tName] ? COURSE_DATA[cName][tName] : null;
                 // Not `if (teeData.strokeIndex)` — an empty one is truthy (F-9).
@@ -486,6 +486,11 @@ export function bindWHSForm() {
                 }
 
                 const inputs = document.querySelectorAll('.hole-score-input');
+                if (![...inputs].some(inp => Number(inp.value) > 0)) {
+                    scoreInput.value = '';
+                    estStablefordDisplay.textContent = '—';
+                    return 'Enter a hole score before saving this round.';
+                }
                 inputs.forEach(inp => {
                     const gross = parseInt(inp.value);
                     if (!isNaN(gross) && gross > 0) {
@@ -497,7 +502,11 @@ export function bindWHSForm() {
                 });
                 estStablefordDisplay.textContent = totalPts;
             } else if (mode === 'total-stableford') {
-                totalPts = parseInt(totalStablefordInput.value) || 0;
+                totalPts = parseInt(totalStablefordInput.value, 10);
+                if (!Number.isFinite(totalPts)) {
+                    scoreInput.value = '';
+                    return 'Enter your total Stableford points before saving this round.';
+                }
             }
 
             const calculatedAgs = convertStablefordToAGS(totalPts, dailyHandicap, par, holes);
@@ -524,14 +533,14 @@ export function bindWHSForm() {
             const slope = parseFloat(srInput.value);
             // Re-derive from the date now in the box: the AGS must come from
             // the index on the day played, even if the date was typed last.
-            recalculateAGS();
+            const inputMessage = recalculateAGS();
             const score = parseInt(scoreInput.value);
             if (isNaN(score)) {
                 // A converted mode with no AGS: the index note says why (still
                 // looking up the index on that date, offline, or none on record).
                 const why = document.querySelector('input[name="entry-mode"]:checked')?.value !== 'manual-ags'
                     && indexNote && !indexNote.classList.contains('hidden') ? indexNote.textContent : '';
-                alert(why || "Choose your handicap category and check the score inputs, or use Manual AGS.");
+                alert(inputMessage || why || "Choose your handicap category and check the score inputs, or use Manual AGS.");
                 return;
             }
             // The box's min="50" was 18-hole only, so it went; this floor is
@@ -559,10 +568,14 @@ export function bindWHSForm() {
                 return;
             }
 
-            const putts = parseInt(document.getElementById('stat-putts').value) || null;
-            const fwy = parseInt(document.getElementById('stat-fwy').value) || null;
-            const gir = parseInt(document.getElementById('stat-gir').value) || null;
-            const stats = (putts || fwy || gir) ? { putts, fwy, gir } : null;
+            const optionalStat = id => {
+                const value = parseInt(document.getElementById(id).value, 10);
+                return Number.isFinite(value) ? value : null;
+            };
+            const putts = optionalStat('stat-putts');
+            const fwy = optionalStat('stat-fwy');
+            const gir = optionalStat('stat-gir');
+            const stats = { putts, fwy, gir };
             // The box limits catch this in a browser; this catches a par
             // changed after the stats were typed (and keeps the rule testable).
             const { holes: statHoles, fwyMax, girMax } = statLimits();
