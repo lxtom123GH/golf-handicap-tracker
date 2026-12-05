@@ -64,7 +64,8 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
     const deleteBtn = root.querySelector('.plan-delete');
 
     let ctl = null;
-    let current = { slug: null, hole: null, frame: null };
+    let current = null;
+    let selection = 0;
 
     for (const c of PLAN_COURSES) {
         const o = document.createElement('option');
@@ -73,7 +74,23 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
         courseSel.appendChild(o);
     }
 
-    function setStatus(text) { status.textContent = text; }
+    function setStatus(text, version = selection) {
+        if (version === selection) status.textContent = text;
+    }
+
+    function resetSelection() {
+        ++selection;
+        current = null;
+        ctl?.destroy();
+        ctl = null;
+        canvas.width = canvas.width; // Clear the old hole's drawing.
+        noteEl.value = '';
+        noteEl.disabled = true;
+        clearBtn.disabled = true;
+        saveBtn.disabled = true;
+        deleteBtn.disabled = true;
+        deleteBtn.classList.add('hidden');
+    }
 
     function refreshSaveEnabled() {
         const line = ctl?.getCurves?.().intended || null;
@@ -82,13 +99,7 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
         return line || null;
     }
 
-    async function loadHole() {
-        const slug = courseSel.value;
-        const hole = Number(holeSel.value);
-        if (!slug || !hole) return;
-        const overlay = await loadCourseOverlay(slug);
-        const holeData = overlay.holes[String(hole)];
-        if (!holeData) return;
+    async function loadHole(slug, hole, holeData, version) {
         // Fresh canvas for the hole; the plan editor draws ONE curve —
         // intended mode, exactly the wizard's draw path.
         ctl = mountHoleOverlay(canvas, holeData, {
@@ -103,6 +114,8 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
             },
         });
         current = { slug, hole, frame: ctl.frame };
+        noteEl.disabled = false;
+        clearBtn.disabled = false;
         // Prefill an existing plan: the dashed under-line is the stored plan,
         // the note reappears, Delete shows. One getDoc — no listener.
         let existing = null;
@@ -112,35 +125,42 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
         } catch (e) {
             console.warn('[hole-plan-card] existing plan read failed (continuing without):', e?.code || e);
         }
-        const rawLine = existing?.line || null;
-        const pairs = Array.isArray(rawLine) ? rawLine.map((p) => [p.x, p.y]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) : null;
-        ctl.setPlan(pairs && pairs.length >= 2 ? pairs : null);
-        ctl.setCurves({ intended: null });
-        noteEl.value = existing?.note || '';
+        if (version !== selection) return;
+        const rawLine = existing?.line;
+        const pairs = Array.isArray(rawLine) ? rawLine.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y)).map(p => [p.x, p.y]) : [];
+        ctl.setPlan(pairs.length >= 2 ? pairs : null);
+        if (!noteEl.value) noteEl.value = existing?.note || '';
+        deleteBtn.disabled = !existing;
         deleteBtn.classList.toggle('hidden', !existing);
-        setStatus(existing
-            ? `existing plan loaded (${pairs.length} points) — redraw and Save to replace it`
-            : 'pick a course and hole, then draw the line');
-        refreshSaveEnabled();
+        if (!refreshSaveEnabled()) {
+            setStatus(existing
+                ? `existing plan loaded (${pairs.length} points) — redraw and Save to replace it`
+                : 'pick a course and hole, then draw the line');
+        }
     }
 
-    courseSel.addEventListener('change', async () => {
-        holeSel.innerHTML = '';
+    async function selectPlan(changeCourse) {
+        resetSelection();
+        const version = selection;
+        const slug = courseSel.value;
+        if (changeCourse) holeSel.replaceChildren();
+        setStatus('Loading hole plan…');
         try {
-            const overlay = await loadCourseOverlay(courseSel.value);
-            const nums = Object.keys(overlay.holes).map(Number).sort((a, b) => a - b);
-            for (const n of nums) {
-                const o = document.createElement('option');
-                o.value = String(n);
-                o.textContent = `Hole ${n}`;
-                holeSel.appendChild(o);
+            const overlay = await loadCourseOverlay(slug);
+            if (version !== selection) return;
+            if (changeCourse) {
+                const nums = Object.keys(overlay?.holes || {}).map(Number).sort((a, b) => a - b);
+                for (const n of nums) holeSel.add(new Option(`Hole ${n}`, String(n)));
             }
-            if (nums.length) await loadHole();
-        } catch (e) {
-            setStatus('Could not load this course map. Check your connection, then choose the course again.');
+            const hole = Number(holeSel.value);
+            if (!overlay?.holes?.[hole]) throw new Error('Hole map unavailable');
+            await loadHole(slug, hole, overlay.holes[hole], version);
+        } catch {
+            setStatus('Could not load this course map. Check your connection, then choose the course again.', version);
         }
-    });
-    holeSel.addEventListener('change', loadHole);
+    }
+    courseSel.addEventListener('change', () => selectPlan(true));
+    holeSel.addEventListener('change', () => selectPlan(false));
 
     clearBtn.addEventListener('click', () => {
         ctl?.clear('intended'); // D29 review: clear(mode) needs the mode (a bare clear() cleared nothing)
@@ -152,8 +172,9 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
     // Offline the write queues and lands later; a rejection means the rules
     // refused it (or the auth is gone) and the status says so.
     saveBtn.addEventListener('click', () => {
+        const version = selection;
         const line = refreshSaveEnabled();
-        if (!line || !current.slug || !current.hole) return;
+        if (!line || !current) return;
         const payload = {
             courseSlug: current.slug,
             physicalHole: current.hole,
@@ -168,19 +189,20 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
             updatedAt: new Date().toISOString(),
         };
         setDoc(doc(db, 'users', targetUid, 'holePlans', planIdFor(current.slug, current.hole)), payload)
-            .then(() => setStatus(`saved ${line.length} point${line.length === 1 ? '' : 's'} — syncs when online`))
-            .catch((e) => setStatus(`save refused: ${e?.code || 'error'}`));
+            .then(() => setStatus(`saved ${line.length} point${line.length === 1 ? '' : 's'} — syncs when online`, version))
+            .catch((e) => setStatus(`save refused: ${e?.code || 'error'}`, version));
         setStatus('saving…');
     });
 
     deleteBtn.addEventListener('click', () => {
-        if (!current.slug || !current.hole) return;
+        const version = selection;
+        if (!current) return;
         deleteDoc(doc(db, 'users', targetUid, 'holePlans', planIdFor(current.slug, current.hole)))
-            .then(() => setStatus('plan deleted'))
-            .catch((e) => setStatus(`delete refused: ${e?.code || 'error'}`));
+            .then(() => setStatus('plan deleted', version))
+            .catch((e) => setStatus(`delete refused: ${e?.code || 'error'}`, version));
         setStatus('deleting…');
     });
 
     courseSel.dispatchEvent(new Event('change'));
-    return { destroy() { root.innerHTML = ''; ctl = null; } };
+    return { destroy() { resetSelection(); root.replaceChildren(); } };
 }

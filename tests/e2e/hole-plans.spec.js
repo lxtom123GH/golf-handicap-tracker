@@ -18,6 +18,9 @@ import {
     seedPreapprovedEmail,
     throwawayEmail,
     registerAndVerifySignup,
+    findDocs,
+    readDoc,
+    writeDocFields,
 } from './helpers/emulator.js';
 
 // This spec covers map-and-grids controls; map-first behavior is covered separately.
@@ -144,4 +147,45 @@ test('S3: a plan drawn in the Settings card shows on the hole and fills the inte
     expect(shot.intended).toBeGreaterThanOrEqual(2);
 
     await page.screenshot({ path: testInfo.outputPath('hole-plan-used.png') });
+});
+
+test.describe('switching courses in the plan editor', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('an unavailable course cannot delete the previously selected plan', async ({ page }) => {
+        const email = await registerFreshUser(page);
+        const findPlayer = () => findDocs('users', 'email', email);
+        await expect.poll(async () => (await findPlayer()).length).toBe(1);
+        const [player] = await findPlayer();
+        const path = `users/${player._id}/holePlans/keperra-10`;
+        const original = {
+            courseSlug: 'keperra', physicalHole: 10, authorRole: 'self', authorUid: player._id,
+            note: 'Play short of the bunker', line: [{ x: 0, y: 0 }, { x: 5, y: 120 }],
+        };
+        await writeDocFields(path, original);
+        await page.route('**/courses/virginia.json', route => route.fulfill({ status: 503, body: '' }));
+        await page.locator('#tab-btn-settings').click();
+        const root = page.locator('#settings-plan-root');
+        const remove = root.locator('.plan-delete');
+        await expect(root.locator('.plan-note')).toHaveValue(original.note);
+        await expect(remove).toBeVisible();
+
+        await root.locator('.plan-course-select').selectOption('virginia');
+        await expect(root.locator('.plan-status')).toContainText('Could not load');
+        // Exercise the action if the UI still offers it, then check the document.
+        if (await remove.isVisible() && await remove.isEnabled()) {
+            await remove.click();
+            await expect(root.locator('.plan-status')).toHaveText('plan deleted');
+        }
+        expect(await readDoc(path)).toEqual(original);
+        await expect(remove).toBeHidden();
+        await expect(root.locator('.plan-save')).toBeDisabled();
+
+        await root.locator('.plan-course-select').selectOption('keperra');
+        await expect(root.locator('.plan-note')).toHaveValue(original.note);
+        await expect(remove).toBeVisible();
+        await remove.click();
+        await expect(root.locator('.plan-status')).toHaveText('plan deleted');
+        expect(await readDoc(path)).toBeNull();
+    });
 });
