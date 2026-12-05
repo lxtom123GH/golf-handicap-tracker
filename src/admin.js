@@ -5,6 +5,7 @@
 
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
+import { csvRows } from './csv-rows.js';
 import { escapeHtml } from './escape.js';
 
 window.refreshAdminDashboard = async () => {
@@ -170,27 +171,25 @@ export function bindAdminInvite() {
     const btnImport = document.getElementById('btn-import-csv');
     const importMsgEl = document.getElementById('import-msg');
     if (btnImport) {
-        btnImport.addEventListener('click', async () => {
-            const fileInput = document.getElementById('csv-file-input');
-            const targetUid = importSelect ? importSelect.value : null;
-            if (!fileInput.files.length || !targetUid) {
-                importMsgEl.textContent = '❌ Please select a user and a CSV file.';
+        async function importFile(file, targetUid) {
+            let text;
+            try {
+                text = await file.text();
+            } catch {
+                importMsgEl.textContent = 'Could not read the CSV file. Choose the file again and retry.';
                 importMsgEl.style.color = 'var(--danger)';
                 return;
             }
-
-            const file = fileInput.files[0];
-            const lines = (await file.text()).trim().split('\n');
-            const headers = lines[0].split(',').map(h => h.trim());
+            const rows = csvRows(text);
+            const headers = rows.next().value;
             let imported = 0, errors = 0;
-            importMsgEl.textContent = 'Importing...';
-            importMsgEl.style.color = '#64748b';
 
-            for (let i = 1; i < lines.length; i++) {
-                const values = lines[i].split(',').map(v => v.trim());
-                if (values.length < headers.length) continue;
-                const row = {};
-                headers.forEach((h, idx) => { row[h] = values[idx]; });
+            for (const values of rows) {
+                if (!headers || !values || values.length !== headers.length) {
+                    errors++;
+                    continue;
+                }
+                const row = Object.fromEntries(headers.map((header, i) => [header, values[i]]));
                 let gross = parseFloat(row.adjustedGross);
                 const cr = parseFloat(row.courseRating);
                 const sr = parseFloat(row.slopeRating);
@@ -221,6 +220,27 @@ export function bindAdminInvite() {
 
             importMsgEl.textContent = `✅ Import complete: ${imported} rounds added${errors > 0 ? `, ${errors} rows skipped (invalid data)` : ''}.`;
             importMsgEl.style.color = errors > 0 ? '#92400e' : 'var(--success-readable)';
+        }
+
+        btnImport.addEventListener('click', async () => {
+            if (btnImport.disabled) return;
+            const fileInput = document.getElementById('csv-file-input');
+            const targetUid = importSelect ? importSelect.value : null;
+            if (!fileInput.files.length || !targetUid) {
+                importMsgEl.textContent = '❌ Please select a user and a CSV file.';
+                importMsgEl.style.color = 'var(--danger)';
+                return;
+            }
+
+            const file = fileInput.files[0];
+            btnImport.disabled = true;
+            importMsgEl.textContent = 'Importing...';
+            importMsgEl.style.color = '#64748b';
+            try {
+                await importFile(file, targetUid);
+            } finally {
+                btnImport.disabled = false;
+            }
         });
     }
 }
