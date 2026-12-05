@@ -5,6 +5,7 @@ import { normaliseShotEntry, shotEntryVisibility } from "../shot-entry.js";
 import { UI } from '../ui.js';
 import { escapeHtml } from '../escape.js';
 import { calculateDailyHandicap } from '../whs.js';
+import { physicalHoleFor } from '../play-mode.js';
 import { COURSE_DATA, holesForPar, holesForCourse } from '../course-data.js';
 import { localToday, isRoundDateInFuture } from '../dates.js';
 // S6 Part 2: the mapper opens course overlays by slug and resolves the
@@ -1059,7 +1060,8 @@ export function bindHoleMapper() {
             // The More sheet sits over the round; fold it back first.
             document.getElementById('oc-more-sheet')?.classList.add('hidden');
             document.getElementById('btn-oc-more')?.setAttribute('aria-expanded', 'false');
-            await openHoleMapper(slug, AppState.currentHole);
+            const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+            await openHoleMapper(slug, physicalHoleFor(tee, AppState.currentHole));
         });
     }
 
