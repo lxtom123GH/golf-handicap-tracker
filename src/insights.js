@@ -6,7 +6,7 @@
 // (WHS-tab Performance Insights + "why this index" trust card) and the Locker
 // Room milestone chips.
 
-import { isPerformanceRound } from './round-validity.js';
+import { isPerformanceRound, loggedCount } from './round-validity.js';
 
 /**
  * Approximate amateur cohort benchmarks by handicap band, per 18 holes.
@@ -42,16 +42,22 @@ export function computeCategoryInsights(rounds, handicapIndex) {
     const withStats = (rounds || []).filter(isPerformanceRound);
     if (withStats.length < 3) return null;
 
-    let putts18 = 0, girPct = 0, firPct = 0;
+    const percentLogged = key => {
+        const percentages = withStats.flatMap(r => {
+            const count = loggedCount(r.stats[key]);
+            return count === null ? [] : [100 * count / (r.holesPlayed === 9 ? 9 : 18)];
+        });
+        if (!percentages.length) return null;
+        return Math.round(percentages.reduce((a, b) => a + b, 0) / percentages.length);
+    };
+    let putts18 = 0;
     withStats.forEach(r => {
         const holes = r.holesPlayed === 9 ? 9 : 18;
         const scale = 18 / holes;
         putts18 += (Number(r.stats.putts) || 0) * scale;
-        girPct += ((Number(r.stats.gir) || 0) / holes) * 100;
-        firPct += ((Number(r.stats.fwy) || 0) / holes) * 100;
     });
     const n = withStats.length;
-    putts18 /= n; girPct /= n; firPct /= n;
+    putts18 /= n;
 
     const bench = benchmarksFor(handicapIndex);
     const categories = [
@@ -64,12 +70,12 @@ export function computeCategoryInsights(rounds, handicapIndex) {
         },
         {
             key: 'approach', label: 'Greens in regulation', unit: '% of holes',
-            yours: Math.round(girPct), bench: bench.girPct,
+            yours: percentLogged('gir'), bench: bench.girPct,
             deltaStrokes: null, betterWhenLower: false
         },
         {
             key: 'driving', label: 'Fairways hit', unit: '% of holes',
-            yours: Math.round(firPct), bench: bench.firPct,
+            yours: percentLogged('fwy'), bench: bench.firPct,
             deltaStrokes: null, betterWhenLower: false
         }
     ];
@@ -79,7 +85,7 @@ export function computeCategoryInsights(rounds, handicapIndex) {
         const diff = c.betterWhenLower ? (c.yours - c.bench) : (c.bench - c.yours);
         return diff / Math.max(1, Math.abs(c.bench));
     };
-    const focus = [...categories].sort((a, b) => gap(b) - gap(a))[0];
+    const focus = categories.filter(c => c.yours !== null).sort((a, b) => gap(b) - gap(a))[0];
 
     return { categories, focus, roundsUsed: n };
 }
