@@ -743,6 +743,10 @@ export function bindStartRound() {
             const courseName = UI.ocCourseSelect.value;
             const teeName = UI.ocTeeSelect.value;
 
+            const roundCourseName = courseName === 'Custom Course'
+                ? document.getElementById('oc-custom-course-name')?.value || courseName
+                : courseName;
+
             // Single source of rating/slope/par — identical read+validation as the save (BL-4.01)
             const ocModule = await import('../oncourse.js');
             const { rating, slope, par: totalPar, counting } = ocModule.resolveRoundRatings(courseName, teeName);
@@ -806,6 +810,8 @@ export function bindStartRound() {
 
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
             // must never depend on the tee <select>, which resets on reload.
+            AppState.currentRoundCourseName = roundCourseName;
+            AppState.currentCoursePars = [...(COURSE_DATA[courseName]?.[teeName]?.pars || [])];
             AppState.currentRoundTee = teeName;
             AppState.currentRoundRatings = { rating, slope, par: totalPar, counting };
             AppState.currentSideGame = sideGame || null;
