@@ -1,4 +1,5 @@
 import { AppState, mutateList } from '../state.js';
+import { nextShotNumber } from '../round-shot-number.js';
 import { fairwayFromLie, derivedGir, readPlayMode, physicalHoleFor } from '../play-mode.js';
 import { quickLogWanted as quickLogWantedFor } from '../quick-log.js';
 import { UI } from '../ui.js';
@@ -920,7 +921,7 @@ function _beginCapture() {
 function flowState() {
     const d = AppState.currentShotData || {};
     return {
-        shotNumber: d.shotNumber || (AppState.currentHoleShots?.length || 0) + 1,
+        shotNumber: d.shotNumber || nextShotNumber(),
         hasIntended: !!(d.lineIntended && d.lineIntended.length >= 2),
         hasActual: !!(d.lineActual && d.lineActual.length >= 2),
         flightUnseen: !!d.flightUnseen,
@@ -1036,7 +1037,7 @@ export function startNewShotInput(forcedShotNum = null) {
         const pending = pendingPlannedShot();
         if (pending) { loadExistingShotData(pending.id, { mapFirst: mapFirstWanted(), playDefaults: true }); return; }
     }
-    const shotNum = forcedShotNum || (AppState.currentHoleShots?.length || 0) + 1;
+    const shotNum = forcedShotNum || nextShotNumber();
     AppState.currentShotData = newShotData(shotNum);
     resetCurveUndo(); // D29: a new shot starts with an empty line history
 
@@ -1634,7 +1635,7 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
     dismissUndoCard();
     // A plan saved from the wizard for this hole is the shot being logged.
     const pending = pendingPlannedShot();
-    const d = pending ? { ...pending } : newShotData((AppState.currentHoleShots?.length || 0) + 1);
+    const d = pending ? { ...pending } : newShotData(nextShotNumber());
     if (club) d.club = club;
     if (Array.isArray(intended) && intended.length >= 2) d.lineIntended = toObjs(intended);
     d.lineActual = toObjs(actual);
