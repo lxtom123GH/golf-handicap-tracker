@@ -74,8 +74,16 @@ export async function listPendingForMe() {
         where('playerUid', '==', uid),
         where('status', '==', PENDING),
     ));
-    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    return snap.docs.map(d => ({ ...d.data(), id: d.id }));
 }
+
+// Scoring fields produced by the on-course card writer. Ownership, visibility
+// and document identity are decided here when the player signs.
+const scoringFields = [
+    'date', 'course', 'courseName', 'rating', 'slope', 'par', 'holesPlayed', 'holeScores',
+    'adjustedGross', 'notCounting', 'notCountingReason', 'totalGross', 'totalScore',
+    'totalStableford', 'dailyHandicap', 'isLiveTracked', 'liveRoundsMode', 'stats', 'totalPutts',
+];
 
 /**
  * Accept a card: write it to YOUR handicap record, then mark the proposal.
@@ -91,13 +99,15 @@ export async function approve(pending) {
     if (!pending?.id) throw new InputMessage('No card is selected. Choose a card, then try again.');
     if (pending.playerUid !== uid) throw new InputMessage('That card belongs to another player. Choose a card addressed to you.');
 
-    const {
-        id, playerUid, playerName, markerUid, markerName, status, proposedAt,
-        ...roundFields
-    } = pending;
+    const { id, markerUid, markerName } = pending;
+    const roundFields = {};
+    for (const field of scoringFields) {
+        if (Object.hasOwn(pending, field)) roundFields[field] = pending[field];
+    }
 
-    await setDoc(doc(db, 'whs_rounds', `${roundFields.roundId || id}_${uid}`), {
+    await setDoc(doc(db, 'whs_rounds', `${id}_${uid}`), {
         ...roundFields,
+        visibility: 'private',
         uid,                                   // ALWAYS the approver
         attestedBy: markerUid || null,         // provenance: who marked it
         attestedByName: markerName || null,
@@ -157,10 +167,9 @@ export async function renderPendingCards() {
         row.style.cssText = 'display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #dbeafe;';
         const who = c.markerName ? `${c.markerName} marked` : 'Someone marked';
         const where = c.course ? ` at ${c.course}` : '';
-        const gross = Number.isFinite(c.totalGross) ? c.totalGross : c.adjustedGross;
         row.innerHTML = `<div style="flex:1;">
                 <strong>${escapeHtml(who)} your card${escapeHtml(where)}</strong>
-                <div style="color:#475569; font-size:0.9rem;">${escapeHtml(String(gross ?? '—'))} strokes${c.holesPlayed ? ` over ${escapeHtml(String(c.holesPlayed))} holes` : ''}</div>
+                <div style="color:#475569; font-size:0.9rem;">${escapeHtml(String(c.adjustedGross ?? '—'))} adjusted strokes${c.holesPlayed ? ` over ${escapeHtml(String(c.holesPlayed))} holes` : ''}</div>
             </div>`;
 
         const yes = document.createElement('button');

@@ -205,6 +205,24 @@ describe('Guest golfers — logging their rounds', () => {
         await assertFails(db(OTHER).collection('whs_rounds').doc(id).get());
     });
 
+    it('requires a verified guest for creation with guest ownership metadata', async () => {
+        await assertFails(db(HOST).collection('whs_rounds').add(round(HOST, { guestOwnerUid: OTHER })));
+    });
+
+    it('keeps guest ownership immutable when correcting a round', async () => {
+        const ref = await db(HOST).collection('whs_rounds').add(round(HOST));
+        await assertFails(ref.update({ guestOwnerUid: OTHER }));
+    });
+
+    it.each(['get', 'update', 'delete'])('denies guest %s access on a legacy player record', async (op) => {
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('whs_rounds').doc('legacy')
+                .set(round(VICTIM, { guestOwnerUid: HOST, visibility: 'private' }));
+        });
+        const ref = db(HOST).collection('whs_rounds').doc('legacy');
+        await assertFails(op === 'update' ? ref.update({ adjustedGross: 84 }) : ref[op]());
+    });
+
     it('the host\'s OWN round still works exactly as before', async () => {
         // The regression guard: adding a route must not disturb the one that
         // every existing save depends on.

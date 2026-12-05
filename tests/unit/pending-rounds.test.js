@@ -36,7 +36,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 
 import {
-    PENDING, APPROVED, DECLINED, proposeRound, listPendingForMe, approve, decline, dismiss
+    PENDING, APPROVED, DECLINED, proposeRound, listPendingForMe, approve, decline, dismiss, renderPendingCards
 } from '../../src/pending-rounds.js';
 
 const ME = 'playeruser0000000000000000';
@@ -98,6 +98,24 @@ describe('approving a card', () => {
         await approve(pending({ uid: 'someone-else-entirely' }));
         const [, data] = setDocMock.mock.calls[0];
         expect(data.uid).toBe(ME);
+    });
+
+    it('approves only the reviewed scoring fields and uses the actual proposal ID', async () => {
+        document.body.innerHTML = '<section id="pending-cards"><div id="pending-cards-list"></div></section>';
+        getDocsMock.mockResolvedValueOnce({ docs: [{
+            id: 'pending-1',
+            data: () => pending({ id: 'embedded-id', guestOwnerUid: 'unused', visibility: 'public',
+                totalGross: 90, extraField: true }),
+        }] });
+        await renderPendingCards();
+        expect.soft(document.querySelector('#pending-cards-list').textContent).toContain('84 adjusted strokes');
+        document.querySelector('#pending-cards-list button').click();
+        await vi.waitFor(() => expect(updateDocMock).toHaveBeenCalled());
+        const [ref, data] = setDocMock.mock.calls[0];
+        expect.soft(ref.id).toBe(`pending-1_${ME}`);
+        expect.soft(data).toMatchObject({ adjustedGross: 84, totalGross: 90, visibility: 'private', course: 'Keperra' });
+        for (const field of ['guestOwnerUid', 'roundId', 'extraField']) expect.soft(data).not.toHaveProperty(field);
+        expect.soft(updateDocMock.mock.calls[0][0].id).toBe('pending-1');
     });
 
     it('keeps the provenance of who marked it', async () => {
