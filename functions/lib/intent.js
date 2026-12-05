@@ -167,10 +167,14 @@ function sentenceFor(summary) {
         return `Log ${MIN_SHOTS_FOR_PATTERN} ${(summary && summary.club) || 'club'} shots with both lines to see your pattern.`;
     }
     const phrase = (word) => (word === 'hit it straight' ? 'hit it straight' : `${word} it`);
-    const pStart = START_WORD[modeOf(summary.planned.startLine)] || 'centre';
-    const pShape = SHAPE_WORD[modeOf(summary.planned.shape)] || 'swing it';
-    const eStart = START_WORD[modeOf(summary.executed.startLine)] || 'centre';
-    const eShape = SHAPE_WORD[modeOf(summary.executed.shape)] || 'swing it';
+    const planned = summary.observedPlans || summary.planned;
+    const pStart = START_WORD[modeOf(planned.startLine)];
+    const pShape = SHAPE_WORD[modeOf(planned.shape)];
+    const eStart = START_WORD[modeOf(summary.executed.startLine)];
+    const eShape = SHAPE_WORD[modeOf(summary.executed.shape)];
+    if (!pStart || !pShape || !eStart || !eShape) {
+        return 'Log shots with both flight lines to compare planned and executed shape.';
+    }
     if (pStart === eStart && pShape === eShape) {
         return `You do what you plan: start ${pStart}, ${pShape}.`;
     }
@@ -182,6 +186,8 @@ function summariseClub(shots) {
     const club = (shots && shots.length && shots[0].club) || '';
 
     const planned = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
+    // Compare like-for-like flights. Endpoint-only plans still belong in the planned totals.
+    const observedPlans = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
     const executed = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
     const longs = [], rights = [], angleGaps = [];
     let n = 0;
@@ -202,8 +208,14 @@ function summariseClub(shots) {
         if (!endpoint) {
             const stored = shot.derived && shot.derived.startLine ? shot.derived : null;
             const exec = stored || classifyCurve(shot.lineActual);
-            if (exec.startLine in executed.startLine) executed.startLine[exec.startLine]++;
-            if (exec.shape in executed.shape) executed.shape[exec.shape]++;
+            if (exec.startLine in executed.startLine) {
+                executed.startLine[exec.startLine]++;
+                if (plan.startLine in observedPlans.startLine) observedPlans.startLine[plan.startLine]++;
+            }
+            if (exec.shape in executed.shape) {
+                executed.shape[exec.shape]++;
+                if (plan.shape in observedPlans.shape) observedPlans.shape[plan.shape]++;
+            }
             // S8: how far the ball STARTED from where the plan started, in
             // degrees. Recomputed from the curves so a shot whose stored
             // derived predates S1's angle field still counts.
@@ -222,7 +234,7 @@ function summariseClub(shots) {
 
     const summary = {
         club, n,
-        planned, executed,
+        planned, observedPlans, executed,
         finish: { meanLongM: mean(longs), meanRightM: mean(rights), sdLongM: sd(longs), sdRightM: sd(rights) },
         startAngleGapDeg: mean(angleGaps),
         sentence: '',
@@ -273,7 +285,9 @@ function summariseShots(shots, { minShots = MIN_SHOTS_FOR_PATTERN, maxClubs = 2 
     for (const s of clubs) {
         const angle = typeof s.startAngleGapDeg === 'number' ? Math.abs(s.startAngleGapDeg) : 0;
         const long = typeof s.finish.meanLongM === 'number' ? Math.abs(s.finish.meanLongM) : 0;
-        const shapeChanged = modeOf(s.planned.shape) !== modeOf(s.executed.shape);
+        const plannedShape = modeOf(s.observedPlans.shape);
+        const executedShape = modeOf(s.executed.shape);
+        const shapeChanged = plannedShape && executedShape && plannedShape !== executedShape;
         // One club, one lesson: rank by the biggest single gap. Degrees and
         // metres are not comparable, so each is scored against its own
         // "worth practising" threshold and the largest ratio wins.
@@ -315,7 +329,7 @@ function intentPromptSection(shots, opts) {
         const gap = unit ? `${Math.abs(gapValue)}${unit === 'deg' ? '°' : ' m'} ${direction} plan` : `${direction} plan`;
         return `- ${club} (${summary.n} shots): ${summary.sentence} Gap: ${gapType}, ${gap}.`;
     });
-    return `\nIntent vs execution (${considered} shots with both lines):\n${lines.join('\n')}`;
+    return `\nIntent vs execution (${considered} shots considered):\n${lines.join('\n')}`;
 }
 
 module.exports = {
