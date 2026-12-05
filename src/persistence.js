@@ -78,10 +78,10 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  *   correct the `synced` flag it was optimistically stamped with (F-5).
  */
 export function writeRoundBackup(backup) {
-    pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
     const key = `${BACKUP_PREFIX}${Date.now()}`;
     let json;
     try {
+        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
         json = JSON.stringify(backup);
         localStorage.setItem(key, json);
         return key;
