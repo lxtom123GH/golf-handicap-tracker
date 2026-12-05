@@ -93,9 +93,10 @@ async function loadPreapprovedEmails() {
             tr.innerHTML = `
                 <td style="padding: 10px;">${escapeHtml(d.id)}</td>
                 <td style="padding: 10px; text-align: right;">
-                    <button class="btn btn-danger btn-sm" onclick="removePreapprovedEmail('${escapeHtml(d.id)}')">Remove</button>
+                    <button class="btn btn-danger btn-sm">Remove</button>
                 </td>
             `;
+            tr.querySelector('button').addEventListener('click', () => window.removePreapprovedEmail(d.id));
             emailsList.appendChild(tr);
         });
     } catch (e) {
