@@ -28,6 +28,7 @@
 // The pure rules are src/quick-log.js; the save is score-input.js's.
 
 import { AppState, mutateList } from '../state.js';
+import { nextShotNumber } from '../round-shot-number.js';
 import { COURSE_DATA } from '../course-data.js';
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay } from '../hole-overlay.js';
 import { toFrame, distanceM } from '../geo.js';
@@ -76,7 +77,6 @@ const roundActive = () => document.body.classList.contains('round-active') && !!
 const detailed = () => AppState.currentTrackingMode !== 'simple';
 const holePar = () => Number(AppState.currentCoursePars?.[AppState.currentHole - 1]) || 4;
 const holeShots = () => (AppState.currentHoleShots || []).filter(s => s.hole === AppState.currentHole && !s.planned);
-const nextShotNumber = () => holeShots().length + 1;
 const shotKey = () => `${AppState.activeRoundId}|${AppState.currentHole}|${nextShotNumber()}`;
 const gpsLive = () => !!(_gpsMod && _gpsMod.isGpsWatchActive());
 const quickWanted = () => quickLogWanted({
