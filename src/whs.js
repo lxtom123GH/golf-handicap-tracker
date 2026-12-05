@@ -801,7 +801,7 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
             // rounds explicitly marked public.
             visibility: visibility === 'public' ? 'public' : 'private'
         };
-        if (stats && (stats.putts || stats.fwy || stats.gir)) {
+        if (stats && [stats.putts, stats.fwy, stats.gir].some(value => value != null)) {
             roundData.stats = stats;
         }
         // Same field the On Course save writes: why the app, not the golfer,
