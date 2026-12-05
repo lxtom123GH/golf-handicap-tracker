@@ -151,6 +151,7 @@ export function startUpdateWatch({
     async function check({ force = false } = {}) {
         if (win.navigator && win.navigator.onLine === false) return false;
         const remote = await fetchRemoteBuild(fetchImpl);
+        if (force && !remote?.commit?.trim()) throw new Error('Version check unavailable');
         if (!isNewerBuild(remote, local)) return false;
         if (!force && remote.commit === dismissedCommit) return false;
         if (onNewer) onNewer(remote);
