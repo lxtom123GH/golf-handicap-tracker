@@ -1,3 +1,5 @@
+import { playerHandicapCategory, categoryForRating } from '../handicap-category.js';
+import { userErrorMessage } from '../user-messages.js';
 import { AppState, mutateList } from '../state.js';
 import { normaliseShotEntry, shotEntryVisibility } from "../shot-entry.js";
 import { UI } from '../ui.js';
@@ -74,7 +76,7 @@ export function bindAddGuest() {
             }
         } catch (err) {
             console.error('[Guests] could not add:', err);
-            say(err?.message || 'Could not add that guest.');
+            say(userErrorMessage(err, 'Could not add that guest. Check your connection, then try Add guest again.'));
         } finally {
             btn.disabled = false;
             btn.textContent = previous;
@@ -115,7 +117,7 @@ export function bindGuestManager() {
             }
         } catch (e) {
             console.warn('[Guests] list not rendered:', e);
-            say('Could not load your guests.');
+            say('Could not load your guests. Check your connection, then reopen Settings.');
         }
     }
 
@@ -132,7 +134,7 @@ export function bindGuestManager() {
             await render();
         } catch (err) {
             console.error('[Guests] delete failed:', err);
-            say(`Could not delete ${name}.`);
+            say(`Could not delete ${name}. Reopen Settings to check the list before trying again.`);
             btn.disabled = false;
         }
     });
@@ -402,6 +404,21 @@ export function bindShotWizard() {
 }
 
 export function bindSetupToggles() {
+    const startHole = document.getElementById('oc-start-hole');
+    const renderStartHoleOptions = () => {
+        if (!startHole) return;
+        const old = parseInt(startHole.value, 10) || 1;
+        const total = AppState.currentRoundHoles === 18 ? 18 : 9;
+        startHole.replaceChildren(...Array.from({ length: total }, (_, index) => {
+            const hole = index + 1;
+            const option = document.createElement('option');
+            option.value = String(hole);
+            option.textContent = `Hole ${hole}`;
+            return option;
+        }));
+        startHole.value = String(Math.min(old, total));
+    };
+
     if (UI.btnModeSimple && UI.btnModeDetailed) {
         UI.btnModeSimple.addEventListener('click', () => {
             AppState.currentTrackingMode = 'simple';
@@ -410,7 +427,7 @@ export function bindSetupToggles() {
             UI.btnModeSimple.style.color = 'black';
             UI.btnModeDetailed.classList.remove('active');
             UI.btnModeDetailed.style.background = 'transparent';
-            UI.btnModeDetailed.style.color = '#64748b';
+            UI.btnModeDetailed.style.color = '#475569';
             if (UI.ocModeDesc) UI.ocModeDesc.textContent = "Simple: fairway, GIR, putts per hole";
             import('../oncourse.js').then(m => m.updateModeVisibility());
         });
@@ -421,7 +438,7 @@ export function bindSetupToggles() {
             UI.btnModeDetailed.style.color = 'black';
             UI.btnModeSimple.classList.remove('active');
             UI.btnModeSimple.style.background = 'transparent';
-            UI.btnModeSimple.style.color = '#64748b';
+            UI.btnModeSimple.style.color = '#475569';
             if (UI.ocModeDesc) UI.ocModeDesc.textContent = "Detailed: Tracking ball flight, start line, curve, & outcomes";
             import('../oncourse.js').then(m => m.updateModeVisibility());
         });
@@ -437,6 +454,7 @@ export function bindSetupToggles() {
             UI.btnRound18.style.background = 'white';
             UI.btnRound18.style.color = '#64748b';
             applyRoundTypeToCourseList();
+            renderStartHoleOptions();
         });
         UI.btnRound18.addEventListener('click', () => {
             AppState.currentRoundHoles = 18;
@@ -447,11 +465,13 @@ export function bindSetupToggles() {
             UI.btnRound9.style.background = 'white';
             UI.btnRound9.style.color = '#64748b';
             applyRoundTypeToCourseList();
+            renderStartHoleOptions();
         });
         // Apply once at bind time: 9 Holes is the shipped default in the
         // markup, so an unfiltered list is what a player who never touches
         // the toggle sees.
         applyRoundTypeToCourseList();
+        renderStartHoleOptions();
     }
 }
 
@@ -499,10 +519,26 @@ export function applyRoundTypeToCourseList() {
     }
 }
 
+// PR #17 P2: an automatic preview is not an explicit manual override.
+// Weak collections keep this setup-only state out of serialized round data.
+const automaticDhValues = new WeakMap();
+const boundDhInputs = new WeakSet();
+function manualDhValue(input) {
+    if (!input || input.value === '' || automaticDhValues.get(input) === input.value) return null;
+    const value = Number(input.value);
+    return Number.isFinite(value) ? value : null;
+}
+
 export async function updateDhPreview() {
     if (!AppState.currentUser) return;
     const courseName = document.getElementById('oc-course-select')?.value;
     const teeName = document.getElementById('oc-tee-select')?.value;
+    const category = document.getElementById('oc-handicap-category')?.value;
+    const overrideInput = document.getElementById('oc-dh-override');
+    if (overrideInput && !boundDhInputs.has(overrideInput)) {
+        overrideInput.addEventListener('input', () => automaticDhValues.delete(overrideInput));
+        boundDhInputs.add(overrideInput);
+    }
     const ocModule = await import('../oncourse.js');
     const hi = await ocModule.getPlayerHandicap(AppState.currentUser.uid);
     // Codex P2 (quick start): a preview still waiting on the handicap lookup
@@ -510,22 +546,29 @@ export async function updateDhPreview() {
     // write the OLD course's daily handicap into the override box — Start
     // Round would read it as a manual override. The newer preview writes.
     if (document.getElementById('oc-course-select')?.value !== courseName
-        || document.getElementById('oc-tee-select')?.value !== teeName) return;
+        || document.getElementById('oc-tee-select')?.value !== teeName
+        || document.getElementById('oc-handicap-category')?.value !== category) return;
     const { rating, slope, par } = ocModule.resolveRoundRatings(courseName, teeName);
     const dhValue = document.getElementById('oc-dh-value');
     const dhOverride = document.getElementById('oc-dh-override');
 
-    const dh = par > 0 ? calculateDailyHandicap(hi, slope || 113, rating || 72, par, holesForPar(par)) : null; // GA formula incl. ×0.93, halved over nine
+    const dh = par > 0 ? calculateDailyHandicap(hi, slope || 113, rating || 72, par, holesForPar(par), categoryForRating(category, teeName)) : null; // GA formula incl. ×0.93, halved over nine
     if (dh !== null) {
         if (dhValue) dhValue.textContent = dh;
-        if (dhOverride) dhOverride.value = dh;
+        if (dhOverride && manualDhValue(dhOverride) === null) {
+            dhOverride.value = String(dh);
+            automaticDhValues.set(dhOverride, dhOverride.value);
+        }
     } else {
         // No established Handicap Index, so no Daily Handicap (F-4). A dash,
         // not 0 — 0 is a scratch golfer's Daily Handicap, and showing it here
         // is how a 26-marker ended up receiving no strokes. The override box
         // stays empty so a player who knows their DH can type it in.
         if (dhValue) dhValue.textContent = '—';
-        if (dhOverride) dhOverride.value = '';
+        if (dhOverride && manualDhValue(dhOverride) === null) {
+            dhOverride.value = '';
+            automaticDhValues.delete(dhOverride);
+        }
     }
     ocModule.updateModeVisibility();
 }
@@ -555,6 +598,8 @@ function renderSetupRatings(courseName, teeName) {
         updateDhPreview();
 
         const triggerPreview = () => updateDhPreview();
+        const categoryInput = document.getElementById('oc-handicap-category');
+        if (categoryInput) categoryInput.onchange = triggerPreview;
         if (parInput) parInput.oninput = triggerPreview;
         if (crInput) crInput.oninput = triggerPreview;
         if (srInput) srInput.oninput = triggerPreview;
@@ -697,6 +742,10 @@ export function bindStartRound() {
             const courseName = UI.ocCourseSelect.value;
             const teeName = UI.ocTeeSelect.value;
 
+            const roundCourseName = courseName === 'Custom Course'
+                ? document.getElementById('oc-custom-course-name')?.value || courseName
+                : courseName;
+
             // Single source of rating/slope/par — identical read+validation as the save (BL-4.01)
             const ocModule = await import('../oncourse.js');
             const { rating, slope, par: totalPar, counting } = ocModule.resolveRoundRatings(courseName, teeName);
@@ -731,6 +780,9 @@ export function bindStartRound() {
                 return;
             }
             const roundHoles = holesForPar(totalPar);
+            const requestedStartHole = parseInt(document.getElementById('oc-start-hole')?.value, 10);
+            const startHole = Number.isInteger(requestedStartHole) && requestedStartHole >= 1 && requestedStartHole <= roundHoles
+                ? requestedStartHole : 1;
             const dhOverrideEl = document.getElementById('oc-dh-override');
             const resolvedPlayers = [];
 
@@ -739,11 +791,13 @@ export function bindStartRound() {
             for (const p of AppState.liveRoundGroups) {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
                 let dailyHandicap = calculateDailyHandicap(
-                    hi, slope || 113, rating || 72, totalPar, roundHoles
+                    hi, slope || 113, rating || 72, totalPar, roundHoles,
+                    categoryForRating(p.uid === AppState.currentUser?.uid
+                        ? document.getElementById('oc-handicap-category')?.value : playerHandicapCategory(p), teeName)
                 );
                 if (p.uid === AppState.currentUser?.uid && dhOverrideEl) {
-                    const overrideVal = parseFloat(dhOverrideEl.value);
-                    if (Number.isFinite(overrideVal)) dailyHandicap = overrideVal;
+                    const overrideVal = manualDhValue(dhOverrideEl);
+                    if (overrideVal !== null) dailyHandicap = overrideVal;
                 }
                 // Owner 2026-09-20: the per-player setup override wins for
                 // that player, including guests who have no profile index.
@@ -755,6 +809,8 @@ export function bindStartRound() {
 
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
             // must never depend on the tee <select>, which resets on reload.
+            AppState.currentRoundCourseName = roundCourseName;
+            AppState.currentCoursePars = [...(COURSE_DATA[courseName]?.[teeName]?.pars || [])];
             AppState.currentRoundTee = teeName;
             AppState.currentRoundRatings = { rating, slope, par: totalPar, counting };
             AppState.currentSideGame = sideGame || null;
@@ -772,14 +828,15 @@ export function bindStartRound() {
 
             AppState.currentRoundDate = (dateInput && dateInput.value) ? dateInput.value : localToday();
 
-            AppState.currentHole = 1;
+            AppState.currentRoundHoles = roundHoles;
+            AppState.currentRoundStartHole = startHole;
+            AppState.currentHole = startHole;
             AppState.activeRoundId = `round_${Date.now()}`;
             AppState.currentHoleShots = [];
 
             // F-2: the holes the Daily Handicap is computed for ARE the round's
             // holes. Derived from the par actually being played so the toggle,
             // the course record and the stroke chart cannot disagree.
-            AppState.currentRoundHoles = roundHoles;
             mutateList('liveRoundGroups', list => {
                 for (let i = 0; i < list.length; i++) {
                     const player = list[i];
@@ -839,8 +896,18 @@ export function bindStartRound() {
             // Owner feedback 2026-07-05: a Detailed round exists to track
             // shots — open the wizard for the first shot automatically
             // instead of demanding a "Track my shot" tap.
+            // One-tap logging (Map first on the play map) logs on the map
+            // itself: no wizard over it.
+            // If the one-tap check itself fails, fall back to the wizard: a
+            // Detailed round must never start with no way to log a shot.
             if (AppState.currentTrackingMode === 'detailed') {
-                import('./score-input.js').then(m => m.startNewShotInput());
+                // A hole with no map has no play map either (mapless-shot
+                // spec): one-tap logging only skips the wizard where it is ready.
+                import('./score-input.js').then(async m => {
+                    let quick = false;
+                    try { quick = !!(await m.quickLogReady()); } catch (e) { console.warn('One-tap logging check failed; opening the shot wizard', e); }
+                    if (!quick) m.startNewShotInput();
+                }).catch(e => console.warn('Could not open the first shot', e));
             }
         };
 

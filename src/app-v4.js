@@ -1,3 +1,4 @@
+import { categoryForRating } from './handicap-category.js';
 // ==========================================
 // app.js
 // Main Entry Point & Global Event Bindings
@@ -80,6 +81,7 @@ import { initializeAppRouting } from './persistence.js';
 import { initWakeLock } from './wakelock.js';
 import { announcePendingUpdate, startUpdateWatch, bindCheckForUpdates } from './update-watch.js';
 import { initTermHints } from './term-hints.js';
+import { bootFlightRecorder } from './diagnostics/boot.js';
 
 import { db } from './firebase-config.js';
 import { collection, getDocs, query, where } from "firebase/firestore";
@@ -96,6 +98,10 @@ function bootstrapApplication() {
         window.addEventListener('offline', syncBanner);
         syncBanner();
     } catch (e) { console.error("[Bootstrap] offline banner failed:", e); }
+
+    // Flight recorder (local diagnostics, on by default). Before the restore,
+    // so a resumed round's state changes are recorded. Never throws.
+    try { bootFlightRecorder(); } catch (e) { /* the app runs without it */ }
 
     // 1. Restore state first (Critical for routing)
     try { initializeAppRouting(); } catch (e) { console.error("[Bootstrap] initializeAppRouting failed:", e); }
@@ -271,6 +277,7 @@ export function bindWHSForm() {
         }));
 
         if (totalStablefordInput) totalStablefordInput.addEventListener('input', recalculateAGS);
+        document.getElementById('entry-handicap-category')?.addEventListener('change', recalculateAGS);
 
         // Advanced-stat ceilings follow the round length: Insights divides
         // GIR and fairways by holesPlayed, so a nine with 18 greens read as
@@ -302,7 +309,7 @@ export function bindWHSForm() {
         function renderHoleGrid(teeData) {
             holeGrid.innerHTML = '';
             if (!teeData || !teeData.pars || teeData.pars.length === 0) {
-                holeGrid.innerHTML = "<em>No hole data available for this course.</em>";
+                holeGrid.innerHTML = "<em>Hole details are unavailable for this course. Choose Manual AGS to enter your adjusted gross score.</em>";
                 return;
             }
             // Switch hole grid to exactly the number of holes (9 or 18)
@@ -456,7 +463,7 @@ export function bindWHSForm() {
             // 36 (PRODUCT SWEEP 2026-09-10 F-1/F-2/F-6).
             const holes = holesForPar(par);
             // GA Daily Handicap incl. the 0.93 multiplier — single source in whs.js.
-            const dailyHandicap = calculateDailyHandicap(hi, sr, parseFloat(crInput.value || 72), par, holes);
+            const dailyHandicap = calculateDailyHandicap(hi, sr, parseFloat(crInput.value || 72), par, holes, categoryForRating(document.getElementById('entry-handicap-category')?.value, courseSelect.value.split('|')[1]));
             // No established index means no Daily Handicap, and Stableford
             // can't be converted to an AGS without one (F-4). The Manual AGS
             // entry mode is the way in until the player declares an index.
@@ -467,7 +474,7 @@ export function bindWHSForm() {
             }
 
             let totalPts = 0;
-            if (mode === 'hole-by-hole' && courseSelect.value !== "Custom" && courseSelect.value !== "") {
+            if (mode === 'hole-by-hole') {
                 const [cName, tName] = courseSelect.value.split('|');
                 const teeData = COURSE_DATA[cName] && COURSE_DATA[cName][tName] ? COURSE_DATA[cName][tName] : null;
                 // Not `if (teeData.strokeIndex)` — an empty one is truthy (F-9).
@@ -479,6 +486,11 @@ export function bindWHSForm() {
                 }
 
                 const inputs = document.querySelectorAll('.hole-score-input');
+                if (![...inputs].some(inp => Number(inp.value) > 0)) {
+                    scoreInput.value = '';
+                    estStablefordDisplay.textContent = '—';
+                    return 'Enter a hole score before saving this round.';
+                }
                 inputs.forEach(inp => {
                     const gross = parseInt(inp.value);
                     if (!isNaN(gross) && gross > 0) {
@@ -490,7 +502,11 @@ export function bindWHSForm() {
                 });
                 estStablefordDisplay.textContent = totalPts;
             } else if (mode === 'total-stableford') {
-                totalPts = parseInt(totalStablefordInput.value) || 0;
+                totalPts = parseInt(totalStablefordInput.value, 10);
+                if (!Number.isFinite(totalPts)) {
+                    scoreInput.value = '';
+                    return 'Enter your total Stableford points before saving this round.';
+                }
             }
 
             const calculatedAgs = convertStablefordToAGS(totalPts, dailyHandicap, par, holes);
@@ -517,14 +533,14 @@ export function bindWHSForm() {
             const slope = parseFloat(srInput.value);
             // Re-derive from the date now in the box: the AGS must come from
             // the index on the day played, even if the date was typed last.
-            recalculateAGS();
+            const inputMessage = recalculateAGS();
             const score = parseInt(scoreInput.value);
             if (isNaN(score)) {
                 // A converted mode with no AGS: the index note says why (still
                 // looking up the index on that date, offline, or none on record).
                 const why = document.querySelector('input[name="entry-mode"]:checked')?.value !== 'manual-ags'
                     && indexNote && !indexNote.classList.contains('hidden') ? indexNote.textContent : '';
-                alert(why || "AGS Score calculation is missing.");
+                alert(inputMessage || why || "Choose your handicap category and check the score inputs, or use Manual AGS.");
                 return;
             }
             // The box's min="50" was 18-hole only, so it went; this floor is
@@ -552,10 +568,14 @@ export function bindWHSForm() {
                 return;
             }
 
-            const putts = parseInt(document.getElementById('stat-putts').value) || null;
-            const fwy = parseInt(document.getElementById('stat-fwy').value) || null;
-            const gir = parseInt(document.getElementById('stat-gir').value) || null;
-            const stats = (putts || fwy || gir) ? { putts, fwy, gir } : null;
+            const optionalStat = id => {
+                const value = parseInt(document.getElementById(id).value, 10);
+                return Number.isFinite(value) ? value : null;
+            };
+            const putts = optionalStat('stat-putts');
+            const fwy = optionalStat('stat-fwy');
+            const gir = optionalStat('stat-gir');
+            const stats = { putts, fwy, gir };
             // The box limits catch this in a browser; this catches a par
             // changed after the stats were typed (and keeps the rule testable).
             const { holes: statHoles, fwyMax, girMax } = statLimits();

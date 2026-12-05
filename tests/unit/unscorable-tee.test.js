@@ -354,7 +354,7 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(lastSetDoc.data.totalStableford).toBeNull();
         expect(lastSetDoc.data.adjustedGross).toBe(45);
         expect(lastSetDoc.data.notCounting).toBe(true);
-        expect(String(lastSetDoc.data.notCountingReason)).toMatch(/handicap index/i);
+        expect(String(lastSetDoc.data.notCountingReason)).toMatch(/No Daily Handicap is available/i);
     });
 });
 
@@ -436,6 +436,19 @@ describe('F-9 the live leaderboard does not disagree with the record', () => {
         const body = document.getElementById('oc-leaderboard-tbody');
         expect(body.textContent).toContain('—');
         expect(body.textContent).not.toMatch(/\b1[0-9]\b/);
+    });
+
+    it('reports holes completed (not the hole number) after a late start wraps', async () => {
+        const AppState = await playNine({ course: 'Keperra - Old Course (9 holes)' });
+        AppState.currentRoundStartHole = 8;
+        AppState.currentHole = 1;
+        AppState.liveRoundGroups[0].scores = { 8: 5, 9: 6, 1: 5 };
+        document.body.insertAdjacentHTML('beforeend', '<table><tbody id="oc-leaderboard-tbody"></tbody></table>');
+        const { updateLiveLeaderboard } = await import('../../src/modules/card-render.js');
+
+        updateLiveLeaderboard();
+
+        expect(document.querySelector('#oc-leaderboard-tbody tr td:nth-child(3)').textContent).toBe('3');
     });
 });
 

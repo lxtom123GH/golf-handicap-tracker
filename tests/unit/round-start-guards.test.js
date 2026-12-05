@@ -28,6 +28,11 @@ const mocks = vi.hoisted(() => ({
         loadHole: vi.fn(),
         startGpsForRound: vi.fn(),
     },
+    scoreInput: {
+        quickLogReady: vi.fn(async () => false),
+        startNewShotInput: vi.fn(),
+        showToast: vi.fn(),
+    },
 }));
 
 vi.mock('../../src/state.js', () => ({ AppState: mocks.appState, mutateList: mocks.mutateList }));
@@ -35,6 +40,7 @@ vi.mock('../../src/ui.js', () => ({ UI: mocks.ui }));
 vi.mock('../../src/oncourse.js', () => mocks.oncourse);
 vi.mock('../../src/whs.js', () => ({ calculateDailyHandicap: mocks.calculateDailyHandicap }));
 vi.mock('../../src/course-data.js', () => ({
+    COURSE_DATA: {},
     holesForPar: vi.fn(() => 18),
     holesForCourse: vi.fn(() => 18),
 }));
@@ -52,6 +58,7 @@ vi.mock('../../src/shot-entry.js', () => ({
     shotEntryVisibility: vi.fn(),
 }));
 vi.mock('../../src/modules/card-render.js', () => ({ renderHoleJumper: vi.fn() }));
+vi.mock('../../src/modules/score-input.js', () => mocks.scoreInput);
 
 import { bindStartRound, rememberRoundSetup, updateDhPreview } from '../../src/modules/event-binders.js';
 import { isGuestId as guestIds } from '../../src/guests.js';
@@ -69,6 +76,7 @@ beforeEach(() => {
         <div id="oncourse-setup"></div><div id="oncourse-hub"></div>
         <select id="oc-course-select"><option value="A">A</option><option value="B">B</option></select>
         <select id="oc-tee-select"><option value="T">T</option></select>
+        <select id="oc-start-hole">${Array.from({ length: 18 }, (_, i) => `<option value="${i + 1}">Hole ${i + 1}</option>`).join('')}</select>
         <div id="oc-dh-value"></div><input id="oc-dh-override" value="">`;
     mocks.ui.btnOcStart = document.createElement('button');
     mocks.ui.ocPlayerSelect = null;
@@ -77,6 +85,9 @@ beforeEach(() => {
     mocks.ui.ocLinkComp = null;
     mocks.appState.currentUser = { uid: 'host-uid' };
     mocks.appState.liveRoundGroups = [group('host-uid', 'Host')];
+    mocks.appState.currentHole = 1;
+    mocks.appState.currentRoundStartHole = 1;
+    mocks.appState.currentRoundHoles = 9;
     mocks.appState.currentTrackingMode = 'detailed';
     mocks.oncourse.getPlayerHandicap.mockReset();
     mocks.oncourse.updateModeVisibility = vi.fn();
@@ -90,9 +101,52 @@ beforeEach(() => {
     mocks.calculateDailyHandicap.mockImplementation((hi) => (hi === null ? null : 11));
     globalThis.alert = vi.fn();
     localStorage.clear();
+    mocks.scoreInput.quickLogReady.mockReset();
+    mocks.scoreInput.quickLogReady.mockImplementation(async () => false);
+    mocks.scoreInput.startNewShotInput.mockReset();
+});
+
+// A Detailed round opens the first shot unless one-tap logging owns the
+// map; a failure in that check must still leave a way to log (CI on #12
+// hit an unhandled rejection here when the check threw).
+describe('Start Round opens the first shot in a Detailed round', () => {
+    it('opens the shot wizard when one-tap logging is off', async () => {
+        await bindStartRound()();
+        await vi.waitFor(() => expect(mocks.scoreInput.startNewShotInput).toHaveBeenCalledTimes(1));
+    });
+
+    it('leaves the wizard closed when one-tap logging is on', async () => {
+        mocks.scoreInput.quickLogReady.mockImplementation(async () => true);
+        await bindStartRound()();
+        await vi.waitFor(() => expect(mocks.scoreInput.quickLogReady).toHaveBeenCalled());
+        await new Promise(r => setTimeout(r, 0));
+        expect(mocks.scoreInput.startNewShotInput).not.toHaveBeenCalled();
+    });
+
+    it('opens the wizard when one-tap is on but this hole has no map', async () => {
+        mocks.scoreInput.quickLogReady.mockImplementation(async () => false);
+        await bindStartRound()();
+        await vi.waitFor(() => expect(mocks.scoreInput.startNewShotInput).toHaveBeenCalledTimes(1));
+    });
+
+    it('falls back to the wizard when the one-tap check throws', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mocks.scoreInput.quickLogReady.mockImplementation(async () => { throw new TypeError('no pref'); });
+        await bindStartRound()();
+        await vi.waitFor(() => expect(mocks.scoreInput.startNewShotInput).toHaveBeenCalledTimes(1));
+        warn.mockRestore();
+    });
 });
 
 describe('Start Round runs one at a time', () => {
+    it('starts at the selected course hole and records that as the round order origin', async () => {
+        document.getElementById('oc-start-hole').value = '10';
+        await bindStartRound()();
+        expect(mocks.appState.currentRoundHoles).toBe(18);
+        expect(mocks.appState.currentRoundStartHole).toBe(10);
+        expect(mocks.appState.currentHole).toBe(10);
+    });
+
     it('a second tap while the first is resolving handicaps does not start a second round', async () => {
         let release;
         mocks.oncourse.getPlayerHandicap.mockImplementation(() => new Promise(r => { release = r; }));
@@ -182,6 +236,17 @@ describe('rememberRoundSetup', () => {
 });
 
 describe('daily handicap preview', () => {
+    it('ignores an old-category response after the category changed', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<select id="oc-handicap-category"><option value="men">Men</option><option value="women">Women</option></select>');
+        let release;
+        mocks.oncourse.getPlayerHandicap.mockImplementation(() => new Promise(r => { release = r; }));
+        const pending = updateDhPreview();
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        document.getElementById('oc-handicap-category').value = 'women';
+        release(20); await pending;
+        expect(document.getElementById('oc-dh-override').value).toBe('');
+    });
+
     it("a preview for the old course never lands after the course changed (it would read as today's override)", async () => {
         let release;
         mocks.oncourse.getPlayerHandicap.mockImplementation(() => new Promise(r => { release = r; }));
@@ -201,5 +266,39 @@ describe('daily handicap preview', () => {
         document.getElementById('oc-course-select').value = 'A';
         await updateDhPreview();
         expect(document.getElementById('oc-dh-override').value).toBe('11');
+    });
+});
+
+// PR #17 review, 13 Oct, P2 (issuecomment-6146051522): synthetic race regressions.
+describe('category refresh while starting a round', () => {
+    it.each([['women', 39], ['', null]])('ignores the old automatic preview when category becomes %s', async (category, expected) => {
+        document.body.insertAdjacentHTML('beforeend', '<select id="oc-handicap-category"><option value="men">Men</option><option value="women">Women</option><option value="">Unknown</option></select>');
+        mocks.calculateDailyHandicap.mockImplementation((hi, slope, rating, par, holes, c) => c === 'men' ? 37 : c === 'women' ? 39 : null);
+        mocks.oncourse.getPlayerHandicap.mockResolvedValue(40);
+        await updateDhPreview();
+        expect(document.getElementById('oc-dh-override').value).toBe('37');
+        document.getElementById('oc-handicap-category').value = category;
+        let release;
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(() => new Promise(r => { release = r; }));
+        const pending = updateDhPreview();
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBe(expected);
+        release(40); await pending;
+    });
+
+    it('preserves a genuine manual zero through pending and completed previews', async () => {
+        mocks.oncourse.getPlayerHandicap.mockResolvedValue(40);
+        await updateDhPreview();
+        const input = document.getElementById('oc-dh-override');
+        input.value = '0'; input.dispatchEvent(new Event('input'));
+        let release;
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(() => new Promise(r => { release = r; }));
+        const pending = updateDhPreview();
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBe(0);
+        release(40); await pending;
+        expect(input.value).toBe('0');
     });
 });
