@@ -289,6 +289,39 @@ describe('Start Round and the round already saved on this phone', () => {
         expect(localStorage.getItem(KEY)).toBe(other);
     });
 
+    it('leaves the live round alone when another tab holds the scoring lock', async () => {
+        localStorage.setItem(KEY, other);
+        const locks = vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+            locks: { request: async (_name, _options, useLock) => useLock(null) },
+        });
+        try {
+            await bindStartRound()();
+            expect(globalThis.confirm).not.toHaveBeenCalled();
+            expect(mocks.appState.activeRoundId).toBeNull();
+            expect(localStorage.getItem(KEY)).toBe(other);
+        } finally {
+            locks.mockRestore();
+        }
+    });
+
+    it('keeps the saved card and explains when the browser denies lock access', async () => {
+        localStorage.setItem(KEY, other);
+        document.body.insertAdjacentHTML('beforeend',
+            '<div id="oc-round-in-use" class="hidden"><p role="status"></p><button></button></div>');
+        const locks = vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+            locks: { request: async () => { throw new DOMException('Access denied', 'SecurityError'); } },
+        });
+        try {
+            await bindStartRound()();
+            expect(document.querySelector('#oc-round-in-use.hidden')).toBeNull();
+            expect(document.querySelector('#oc-round-in-use p').textContent).toMatch(/browser/i);
+            expect(mocks.appState.activeRoundId).toBeNull();
+            expect(localStorage.getItem(KEY)).toBe(other);
+        } finally {
+            locks.mockRestore();
+        }
+    });
+
     it('cannot start an ownerless round when the signed-in account changes during setup', async () => {
         mocks.oncourse.getPlayerHandicap.mockImplementationOnce(async () => {
             mocks.appState.currentUser = null;

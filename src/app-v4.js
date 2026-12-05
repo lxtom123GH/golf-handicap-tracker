@@ -86,7 +86,7 @@ import { bootFlightRecorder } from './diagnostics/boot.js';
 import { db } from './firebase-config.js';
 import { collection, getDocs, query, where } from "firebase/firestore";
 
-function bootstrapApplication() {
+async function bootstrapApplication() {
     console.log("App Ready: Bootstrapping modules...");
 
     // BL-OFF-01: connectivity banner. Firestore queues writes offline and the
@@ -104,7 +104,7 @@ function bootstrapApplication() {
     try { bootFlightRecorder(); } catch (e) { /* the app runs without it */ }
 
     // 1. Restore state first (Critical for routing)
-    try { initializeAppRouting(); } catch (e) { console.error("[Bootstrap] initializeAppRouting failed:", e); }
+    try { await initializeAppRouting(); } catch (e) { console.error("[Bootstrap] initializeAppRouting failed:", e); }
     try { initTermHints(); } catch (e) { console.error("[Bootstrap] term hints failed:", e); }
 
     // 2. Initialize all modules
