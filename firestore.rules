@@ -39,12 +39,12 @@ service cloud.firestore {
     }
 
     // Tie guest rounds to both the caller and an existing guest record they own.
-    function isOwnGuestRound() {
-      return request.resource.data.guestOwnerUid == request.auth.uid
-        && request.resource.data.uid is string
-        && request.resource.data.uid.matches('^guest_.+')
-        && exists(/databases/$(database)/documents/guests/$(request.resource.data.uid))
-        && get(/databases/$(database)/documents/guests/$(request.resource.data.uid)).data.ownerUid == request.auth.uid;
+    function isOwnGuestRound(round) {
+      return round.get('guestOwnerUid', null) == request.auth.uid
+        && round.uid is string
+        && round.uid.matches('^guest_.+')
+        && exists(/databases/$(database)/documents/guests/$(round.uid))
+        && get(/databases/$(database)/documents/guests/$(round.uid)).data.ownerUid == request.auth.uid;
     }
 
     // Include both current and legacy coach assignments.
@@ -378,18 +378,21 @@ service cloud.firestore {
         isAdmin() ||
         // A guest's rounds are readable by the host who owns the guest -
         // otherwise you could log your brother's card and never see it again.
-        resource.data.guestOwnerUid == request.auth.uid ||
+        isOwnGuestRound(resource.data) ||
         (resource.data.visibility == "public") // Fallback for social if implemented
       );
       // Plausibility guard (re-tested by tests/rules): every client write path
       // (oncourse save, manual addRound, admin CSV import) sends a numeric
       // adjustedGross; 200 caps an 18-hole AGS.
       allow create: if isAuthenticated()
-        && (request.resource.data.uid == request.auth.uid || isAdmin() || isOwnGuestRound())
+        && ((!('guestOwnerUid' in request.resource.data)
+              && (request.resource.data.uid == request.auth.uid || isAdmin()))
+            || isOwnGuestRound(request.resource.data))
         && request.resource.data.adjustedGross is number
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
       allow update: if isAuthenticated()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid'])
         && request.resource.data.uid == resource.data.uid
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adjustedGross'])
           || (request.resource.data.adjustedGross is number
@@ -397,11 +400,11 @@ service cloud.firestore {
               && request.resource.data.adjustedGross <= 200))
         && (
         resource.data.uid == request.auth.uid || isAdmin()
-        || resource.data.guestOwnerUid == request.auth.uid
+        || isOwnGuestRound(resource.data)
       );
       allow delete: if isAuthenticated() && (
         resource.data.uid == request.auth.uid || isAdmin()
-        || resource.data.guestOwnerUid == request.auth.uid
+        || isOwnGuestRound(resource.data)
       );
     }
 
