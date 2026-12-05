@@ -46,14 +46,17 @@ function renderShotPatterns(uid, dispEl) {
             (!cutoff || (s.timestamp && new Date(s.timestamp).getTime() >= cutoff)));
 
         const filterBar = `
-            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; align-items:center;">
+            <div class="dispersion-filters">
+              <div role="group" aria-label="Club group">
                 ${GROUPS.map(([k, label]) => `
-                    <button type="button" class="btn-text disp-group" data-group="${k}"
-                        style="padding:3px 10px; border-radius:99px; border:1px solid ${_filters.group === k ? '#1e3c72' : '#e2e8f0'}; background:${_filters.group === k ? '#1e3c72' : 'white'}; color:${_filters.group === k ? 'white' : '#475569'}; font-size:0.75rem; font-weight:600;">${label}</button>`).join('')}
-                <span style="width:8px;"></span>
+                    <button type="button" class="disp-group" data-group="${k}"
+                        aria-pressed="${_filters.group === k}">${label}</button>`).join('')}
+              </div>
+              <div role="group" aria-label="Date range">
                 ${RANGES.map(([d, label]) => `
-                    <button type="button" class="btn-text disp-range" data-days="${d}"
-                        style="padding:3px 10px; border-radius:99px; border:1px solid ${_filters.days === d ? '#1e3c72' : '#e2e8f0'}; background:${_filters.days === d ? '#1e3c72' : 'white'}; color:${_filters.days === d ? 'white' : '#475569'}; font-size:0.75rem; font-weight:600;">${label}</button>`).join('')}
+                    <button type="button" class="disp-range" data-days="${d}"
+                        aria-pressed="${_filters.days === d}">${label}</button>`).join('')}
+              </div>
             </div>`;
 
         if (!shots.length) {
