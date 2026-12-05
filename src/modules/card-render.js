@@ -1,4 +1,5 @@
 import { AppState } from '../state.js';
+import { nextShotNumber } from '../round-shot-number.js';
 import { UI } from '../ui.js';
 import { clubGroup } from '../insights.js';
 import { getLastGpsFix } from '../oncourse.js';
@@ -339,7 +340,7 @@ export function renderBagButtons(d = null) {
     // S12 A3: the row is ordered by likelihood for the shot (orderClubsFor);
     // when the overlay gives no distance, fall back to the S4 pin distance.
     const dEff = d ?? AppState.currentShotData?.distanceToPinM ?? null;
-    const shotNumber = AppState.currentShotData?.shotNumber || (AppState.currentHoleShots?.length || 0) + 1;
+    const shotNumber = AppState.currentShotData?.shotNumber || nextShotNumber();
     const par = AppState.currentCoursePars?.[AppState.currentHole - 1] ?? null;
 
     const bag = currentBag();
