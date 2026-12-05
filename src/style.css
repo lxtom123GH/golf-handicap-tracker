@@ -111,6 +111,24 @@ body {
     font-size: var(--text-100);
 }
 
+#player-select,
+#btn-manage-coaches,
+#explainer-handicaps > summary {
+    min-height: 44px;
+}
+
+#explainer-handicaps > summary {
+    padding-block: 0.7rem;
+}
+
+@media (max-width: 600px) {
+    #tab-whs .player-management-bar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-8);
+    }
+}
+
 .btn-sm {
     padding: 8px 16px;
     font-size: var(--text-090);
@@ -370,6 +388,17 @@ body {
 
 .btn-secondary:hover {
     background-color: #ced4da;
+}
+
+.coach-roster-card .athlete-view-btn,
+#btn-coach-back,
+#btn-save-coach-note {
+    min-height: 44px;
+}
+
+/* A two-column span would create an implicit track in the single-column dashboard. */
+@media (max-width: 900px) {
+    #coach-player-view .two-span { grid-column: 1 / -1; }
 }
 
 #coach-player-view h3 + .section-desc {
@@ -3864,6 +3893,15 @@ body.play-mode.round-active #footer-version { visibility: hidden; }
 .admin-user-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .admin-user-toggle input { width: 20px; height: 20px; margin: 0; flex: none; }
 .admin-user-quota { display: flex; flex-direction: column; gap: 4px; }
+.admin-user-quota input,
+#admin-preapprove-form button,
+#btn-download-csv-template,
+#btn-import-csv,
+#excel-file-input::file-selector-button {
+    min-height: 44px;
+}
+#admin-preapprove-form button { width: auto; }
+#btn-download-csv-template { display: inline-flex; align-items: center; }
 .admin-user-field { font-size: 0.8rem; font-weight: 700; }
 @media (max-width: 600px) {
     #tab-admin .dashboard-grid > .card { min-width: 0; grid-column: 1 / -1; }

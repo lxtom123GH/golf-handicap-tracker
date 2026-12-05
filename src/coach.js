@@ -407,14 +407,14 @@ export function bindCoachDashboard() {
 async function loadDrillImpact(athleteUid) {
     const el = document.getElementById('coach-drill-impact');
     if (!el) return;
-    el.innerHTML = '<p style="color:#94a3b8;">Loading assigned drills… Please wait.</p>';
+    el.innerHTML = '<p style="color:var(--text-muted);">Loading assigned drills… Please wait.</p>';
     try {
         const [drillSnap, roundSnap] = await Promise.all([
             getDocs(query(collection(db, 'users', athleteUid, 'assignedDrills'), orderBy('assignedAt', 'desc'))),
             getDocs(query(collection(db, 'whs_rounds'), where('uid', '==', athleteUid)))
         ]);
         if (drillSnap.empty) {
-            el.innerHTML = '<p style="color:#94a3b8;">No drills assigned yet. Use Assign Drill above to set the first one.</p>';
+            el.innerHTML = '<p style="color:var(--text-muted);">No drills assigned yet. Use Assign Drill above to set the first one.</p>';
             return;
         }
         const rounds = roundSnap.docs.map(d => d.data());
