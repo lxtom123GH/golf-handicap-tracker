@@ -4,7 +4,7 @@
 // ==========================================
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, getDocs, doc, updateDoc, deleteDoc, or } from "firebase/firestore";
-import { AppState } from './state.js';
+import { AppState, mutateList } from './state.js';
 import { UI } from './ui.js';
 import { escapeHtml } from './escape.js';
 import { parseLocalDate } from './dates.js';
@@ -336,6 +336,22 @@ function generateDynamicLogInputs(rulesArray) {
     });
 }
 
+function competitionNumber(value) {
+    const n = typeof value === 'string' ? Number(value) : value;
+    return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeCompRound(snapshot) {
+    const data = snapshot.data();
+    return {
+        ...data,
+        id: snapshot.id,
+        totalPoints: competitionNumber(data.totalPoints),
+        ruleCounts: Object.fromEntries(Object.entries(data.ruleCounts || {})
+            .map(([name, count]) => [name, competitionNumber(count)])),
+    };
+}
+
 function listenToCompRounds(compId) {
     if (unsubscribeCompRounds) unsubscribeCompRounds();
 
@@ -346,9 +362,9 @@ function listenToCompRounds(compId) {
     );
 
     unsubscribeCompRounds = onSnapshot(q, (snapshot) => {
-        AppState.currentCompRounds = [];
-        snapshot.forEach(docSnap => {
-            AppState.currentCompRounds.push({ id: docSnap.id, ...docSnap.data() });
+        mutateList('currentCompRounds', rounds => {
+            rounds.length = 0;
+            snapshot.forEach(docSnap => rounds.push(normalizeCompRound(docSnap)));
         });
         renderCompLeaderboard();
         renderRecentCompRounds();
@@ -373,10 +389,10 @@ function renderCompLeaderboard() {
     UI.compLeaderboardHead.appendChild(trHead);
 
     // 2. Aggregate Data
-    const agg = {}; // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
+    const agg = Object.create(null); // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
     AppState.currentCompRounds.forEach(r => {
         if (!agg[r.uid]) {
-            agg[r.uid] = { name: r.playerName, totalPoints: 0, rounds: 0, counts: {} };
+            agg[r.uid] = { name: r.playerName, totalPoints: 0, rounds: 0, counts: Object.create(null) };
             AppState.currentCompData.rules.forEach(rule => agg[r.uid].counts[rule.name] = 0);
         }
         agg[r.uid].totalPoints += r.totalPoints || 0;
@@ -469,7 +485,7 @@ function renderRecentCompRounds() {
                 <td style="color:#16a34a; font-weight:bold;">${round.totalPoints}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
                 <td>
-                    ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${round.id}">X</button>` : ''}
+                    ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}
                 </td>
             `;
             UI.compRecentRoundsTbody.appendChild(tr);
