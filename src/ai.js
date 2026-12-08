@@ -5,11 +5,12 @@ import { aiErrorMessage } from './ai-errors.js';
 // ==========================================
 
 import { db, functions } from './firebase-config.js';
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, orderBy, getDocs } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { UI } from './ui.js';
-import { AppState } from './state.js';
-import { formatHandicap, grossDifferentialDecimal, meanHandicap } from './handicap-decimal.js';
+import { AppState, normalizeRoundDoc } from './state.js';
+import { formatHandicap, meanHandicap } from './handicap-decimal.js';
+import { gaScoreRecord } from './ga-score-record.js';
 
 let _lastAiUid = null;
 let _lastAiRole = null;
@@ -143,20 +144,17 @@ export async function generateAIResponse(uid, role) {
 
     try {
         const [roundsSnap, pracSnap, shotsSnap] = await Promise.all([
-            getDocs(query(collection(db, 'whs_rounds'), where('uid', '==', uid))),
+            getDocs(query(collection(db, 'whs_rounds'), where('uid', '==', uid), orderBy('date', 'desc'))),
             getDocs(query(collection(db, 'practice_rounds'), where('uid', '==', uid))),
             getDocs(query(collection(db, 'shots'), where('uid', '==', uid)))
         ]);
 
-        let rounds = [];
-        roundsSnap.forEach(d => {
-            const r = d.data();
-            const exactDiff = grossDifferentialDecimal(r);
-            rounds.push({ diff: exactDiff.toNumber(), exactDiff, date: r.date?.toDate?.() || new Date(r.date), stats: r.stats || null });
-        });
-        rounds.sort((a, b) => b.date - a.date);
-        const recent5 = rounds.slice(0, 5).map(r => formatHandicap(r.exactDiff));
-        const recent10 = rounds.slice(0, 10).map(r => r.exactDiff);
+        const rounds = [];
+        roundsSnap.forEach(d => rounds.push(normalizeRoundDoc({ ...d.data(), id: d.id })));
+        // Pair the whole history before taking the window. Its oldest nine
+        // may need a partner outside the ten most recent scorecards.
+        const recent10 = gaScoreRecord(rounds).completed.slice(0, 10).map(score => score.diff);
+        const recent5 = recent10.slice(0, 5).map(formatHandicap);
 
         let trend = 'insufficient data to determine trend';
         if (recent10.length >= 4) {
