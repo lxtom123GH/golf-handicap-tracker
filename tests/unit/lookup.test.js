@@ -21,7 +21,7 @@ const {
 describe('normaliseLookupEmail', () => {
     it('keeps the caller and searched address out of application logs', () => {
         const source = readFileSync(require.resolve('../../functions/index.js'), 'utf8');
-        const lookup = source.slice(source.indexOf('exports.resolveUserByEmail'), source.indexOf('const FEED_BATCH_CHUNK'));
+        const lookup = source.match(/^exports\.resolveUserByEmail\s*=\s*onCall\([\s\S]*?^}\);/m)?.[0];
         expect(lookup).toContain('resolvableUidFrom(match)');
         expect(lookup).not.toMatch(/console\.\w+\([^;]*\b(email|callerUid)\b/);
     });

@@ -51,15 +51,23 @@ vi.mock('firebase/firestore', () => ({
     updateDoc: (...a) => updateDocMock(...a),
     deleteDoc: (...a) => deleteDocMock(...a),
     getDocs: (...a) => getDocsMock(...a),
-    query: vi.fn((c, ...filters) => ({ c, filters })),
+    query: vi.fn((base, ...filters) => ({
+        c: base.c ?? base, filters: [...(base.filters ?? []), ...filters],
+    })),
     where: vi.fn((...args) => args),
     documentId: () => '__name__',
+    orderBy: field => ['orderBy', field],
+    startAt: id => ['startAt', id],
+    endAt: id => ['endAt', id],
     getDocsFromServer: async ({ c, filters }) => {
         expect(c._path).toBe('whs_rounds');
-        expect(filters).toEqual([['uid', '==', ME], ['__name__', 'in', expect.any(Array)]]);
-        const docs = filters[1][2].map(id => ({ id, ref: { _path: `whs_rounds/${id}` } }))
-            .filter(d => stored.get(d.ref._path)?.uid === ME);
-        return { docs };
+        const id = filters[2][1];
+        expect(id).toEqual(expect.any(String));
+        expect(filters).toEqual([
+            ['uid', '==', ME], ['orderBy', '__name__'], ['startAt', id], ['endAt', id],
+        ]);
+        const ref = { _path: `whs_rounds/${id}` };
+        return { docs: stored.get(ref._path)?.uid === ME ? [{ id, ref }] : [] };
     },
     runTransaction: (...args) => transact(...args),
     serverTimestamp: vi.fn(() => 'SERVER_TS'),

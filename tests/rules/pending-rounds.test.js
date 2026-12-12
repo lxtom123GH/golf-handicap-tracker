@@ -170,19 +170,63 @@ describe('Atomic approval and retries', () => {
     const path = `whs_rounds/attested_${PLAYER}_p1`;
     beforeEach(() => { playerDb = db(PLAYER); });
 
-    it('requires a matching approval in the same commit, even for the player', async () => {
-        await seedPending();
-        const signed = {
-            uid: PLAYER, adjustedGross: 84, attestedBy: MARKER, approvedAt: serverTimestamp(),
+    function signedRound(extra = {}) {
+        const { playerUid, playerName, markerUid, markerName, status, ...score } = card(extra);
+        return {
+            ...score, attestedBy: markerUid, attestedByName: markerName, approvedAt: serverTimestamp(),
             pendingId: 'p1', visibility: 'private',
         };
-        await assertFails(playerDb.doc(path).set(signed));
+    }
+
+    function signWith(round) {
         const batch = playerDb.batch();
-        batch.set(playerDb.doc(path), { ...signed, adjustedGross: 91 });
+        batch.set(playerDb.doc(path), round);
         batch.update(playerDb.doc('pending_rounds/p1'), { status: 'approved' });
-        await assertFails(batch.commit());
+        return batch.commit();
+    }
+
+    it('requires a matching approval in the same commit, even for the player', async () => {
+        await seedPending();
+        await assertFails(playerDb.doc(path).set(signedRound()));
+        await assertFails(signWith(signedRound({ adjustedGross: 91 })));
         expect((await playerDb.doc('pending_rounds/p1').get()).data().status).toBe('pending');
         expect((await playerDb.collection('whs_rounds').where('uid', '==', PLAYER).get()).empty).toBe(true);
+        await assertSucceeds(signWith(signedRound()));
+    });
+
+    it.each([
+        ['rating', 72], ['slope', 113], ['holesPlayed', 9], ['course', 'Elsewhere'],
+        ['date', new Date('2026-01-02')], ['holeScores', [{ gross: 5 }]],
+    ])('refuses to attest a different %s even with the same gross score', async (field, value) => {
+        const original = { date: new Date('2026-01-01'), holeScores: [{ gross: 4 }] };
+        await seedPending('p1', original);
+        await assertFails(signWith(signedRound({ ...original, [field]: value })));
+        expect((await playerDb.doc('pending_rounds/p1').get()).data().status).toBe('pending');
+        await assertSucceeds(signWith(signedRound(original)));
+    });
+
+    it('preserves missing fields on older cards and rejects omitted or added values', async () => {
+        await seedPending();
+        const { slope, ...withoutSlope } = signedRound();
+        await assertFails(signWith(withoutSlope));
+        await assertFails(signWith(signedRound({ date: null })));
+        await approve((await listPendingForMe())[0]);
+        const saved = (await playerDb.doc(path).get()).data();
+        expect(saved.slope).toBe(slope);
+        expect(saved).not.toHaveProperty('date');
+    });
+
+    it('ignores a private round owned by someone else at the legacy ID', async () => {
+        await seedPending();
+        const legacyPath = `whs_rounds/p1_${PLAYER}`;
+        const other = db(STRANGER).doc(legacyPath);
+        const privateRound = { uid: STRANGER, adjustedGross: 90, visibility: 'private' };
+        await other.set(privateRound);
+        await assertFails(playerDb.doc(legacyPath).get());
+        await assertFails(playerDb.doc(path).get()); // No direct reads of missing rounds.
+        await approve((await listPendingForMe())[0]);
+        expect((await playerDb.doc(path).get()).data()).toMatchObject({ uid: PLAYER, adjustedGross: 84 });
+        expect((await other.get()).data()).toEqual(privateRound);
     });
 
     it('saves a private card once and protects it when the marker reuses the ID', async () => {

@@ -169,6 +169,12 @@ describe('Guest golfers — logging their rounds', () => {
         const own = await host.collection('whs_rounds').add(round(GUEST, { guestOwnerUid: HOST }));
         await assertFails(own.update({ guestOwnerUid: OTHER }));
         await host.doc(`guests/${GUEST}`).delete();
+        // Deleting the guest removes the independent ownership check. A stale
+        // grant must not suddenly disclose the round to the wrong account.
+        await assertFails(wrong.get());
+        await assertFails(own.get());
+        await assertFails(host.collection('whs_rounds').where('guestOwnerUid', '==', HOST).get());
+        await assertFails(own.update({ adjustedGross: 85 }));
         await assertSucceeds(own.delete());
     });
 

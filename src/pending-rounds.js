@@ -28,7 +28,7 @@ import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
 import {
     collection, doc, addDoc, updateDoc, deleteDoc, getDocs, getDocsFromServer,
-    documentId, query, where, runTransaction, serverTimestamp
+    documentId, orderBy, startAt, endAt, query, where, runTransaction, serverTimestamp
 } from "firebase/firestore";
 
 export const PENDING = 'pending';
@@ -77,7 +77,7 @@ export async function listPendingForMe() {
     return snap.docs.map(d => ({ ...d.data(), id: d.id }));
 }
 
-// Keep in sync with the scorecard built by oncourse.js. A marker cannot
+// Keep in sync with oncourse.js and validApproval in firestore.rules. A marker cannot
 // choose sharing settings, attach a diary, or confer guest ownership.
 const SCORECARD_FIELDS = [
     'holeScores', 'course', 'courseName', 'rating', 'slope', 'par',
@@ -102,17 +102,20 @@ function sameValue(a, b) {
 const sameScores = (a, b) => SCORECARD_FIELDS.every(key => sameValue(a[key], b[key]));
 
 // Older clients wrote the round first and could leave the proposal pending.
-// Their marker-supplied roundId (or embedded id) is ONLY a lookup hint. Scope
-// the query by owner because a direct get of a missing round is denied.
+// Their marker-supplied roundId (or embedded id) is ONLY a lookup hint.
 async function alreadyRecorded(tx, card, { uid, pendingId, roundId }) {
     const ids = [roundId];
     const legacyId = `${card.roundId || card.id || pendingId}_${uid}`;
     if (!legacyId.includes('/') && legacyId !== roundId) ids.push(legacyId);
-    const matches = await getDocsFromServer(query(collection(db, 'whs_rounds'),
-        where('uid', '==', uid), where(documentId(), 'in', ids)));
+    // A direct get or documentId() "in" checks read access even for missing
+    // paths. Equal cursor bounds search the player's index for just that ID,
+    // returning an empty result for a new card without relaxing read rules.
+    const rounds = query(collection(db, 'whs_rounds'), where('uid', '==', uid), orderBy(documentId()));
+    const matches = await Promise.all(ids.map(id =>
+        getDocsFromServer(query(rounds, startAt(id), endAt(id)))));
 
     let recorded = false;
-    for (const match of matches.docs) {
+    for (const match of matches.flatMap(snapshot => snapshot.docs)) {
         // Re-read inside the transaction so a concurrent edit/delete invalidates
         // reconciliation. Rules reject a competing create at the destination.
         const prior = (await tx.get(match.ref)).data();

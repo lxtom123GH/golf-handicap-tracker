@@ -390,7 +390,14 @@ service cloud.firestore {
           && getAfter(cardPath).data.status == 'approved'
           && data.uid == request.auth.uid && data.attestedBy == card.markerUid
           && data.approvedAt == request.time && data.visibility == 'private'
-          && data.adjustedGross == card.adjustedGross;
+          // Match SCORECARD_FIELDS in pending-rounds.js, including whether
+          // optional values were present. Older cards can omit these fields.
+          && !data.diff(card).affectedKeys().hasAny([
+            'holeScores', 'course', 'courseName', 'rating', 'slope', 'par',
+            'adjustedGross', 'notCounting', 'notCountingReason', 'totalGross',
+            'totalScore', 'totalStableford', 'dailyHandicap', 'isLiveTracked',
+            'liveRoundsMode', 'holesPlayed', 'stats', 'totalPutts', 'date'
+          ]);
       }
 
       // Legacy signed cards can also carry marker-supplied public visibility.

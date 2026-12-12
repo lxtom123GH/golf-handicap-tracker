@@ -10,13 +10,21 @@ describe('safe user-facing errors', () => {
         { name: 'InputMessage', message: 'SENSITIVE_DIAGNOSTIC' }])('uses caller copy for an untrusted value (%j)', error => {
         expect(userErrorMessage(error, 'Try again.')).toBe('Try again.');
     });
-    it.each(['unauthenticated','functions/unauthenticated','storage/unauthenticated',
-        'permission-denied','functions/permission-denied','storage/unauthorized',
-        'unavailable','functions/unavailable','auth/network-request-failed','storage/retry-limit-exceeded'])
-    ('maps %s without revealing service diagnostics', code => {
-        const result = userErrorMessage({code, message:'SENSITIVE_DIAGNOSTIC'}, 'Try again.');
+    it.each([
+        ['unauthenticated', /Sign in/],
+        ['functions/unauthenticated', /Sign in/],
+        ['storage/unauthenticated', /Sign in/],
+        ['permission-denied', /administrator/],
+        ['functions/permission-denied', /administrator/],
+        ['storage/unauthorized', /administrator/],
+        ['unavailable', /connection/],
+        ['functions/unavailable', /connection/],
+        ['auth/network-request-failed', /connection/],
+        ['storage/retry-limit-exceeded', /connection/],
+    ])('gives the right recovery advice for %s without revealing diagnostics', (code, advice) => {
+        const result = userErrorMessage({ code, message: 'SENSITIVE_DIAGNOSTIC' }, 'Try again.');
         expect(result).not.toContain('SENSITIVE_DIAGNOSTIC');
-        expect(result).toMatch(/Sign in|administrator|connection/);
+        expect(result).toMatch(advice);
     });
     it('preserves a locally constructed input correction', () => {
         expect(userErrorMessage(new InputMessage('Choose a video smaller than 100 MB.'), 'Try again.'))
