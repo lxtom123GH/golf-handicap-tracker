@@ -19,3 +19,9 @@
 **PROVEN** — PLAY GOLF uses the Handicap dashboard (`index.html:1707–1718`). It shows the latest eligible setup for the signed-in golfer, the group, tee, length, start hole and available map count. During a round, More → Home offers Resume round. The button returns to the live round without starting another one. See `src/modules/quick-start.js:76–85,109–162,268–313` and `src/oncourse.js:1719–1725`.
 
 **PROVEN** — The original setup and Start path still check the roster, ratings, current account and an in-flight start. Missing or invalid stored starts default to hole 1. The category stays calculation-only (`src/handicap-category.js:1–19`). Home flags gross scoring when a category is missing and offers setup for a Daily Handicap. The original approval and ownership gates remain in `src/auth-v2.js:457–481` and `src/persistence.js:280–320`. The targeted quick-start, last-setup, start-guard, More sheet and contract suites passed 65 tests.
+
+### 4. Set Par explicitly · `dfd498c`
+
+**PROVEN** — Par sets only the chosen player's current score. Untouched holes stay absent from the saved scores. Plus and minus still adjust one stroke. All three actions use `mutateList`, refresh derived GIR and save the final hole (`src/oncourse.js:424–455`, `tests/unit/round-persistence.test.js`). The targeted persistence, fairway, order and contract tests passed 28/28.
+
+**PROVEN** — A tap count using `PARS` and `SCORES` from `tests/e2e/keperra-west-round.spec.js:42–46` gives **77 → 51 taps**. The original uses 51 strokes, 18 putts and eight advances. Starting each hole with Par takes nine Par taps, 16 adjustments and the same 26 other taps. Setup and Finish are excluded. No player timing data.
