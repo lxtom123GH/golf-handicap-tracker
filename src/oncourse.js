@@ -28,7 +28,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved, saveRoundState } from './persistence.js';
+import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved, saveRoundState, forgetRoundInMemory } from './persistence.js';
 import { scoreChangeNote } from './score-versions.js';
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
@@ -616,9 +616,6 @@ export function openFinishModal() {
     syncHolesWarning();
 
     // v6.7.0 Locker Room Actions
-    const btnPostHome = document.getElementById('btn-post-home');
-    if (btnPostHome) btnPostHome.onclick = () => endRoundCleanup();
-
     const btnPostAnalyze = document.getElementById('btn-post-analyze');
     if (btnPostAnalyze) {
         btnPostAnalyze.onclick = (e) => {
@@ -2310,6 +2307,21 @@ async function saveRoundToDatabase() {
  *   (F-5). Silence here is what told a marker that both rounds had saved.
  */
 function showLockerRoom(scoringNote = null, partnersNotSaved = [], partnersProposed = []) {
+    // Home retires the submitted card. A correction made in another tab
+    // after Save still belongs to that scorer, even if its event is queued.
+    const scores = () => JSON.stringify(AppState.liveRoundGroups.map(
+        ({ uid, scores, simpleStats, compStats }) => [uid, scores, simpleStats, compStats]));
+    const submitted = scores();
+    const btnPostHome = document.getElementById('btn-post-home');
+    if (btnPostHome) btnPostHome.onclick = () => {
+        saveRoundState({ fromPeer: true });
+        if (scores() !== submitted) {
+            forgetRoundInMemory();
+            alert('Another tab changed the card after this save. The changes are still on this device. Review them in the other tab or reload to resume.');
+        }
+        endRoundCleanup();
+    };
+
     // CRITICAL: Remove round-active FIRST to disable the CSS override
     document.body.classList.remove('round-active');
 

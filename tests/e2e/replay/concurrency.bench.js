@@ -119,3 +119,27 @@ test('two scoring tabs see corrections, preserve other holes and retire the card
     await expect(peer.locator('#oncourse-setup')).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('golf_round_state'))).toBeNull();
 });
+
+test('leaving the locker preserves a later correction in the scoring tab', async ({ page, context }) => {
+    const [uid] = await startNine(page);
+    const peer = await context.newPage();
+    await peer.goto('/');
+    await expect(peer.locator('#oncourse-hub')).toBeVisible();
+    await tap(page, 'save');
+    await expect(page.locator('#locker-room-msg')).toContainText('Successfully');
+    await tap(peer, '+');
+    await expect(peer.locator('.oc-score-value')).toHaveText('4');
+    const alerts = [];
+    page.on('dialog', async dialog => {
+        alerts.push(dialog.message());
+        await dialog.accept();
+    });
+    await page.locator('#btn-post-home').click();
+    expect(await peer.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state'))?.liveRoundGroups[0].scores[9])).toBe(4);
+    expect(alerts).toEqual([expect.stringContaining('Another tab changed')]);
+    await tap(peer, 'save');
+    await expect(peer.locator('#locker-score-changes')).toContainText('Hole 9 now 4, previously 3');
+    await expect.poll(() => findDocs('whs_rounds', 'uid', uid)).toMatchObject([savedCard(card(uid, 4))]);
+    await peer.locator('#btn-post-home').click();
+    expect(await page.evaluate(() => localStorage.getItem('golf_round_state'))).toBeNull();
+});
