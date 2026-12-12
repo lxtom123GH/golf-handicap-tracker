@@ -25,3 +25,9 @@
 **PROVEN** — Par sets only the chosen player's current score. Untouched holes stay absent from the saved scores. Plus and minus still adjust one stroke. All three actions use `mutateList`, refresh derived GIR and save the final hole (`src/oncourse.js:424–455`, `tests/unit/round-persistence.test.js`). The targeted persistence, fairway, order and contract tests passed 28/28.
 
 **PROVEN** — A tap count using `PARS` and `SCORES` from `tests/e2e/keperra-west-round.spec.js:42–46` gives **77 → 51 taps**. The original uses 51 strokes, 18 putts and eight advances. Starting each hole with Par takes nine Par taps, 16 adjustments and the same 26 other taps. Setup and Finish are excluded. No player timing data.
+
+### 5. Keep incomplete nines out of pairing · `089ad21`
+
+**PROVEN** — Finish explains the exclusion and saves it per golfer (`src/oncourse.js:597,2011–2021,2097–2103`). Past hole-by-hole entries also retain the actual holes and gross (`src/app-v4.js:602–610`, `src/whs.js:809–815`). History shows the exclusion without an Include action (`src/ui.js:362–366,393–431`). The existing rules for 18s are unchanged.
+
+**PROVEN** — On `39e8395` a synthetic rated nine with zero, one or eight positive hole scores paired with a full nine in **3/3** cases. Now **0/3** pair, even with no exclusion flag on an old card. Two completed nines still pair. See `tests/unit/ga-pairing.test.js`, `tests/unit/unscorable-tee.test.js`, `src/finish-holes.js:46–58`, `src/round-validity.js:14–15` and `src/differential.js:10`. Totals-only records give no evidence of which holes were played and retain their prior treatment.
