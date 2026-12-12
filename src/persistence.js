@@ -178,6 +178,7 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
     });
 
     const previous = lastSnapshot && JSON.parse(lastSnapshot);
+    if (fromPeer && previous?.activeRoundId !== AppState.activeRoundId) return;
     if (previous?.activeRoundId === AppState.activeRoundId) {
         let raw;
         try { raw = localStorage.getItem(GOLF_APP_STATE_KEY); } catch { /* write handles storage failure below */ }

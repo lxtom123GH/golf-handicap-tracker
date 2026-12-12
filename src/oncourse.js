@@ -28,7 +28,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved, saveRoundState } from './persistence.js';
 import { scoreChangeNote } from './score-versions.js';
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
@@ -1984,6 +1984,9 @@ async function saveRoundToDatabase() {
     // stacked run performed its own addDoc into comp_rounds — a NON-idempotent
     // write — so reconnecting flushed one duplicate competition row per tap.
     if (_savedRoundId && _savedRoundId === AppState.activeRoundId) return;
+    // The other tab may already have written its correction while our
+    // storage event is still queued. Read it before calculating any totals.
+    saveRoundState({ fromPeer: true });
     _savedRoundId = AppState.activeRoundId;
 
     const holesPlayedEl = document.getElementById('oc-finish-holes');

@@ -408,3 +408,15 @@ it('merges a unique score version into the same WHS document for each live card'
         expect(data.scoreVersions).toEqual({ [data.lastScoreWrite]: data.holeScores });
     }
 });
+
+it('picks up a peer correction at Save even before the storage event arrives', async () => {
+    setDoc.mockClear();
+    roundDom();
+    startRound([self()]);
+    bindHoleNav();
+    const peer = JSON.parse(localStorage.getItem('golf_round_state'));
+    peer.liveRoundGroups[0].scores[1] = 5;
+    localStorage.setItem('golf_round_state', JSON.stringify(peer));
+    await save();
+    expect(whsWrites()[0][1]).toMatchObject({ totalGross: 5, holeScores: [{ h: 1, gross: 5 }] });
+});
