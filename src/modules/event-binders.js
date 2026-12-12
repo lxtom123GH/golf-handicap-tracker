@@ -38,6 +38,9 @@ export function bindAddGuest() {
     };
 
     btn.addEventListener('click', async () => {
+        // Disabling stops the next tap, but not another handler already
+        // receiving this event. One in-flight Add must mint only one id.
+        if (btn.disabled) return;
         const name = input.value.trim();
         if (!name) { say('Give the guest a name first.'); return; }
 

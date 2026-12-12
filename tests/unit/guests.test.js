@@ -159,3 +159,21 @@ describe('listing and removing guests', () => {
         expect(String(deleteDocMock.mock.calls[0][0]._path)).toBe('guests/guest_abc');
     });
 });
+
+it('one Add event mints one id even if bound twice, while a second namesake can still join', async () => {
+    const { bindAddGuest } = await import('../../src/modules/event-binders.js');
+    const { AppState } = await import('../../src/state.js');
+    document.body.innerHTML = '<input id="oc-guest-name"><button id="btn-oc-add-guest">Add guest</button>';
+    const input = document.getElementById('oc-guest-name');
+    const add = document.getElementById('btn-oc-add-guest');
+    bindAddGuest();
+    bindAddGuest();
+    for (const count of [1, 2]) {
+        input.value = 'Jo';
+        add.click();
+        await vi.waitFor(() => expect(add.disabled).toBe(false));
+        expect(setDocMock).toHaveBeenCalledTimes(count);
+        expect(AppState.liveRoundGroups.map(g => g.name)).toEqual(Array(count).fill('Jo'));
+    }
+    expect(new Set(AppState.liveRoundGroups.map(g => g.uid)).size).toBe(2);
+});
