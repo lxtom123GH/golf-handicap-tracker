@@ -1,77 +1,82 @@
-# Sunday nine · 12 December 2026
+# Interrupted West nines · 12 December 2026
 
-## Changes and evidence
+**PROVEN** · **18/18 sessions passed** in 3.4 minutes on `98566a0` with `npm run test:replay -- --workers=4` and no concurrent browser suite. The pair and foursome supplied **106 distinct event boundaries**. Eight interruptions per boundary across 16 sessions gave **848 interruptions**. With both uninterrupted controls the bench checked **954 events** and read back **54 saved cards** from the local Firestore emulator. See `matrix3.log` and `tests/e2e/replay/rounds.bench.js:17–101`.
 
-### 1. Use the same hole on every map · `51d84ff`
+**PROVEN** · The bench exposed a lost shot on restore, stale tabs rolling back scores, and a map shot missing from the emulator after a crash. The fixes and their individual regression tests are listed below. The final run includes all previously failing scenarios. One earlier run showed an extra guest. The cause remains unknown.
 
-**PROVEN** — The editor, shot wizard, live map, GPS and Big Numbers resolve the tee's physical hole. Scores keep their scorecard keys. West 1 opens club hole 19. Where a legacy tee is missing, the layout supplies the number only if its tees agree. See `src/play-mode.js:45–58`, `src/modules/event-binders.js:1064`, `src/modules/score-input.js:376`, `src/modules/play-mode.js:306` and `src/oncourse.js:50`.
+## Running the bench
 
-**PROVEN** — `npx vitest run tests/unit/round-hole-mapper.test.js` exercises the editor handler on 162 layout, tee and hole combinations against the shipped geometry. On `39e8395` it found 18 correct, 36 wrong and 72 missed. The same check on `51d84ff` found **108/108 correct**, zero wrong and zero missed. The other 54 have no geometry and get no substitute. The test also checks a missing tee.
+**PROVEN** · Work started on `astra/golf-replay-1212` at `c2713c0`. Read the previous report with `git show c2713c0:LANE_REPORT.md`. The opt-in runner inherits the phone profile, localhost preview, demo-only Auth and Firestore emulators, external network blocks and refusal to reuse servers. See `package.json:19`, `playwright.replay.config.js:4–14`, `playwright.config.js:29–43,63–78,115–128` and `scripts/run-e2e-isolated.mjs:15–48`.
 
-### 2. Keep West available after a failed download · `f4c03de`
+```sh
+npm ci --no-audit --no-fund
+npx playwright install chromium --only-shell
+npm run test:replay -- --workers=4
+REPLAY_AT=2 npm run test:replay -- -g 'pair kill'
+node --input-type=module -e "import {rounds,events} from './tests/e2e/replay/rounds.js'; console.log(JSON.stringify(rounds.map(events),null,2))"
+```
 
-**PROVEN** — `src/hole-overlay.js:20,42–64` imports the existing course file. On download failure West has **9/9** mapped holes, up from **0/9**. The next load retries. Other clubs still allow mapless play. The compact JSON measures 6,441 bytes with Node's `gzipSync(JSON.stringify(JSON.parse(readFileSync('public/courses/keperra.json'))))`. The app’s transfer size was not measured. No aerial images or new holes were added.
+**PROVEN** · A run plays a whole nine with a new verified emulator account and owned guests. By default each interrupted run repeats one fault at **every** event, including Start, each input, advances, Finish and Save. `REPLAY_AT=2` isolates the crash at step 2 while checking the whole card. The Node command prints both complete JSON logs for inspection. Setup and opening the group sheet are driver actions. See `tests/e2e/replay/driver.js:5–70` and `rounds.bench.js:17–59` in that directory.
 
-**PROVEN** — `public/sw.js:26–41,126–140` validates cached and refreshed course responses. A 200 HTML page, malformed JSON or empty geometry cannot replace a valid course. `npx vitest run tests/unit/keperra-offline.test.js tests/unit/sw-course-refresh.test.js tests/unit/gps-course-greens.test.js tests/unit/round-hole-mapper.test.js` passed all 18 tests.
+**PROVEN** · Edit the rows in `tests/e2e/replay/rounds.js:7–36` to change the scripts. Each row is a hole in playing order and each column is a golfer. Lines 38–98 expand the inputs into an event log with independent expected snapshots. Playwright attaches `events.json` to each run for reporters that retain attachments. The first mismatch stops that run and prints the step (from 1), action, player (from 0) when applicable, hole and assertion diff. `tests/unit/replay.test.js:4–33` pins the cards and first-error behavior.
 
-### 3. Play or resume from Home · `808610c`
+**PROVEN** · The Detailed pair starts on hole 1, draws Actual on physical 19, uses Par, +, − and putts, and finishes on 38 and 37. The Simple foursome starts on 8, wraps through 9 to 1 and finishes on 36, 38, 38 and 36. The runner compares all players' score keys and putts before and after each interruption, checks the hole, map, shot chain and UI, then verifies the backup and one emulator document per golfer including every hole and total. The read-only queue check uses the installed Firestore SDK's IndexedDB mutation store. It verifies offline shot and round writes before and after interruption and checks for an empty round/shot queue online. See `tests/e2e/replay/rounds.bench.js:43–99`, `queue.js:5–43` and `src/firebase-config.js:85–90,105–118`. The app's live card remains in localStorage.
 
-**PROVEN** — PLAY GOLF uses the Handicap dashboard (`index.html:1707–1718`). It shows the latest eligible setup for the signed-in golfer, the group, tee, length, start hole and available map count. During a round, More → Home offers Resume round. The button returns to the live round without starting another one. See `src/modules/quick-start.js:76–85,109–162,268–313` and `src/oncourse.js:1709–1713`.
+## Failures and repairs
 
-**PROVEN** — The original setup and Start path still check the roster, ratings, current account and an in-flight start. Missing or invalid stored starts default to hole 1 (`src/last-setup.js:59–60,124`, `tests/unit/quick-start.test.js:123–147`). The category stays calculation-only (`src/handicap-category.js:1–19`). Home flags gross scoring when a category is missing and offers setup for a Daily Handicap. The original approval and ownership gates remain in `src/auth-v2.js:457–481` and `src/persistence.js:280–320`. The targeted quick-start, last-setup, start-guard, More sheet and contract suites passed 65 tests.
+**PROVEN** · Both controls passed on the original app. An earlier launcher exited before running tests. In the first three interrupted pair trials, the reader tab lost the score at step 2 and the reload and kill trials first detected the lost shot at step 3. Waiting for the restored hub before reading storage exposed the missing shot one event earlier. See `control{,2}.log`, `interrupt.log`, `before-fixes.log` and `tests/e2e/replay/interrupt.js:92–97`.
 
-### 4. Set Par explicitly · `dfd498c`
+**PROVEN** · With the original app and bench at `6000886`, `npm run test:replay -- --workers=4 -g 'pair (reload|kill|two-tabs)|four two-tabs'` failed 4/4 at step 2. After `d1c45fd` and `29138c0`, the same four runs with `REPLAY_AT=2` passed. Four pair checks of the control and one interruption per reload, kill and offline run also passed (`queue-smoke.log`). The first full matrix at `8e1a151` with five workers passed **15/18**. The table gives the first divergence for each affected session in those runs.
 
-**PROVEN** — Par sets only the chosen player's current score. Untouched holes stay absent from the saved scores. Plus and minus still adjust one stroke. All three actions use `mutateList`, refresh derived GIR and save the final hole (`src/oncourse.js:424–455`, `tests/unit/round-persistence.test.js:74–101`). The targeted persistence, fairway, order and contract tests passed 28/28.
+| First divergence | Evidence and fix |
+| --- | --- |
+| Pair reload and kill, step 2. The current shot list lost shot 1 on physical 19. | `d1c45fd` keeps shots matching the approved golfer, round and hole on first render, then clears on navigation. See `src/oncourse.js:341–355` and `tests/unit/storage-resilience.test.js:119–132`. |
+| Second tab, step 2. The second tab erased a stroke on hole 1 for the pair and a Par of 4 on hole 8 for the foursome. | `29138c0` stops writes during hydration and checks for a newer snapshot on hide. See `src/persistence.js:10–16,217–242,359–373` and `tests/unit/round-persistence.test.js:205–224`. |
+| Full matrix, second tab. Pair step 25 lost Sam's 5 on hole 5. Foursome step 4 rolled Sam's 5 back to 4 on hole 8. | A diagnostic rerun passed the pair and caught the foursome’s peer writing its old 3 twice after a 4 on hole 9, step 10 (`diag/tabprobe.log:140–189`). `5a89303` skips unchanged hide writes even when the peer still reads the old value. Missing-key recovery and quota retries remain. See `src/persistence.js:182–208,347–353` and `tests/unit/round-persistence.test.js:225–244`. |
+| Full matrix, pair kill, step 2. The local score and shot survived, but the emulator returned no shot within 10 seconds. | `259603b` waits for a cache-only read before confirming the map shot. The stroke is immediate and the cloud write remains asynchronous. Cache failure keeps Undo and warns the golfer. The driver now waits for the logged message as well as the drawing tool disarming. See `src/modules/score-input.js:1453,1659–1671`, `src/modules/play-mode.js:716–736`, `tests/unit/quick-log-save.test.js:79–101` and `tests/e2e/replay/driver.js:54–65`. |
 
-**PROVEN** — A tap count using `PARS` and `SCORES` from `tests/e2e/keperra-west-round.spec.js:42–46` gives **77 → 51 taps**. The original uses 51 strokes, 18 putts and eight advances. Starting each hole with Par takes nine Par taps, 16 adjustments and the same 26 other taps. Setup and Finish are excluded. No player timing data.
+**GUESSED** · The renderer likely crashed before the local transaction finished. The readback cannot establish the exact instant.
 
-### 5. Keep incomplete nines out of pairing · `089ad21`
+**PROVEN** · The installed SDK schedules writes and cache reads on the same async queue (`node_modules/@firebase/firestore/dist/common-091f2944.esm.js:18532–18549,18666–18669`).
 
-**PROVEN** — Finish explains the exclusion and saves it per golfer (`src/oncourse.js:597,2011–2021,2097–2103`). Past hole-by-hole entries also retain the actual holes and gross (`src/app-v4.js:602–610`, `src/whs.js:809–815`). History shows the exclusion without an Include action (`src/ui.js:362–366,393–431`). The existing rules for 18s are unchanged.
+**PROVEN** · The second matrix (`2b4a32c`, five workers) passed **16/18** including every previously failing scenario. Both failures occurred in the worker runs. The pair timed out waiting 15 s for the new worker after Sam’s + on hole 6, step 29. The foursome had five players at Start on hole 8, step 1, before the first worker change. `98566a0` adds checks for each guest added and the emulator guest list, and reports the controller URL and state on timeout. The deadline remains 15 s. See `matrix2.log`, `tests/e2e/replay/driver.js:21–32` and `interrupt.js:64–72`.
 
-**PROVEN** — On `39e8395` a synthetic rated nine with zero, one or eight positive hole scores paired with a full nine in **3/3** cases. Now **0/3** pair, even with no exclusion flag on an old card. Two completed nines still pair. See `tests/unit/ga-pairing.test.js:21–29`, `tests/unit/unscorable-tee.test.js:191–206`, `src/finish-holes.js:46–58`, `src/round-validity.js:14–15` and `src/differential.js:10`. Totals-only records give no evidence of which holes were played and retain their prior treatment.
+**PROVEN** · After the final matrix, `REPLAY_AT=29 npm run test:replay -- -g worker --workers=3 --repeat-each=3` passed **6/6** with new accounts (`workers-recheck.log`). Each trial included guest setup, a worker change at step 29 and all checks through Save. These runs are separate from the 848 interruptions above.
+
+**GUESSED** · Heavy concurrent I/O could explain the activation timeout. The extra guest’s origin remains unknown. Neither failure establishes a defect in the service worker or guest code.
 
 ## Verification
 
-**PROVEN** — Baseline `39e8395` and changed build `8b897dd` used the same worktree dependencies from `npm ci --no-audit --no-fund`. The full browser runs overlapped in separate directories, using different local ports and the offline `demo-golf-tracker` project. The changed browser run used a clean `git checkout-index` copy. Both `dist/version.json` files matched their source commits. `git diff 39e8395..HEAD -- src/auth-v2.js src/persistence.js src/state.js firestore.rules` is empty.
+**PROVEN** · The Chromium phone profile runs the interruptions defined in `tests/e2e/replay/interrupt.js:3–97` and `rounds.bench.js:29–64`. Each cell gives boundaries passed over boundaries attempted in one continuous session. Checks after a reload wait for the approved round screen. At Save, the reload, kill, offline and quota runs all check queued cards offline before reconnecting.
 
-### Unit tests
+| Scenario | Pair | Four | Interruption |
+| --- | ---: | ---: | --- |
+| `kill` | 45/45 | 61/61 | Chromium renderer crash via CDP and a new page in the same context |
+| `offline` | 45/45 | 61/61 | Network off, reload served by the worker, reconnect |
+| `two-tabs` | 45/45 | 61/61 | Same account in a second tab, reloaded after the scorer's next actions |
+| `reload` | 45/45 | 61/61 | Browser reload |
+| `worker` | 45/45 | 61/61 | New script URL in the same scope, wait for the new active controller |
+| `gps-timeout` | 45/45 | 61/61 | Error code 3 on the cold GPS watch, verify retry remains possible |
+| `gps-denied` | 45/45 | 61/61 | Error code 1, verify stop and retry the watch for the next fault |
+| `quota` | 45/45 | 61/61 | Fail the first live write. At Finish simulate a missing key and hide. At Save reject every backup write and verify the warning |
+| `control` | 45/45 | 61/61 | Same inputs without interruptions |
 
-**PROVEN** — All tests passed across the main runs and targeted reruns. Files that did not start are counted once after a successful rerun.
+**PROVEN** · `npm run test:unit -- --maxWorkers=3 --testTimeout=120000 --hookTimeout=120000` passed 1,761 tests in 186 files before and 1,770 in 187 files after. The regression tests for shot retention, the stale tab, redundant writes and local shot confirmation each failed before their fixes. A final `npx vitest run --maxWorkers=3 tests/unit/{contracts,e2e-demo-safety,replay,storage-resilience,round-persistence,quick-log-save}.test.js` on `98566a0` passed 57/57 (`recheck-unit.log`).
 
-| Build | Full run | Rerun | Unique passing tests |
-| --- | --- | --- | --- |
-| Before | 1,437 passed, 2 discovery timeouts, 19 worker startup failures | 20 files, 281 passed | **1,718 in 183 files** |
-| After | 1,656 passed, 4 worker startup failures | 4 files, 80 passed | **1,736 in 185 files** |
+**PROVEN** · The disk quota on `/tmp` prevented an earlier run from starting tests. I used Java 21, Chromium headless shell 149 and `TMPDIR=$HOME/.cache/golfreplay`, switching temporary browser and Java files to a private directory under `/dev/shm` for the isolated reruns. I used `ulimit -c 0` during crash testing to avoid core dumps.
 
-**PROVEN** — Ran `npm run test:unit -- --testTimeout=120000 --hookTimeout=120000 --exclude="scratch/**"` with `--pool=threads --maxWorkers=2` before and `--maxWorkers=1` after. The baseline also used `--exclude="tests/unit/round-hole-mapper.test.js"` to keep the comparison to the original tests. Retried affected files with `npx vitest run`. The four files rerun after the change were `ga-rounding`, `insights`, `my-bag` and `play-mode-v2`. An earlier baseline run had three failures and 28 worker errors. A supplemental VM pool attempt produced additional failures and was stopped. The table uses the isolated runs. Local logs are in `%TEMP%\golf-play-{base-thread,base-last,after-unit,after-4}.log`.
+**PROVEN** · `node scripts/run-e2e-isolated.mjs --project=phone keperra-west-round.spec.js sunday-nine.spec.js mapless-shot.spec.js one-tap-logging.spec.js offline-admission.spec.js` passed **11/11 before** and **11/11 after** in isolation (`E2E_PORT_BASE=35000` after). These include mapless scoring, one-tap Undo and three offline admission refusals. Both launchers ran `npm run build` with Vite’s large-chunk warning.
 
-### Browser tests and stored results
+**PROVEN** · An intervening phone run alongside the second matrix passed **9/11** on a `git checkout-index` copy with matching source (`diff -qr`, stamp `local`, `E2E_PORT_BASE=33000`). West GPS showed 351 m instead of 383 m. The one-tap check saw 0 instead of 1 and the screenshot said “GPS lost” with a prompt to draw. See `tests/e2e/keperra-west-round.spec.js:76,147`, `tests/e2e/one-tap-logging.spec.js:175–176`, `src/modules/play-mode.js:625–627` and `src/quick-log.js:85–89`. Neither test was changed.
 
-**PROVEN** — Ran `npm run test:e2e -- --config=playwright.sunday.local.js` on both production builds. The initial default baseline attempt timed out at server startup. The temporary config imported `playwright.config.js` and only extended its two web-server startup timeouts to 600,000 ms. Both full runs kept one worker, zero retries, the configured projects and all assertions. See the local logs `%TEMP%\golf-play-base-e2e.log` and `%TEMP%\golf-play-after-e2e.log`.
+**PROVEN** · Local evidence under `~/.cache/golfreplay/` includes `west-events.json`, `{before,final}-unit.log`, `before-{shot,tabs,race,ack}.log`, `before-ui.log`, `ui/after-ui.log`, `regression/test-results/`, `recheck-ui.log`, `{before,after}-fixes.log`, `diag/tabprobe.log` and `matrix{1,2,3}.log`.
 
-| Build | Passed | Failed | Skipped | Total |
-| --- | ---: | ---: | ---: | ---: |
-| Before | 340 | 10 | 38 | 388 |
-| After | 353 | 6 | 38 | 397 |
+**PROVEN** · `git diff c2713c0..98566a0 --check` passed. The diff for `src/auth-v2.js src/state.js src/firebase-config.js public/sw.js firestore.rules` is empty. Scoring still uses `mutateList` (`src/oncourse.js:447–458`, `src/modules/score-input.js:1403–1413`). Approval and ownership checks remain at `src/auth-v2.js:400–417,478–482` and `src/persistence.js:300–321`.
 
-**PROVEN** — On the original build, three Feed assertions failed. The seven other failures were West GPS, the UX persona harness, offline admission and flight-unseen on phone, one-tap logging and social directory on iPhone SE, and Play again on desktop. All seven passed on the changed build. These runs do not establish why those results varied.
+## Limits and decisions for Alex
 
-**PROVEN** — `npm run test:e2e -- --config=playwright.sunday.local.js --last-failed` reran all six failures on the changed build. Tempo, the cached practice plan and the admin screenshot passed on retry. **Three Feed checks still fail** on phone, iPhone SE and desktop. `tests/e2e/accessibility-reflow.spec.js:54` expects “Error loading activity” or “Follow some players”. `src/social.js:313` displays “Could not load recent activity.” The assertion stops the rest of that audit on both builds. I left the unrelated Feed code and assertion unchanged. See `%TEMP%\golf-play-after-retry.log`.
+**PROVEN** · Only local demo accounts and the browser profile were exercised. The worker installs the same build under a changed URL. GPS and quota errors are injected. The second tab reads the round and reloads after changes. Simultaneous edits, a real handset, field GPS, a device with all storage exhausted, a different deployed build and production sync remain unverified. For a shot or a Save, the crash follows the shot confirmation or the observed queued save. There is no guarantee for a kill during an unfinished input. See `driver.js:35–70`, `interrupt.js:5–96` and `rounds.bench.js:40–64` under `tests/e2e/replay/`. No outstanding blocker for the local bench.
 
-**PROVEN** — All nine new checks passed. On phone, 375 × 667 Chromium and desktop, blocked course downloads still showed the West map. After a reload Home replayed hole 8 (club hole 26) with the guest, then resumed the same round with its score. Firestore emulator readback confirmed the excluded live eight-hole card held eight scores totalling 32, and the partial manual card kept five strokes on hole 8. See `tests/e2e/sunday-nine.spec.js:29–115`. The full West journey passed on both phone sizes and WebKit, including offline recovery. The stored card had 51 strokes, 18 putts, 16 Stableford points and adjusted gross 47. The differential was 10.4 (`tests/e2e/keperra-west-round.spec.js:82,234–258`).
-
-**PROVEN** — `npm run build` passed with the Vite large-chunk warning. Searching the JavaScript listed in `dist/offline-shell.json` for the tee and green-centre coordinates of each West hole found 0/9 before and 9/9 after. `git diff 39e8395..HEAD --check` passed.
-
-## Limits and decisions
-
-**PROVEN** — An empty gross-only card with no stroke index or no Daily Handicap has a zero adjusted gross. The existing Firestore rule requires a positive value (`firestore.rules:386–391`). The app retains its local backup and refusal handling (`src/oncourse.js:1858,2056–2059,2236`). An empty rated card was checked using a mocked write (`tests/unit/unscorable-tee.test.js:191–206`). The confirmed emulator readbacks cover actual scored cards. No rules were changed.
-
-**PROVEN** — Testing used browser profiles and emulator accounts (`playwright.config.js`, `tests/e2e/helpers/emulator.js`). No physical handset, real round, family group or second-device production sync was available. No data on time saved, field GPS accuracy or on-course usability.
-
-### What Alex must decide
-
-1. **GUESSED** — Keep incomplete nines outside pairing until an Australian rules review establishes the correct treatment of eight holes, including whether to revisit historical cards. I recommend retaining this interim guard so an unsupported score cannot change a completed pair.
-2. **GUESSED** — Decide whether unscored, gross-only rounds need cloud history. I recommend keeping the existing positive-score rule and treating those as local backups pending a separate data design.
-3. **GUESSED** — Decide when to field-test this build. I recommend a real West nine with a mid-round offline reopen, reconnect and second-device score check before wider use. Include a player who uses Par and one who scores stroke by stroke.
+1. **GUESSED** · Keep one scorer per round until Alex decides how to resolve conflicting edits from two active tabs.
+2. **GUESSED** · Run the full matrix before releases and use `REPLAY_AT` for focused checks while editing. Recheck the queue reader when upgrading the Firestore SDK.
+3. **GUESSED** · Field-test a West nine with a real phone, a partner, a dead zone and a reopen before wider rollout.
