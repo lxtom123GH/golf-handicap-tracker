@@ -12,6 +12,7 @@ import { localToday, isRoundDateInFuture } from '../dates.js';
 import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
 import { roundPhysicalHole } from '../play-mode.js';
 import { isGuestId } from '../guests.js';
+import { storedRoundIncludes } from '../round-storage.js';
 import { recordSetup } from '../last-setup.js';
 import { applyRememberedWakeLock } from '../wakelock.js';
 
@@ -88,6 +89,8 @@ export function bindAddGuest() {
     });
 }
 
+const deletingGuests = new Set();
+
 /**
  * Settings → Your guests (owner 2026-09-20). Lists the guests you own with
  * their remembered daily handicap, and deletes one. A guest's ROUNDS survive
@@ -127,12 +130,23 @@ export function bindGuestManager() {
 
     list.addEventListener('click', async (e) => {
         const btn = e.target.closest('.guest-delete-btn');
-        if (!btn) return;
+        if (!btn || btn.disabled) return;
         const { uid, name } = btn.dataset;
+        // Firestore verifies ownership against the guest document at Save.
+        const needed = () => storedRoundIncludes(uid)
+            || ((AppState.activeRoundId || isStartRoundInFlight() || document.body.classList.contains('round-active'))
+                && AppState.liveRoundGroups.some(p => p.uid === uid));
+        const explain = () => say(`Finish or abandon the round with ${name} before deleting this guest.`);
+        if (needed()) return explain();
         if (!confirm(`Delete ${name}? Rounds you already saved for them are kept.`)) return;
         btn.disabled = true;
         try {
             const { deleteGuest } = await import('../guests.js');
+            if (needed()) {
+                btn.disabled = false;
+                return explain();
+            }
+            deletingGuests.add(uid);
             await deleteGuest(uid);
             // Home and Play again validate against the on-course picker.
             // Drop only this identity, and never edit a live card here.
@@ -150,6 +164,8 @@ export function bindGuestManager() {
             console.error('[Guests] delete failed:', err);
             say(`Could not delete ${name}. Reopen Settings to check the list before trying again.`);
             btn.disabled = false;
+        } finally {
+            deletingGuests.delete(uid);
         }
     });
 
@@ -736,6 +752,10 @@ export function runStartRound() {
 export function bindStartRound() {
     if (UI.btnOcStart) {
         const startRoundOnce = async () => {
+            if (AppState.liveRoundGroups.some(p => deletingGuests.has(p.uid))) {
+                alert("A guest is being deleted. Check your players before starting the round.");
+                return;
+            }
             // Owner decisions 2026-07-04 + 2026-09-20: you are always in your own
             // round unless you removed yourself, so a solo round needs no Add tap.
             // Simplify C19: the empty-group path used to take whoever the player

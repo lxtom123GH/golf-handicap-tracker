@@ -1,6 +1,30 @@
 import { test, expect } from '@playwright/test';
 import { play, setup } from './driver.js';
 import { rounds } from './rounds.js';
+import { findDocs, readDoc } from '../helpers/emulator.js';
+
+test('Settings opened before Start cannot delete a guest needed for Save', async ({ page, context }) => {
+    const [host, guest] = await setup(page, { mode: 'simple', start: 1, guests: ['Kai'] });
+    expect((await readDoc(`users/${host}`)).isAdmin).not.toBe(true);
+    const settings = await context.newPage();
+    await settings.goto('/');
+    await settings.locator('#tab-btn-settings').click();
+    const remove = settings.locator(`.guest-delete-btn[data-uid="${guest}"]`);
+    await expect(remove).toBeVisible();
+    await play(page, { action: 'start' });
+    settings.on('dialog', dialog => dialog.accept());
+    await remove.click();
+    await expect(settings.locator('#settings-guests-status')).toContainText(/round/i);
+    expect(await readDoc(`guests/${guest}`)).toMatchObject({ ownerUid: host });
+    for (let h = 1; h <= 9; h++) {
+        if (h > 1) await play(page, { action: 'next' });
+        for (const player of [0, 1]) await play(page, { action: 'par', player });
+    }
+    await play(page, { action: 'save' });
+    await expect.poll(() => findDocs('whs_rounds', 'uid', guest)).toMatchObject([
+        { guestOwnerUid: host, totalGross: 35, holesPlayed: 9 },
+    ]);
+});
 
 test('Home starts without a guest deleted in Settings in the same session', async ({ page }) => {
     const [me, sam, jo, lee] = await setup(page, rounds[1]);

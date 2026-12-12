@@ -3,12 +3,11 @@
 // LocalStorage Persistence for AppState
 // ==========================================
 import { reconcileScores, shotFields } from './round-tabs.js';
-import { LAST_CLOSED_KEY, roundIsOpen } from './round-storage.js';
+import { GOLF_APP_STATE_KEY, LAST_CLOSED_KEY, roundIsOpen } from './round-storage.js';
 import { AppState, mutateList } from './state.js';
 import { endRoundCleanup, loadHole, openFinishModal, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 
-const GOLF_APP_STATE_KEY = 'golf_round_state';
 let lastSnapshot = null;
 let hydrating = false;
 

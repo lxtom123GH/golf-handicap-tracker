@@ -270,6 +270,54 @@ describe('Play again card', () => {
         }
     });
 
+    it.each(['live', 'peer', 'starting'])('protects a %s guest in Settings, allowing a namesake', async mode => {
+        const roster = [{ uid: 'me' }, { uid: 'guest_sam' }];
+        if (mode === 'live') Object.assign(h.AppState, { activeRoundId: 'r1', liveRoundGroups: roster });
+        if (mode === 'peer') localStorage.setItem('golf_round_state', JSON.stringify({ activeRoundId: 'r2', liveRoundGroups: roster }));
+        document.body.insertAdjacentHTML('beforeend', '<ul id="settings-guests-list"></ul><p id="settings-guests-status"></p>');
+        const { listGuests, deleteGuest } = await import('../../src/guests.js');
+        deleteGuest.mockClear();
+        listGuests.mockResolvedValue([{ uid: 'guest_sam', name: 'Sam' }, { uid: 'guest_other', name: 'Sam' }]);
+        const { bindGuestManager } = await vi.importActual('../../src/modules/event-binders.js');
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        bindGuestManager();
+        await vi.dynamicImportSettled();
+        document.querySelector('[data-uid="guest_sam"]').click();
+        if (mode === 'starting') Object.assign(h.AppState, { activeRoundId: 'r3', liveRoundGroups: roster });
+        await vi.dynamicImportSettled();
+        expect(deleteGuest).not.toHaveBeenCalled();
+        expect(document.getElementById('settings-guests-status').textContent).toMatch(/round/i);
+        expect(document.querySelector('option[value="guest_sam"]')).not.toBeNull();
+        document.querySelector('[data-uid="guest_other"]').click();
+        await vi.dynamicImportSettled();
+        expect(deleteGuest.mock.calls).toEqual([['guest_other']]);
+        expect(h.AppState.liveRoundGroups).toEqual(mode === 'peer' ? [] : roster);
+    });
+
+    it('refuses Start with a selected guest whose removal has not settled', async () => {
+        h.AppState.liveRoundGroups = [{ uid: 'me' }, { uid: 'guest_sam' }];
+        document.body.insertAdjacentHTML('beforeend', '<ul id="settings-guests-list"></ul>');
+        const { listGuests, deleteGuest } = await import('../../src/guests.js');
+        listGuests.mockResolvedValue([{ uid: 'guest_sam', name: 'Sam' }]);
+        const pending = Promise.withResolvers();
+        deleteGuest.mockReturnValueOnce(pending.promise);
+        const { bindGuestManager, bindStartRound } = await vi.importActual('../../src/modules/event-binders.js');
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        bindGuestManager();
+        await vi.dynamicImportSettled();
+        document.querySelector('.guest-delete-btn').click();
+        await vi.dynamicImportSettled();
+        try {
+            await bindStartRound()();
+            expect(alert).toHaveBeenCalledWith(expect.stringMatching(/delet/i));
+            expect(h.AppState.activeRoundId).toBeNull();
+        } finally {
+            pending.resolve();
+            await vi.dynamicImportSettled();
+        }
+    });
+
     it.each(['btn-home-play', 'btn-oc-play-again'])('drops a guest deleted in Settings before replay via %s', async button => {
         buildHome();
         remember();
