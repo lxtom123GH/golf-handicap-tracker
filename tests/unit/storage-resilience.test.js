@@ -38,7 +38,8 @@ vi.mock('../../src/course-data.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { loadRoundState, presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { loadHole } from '../../src/oncourse.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -113,5 +114,20 @@ describe('F-15 a round belonging to another uid is hidden, never erased', () => 
         // Fresh boot for the real owner: hydrate from what is still on disk.
         const saved = snapshot();
         expect(saved.liveRoundGroups.some(p => p.uid === 'u1')).toBe(true);
+    });
+
+    it('resumes the current shot chain on first render and clears it when moving on', () => {
+        const shot = { id: 'drive', uid: 'u1', roundId: 'round_1000', hole: 1, shotNumber: 1 };
+        localStorage.setItem(KEY, JSON.stringify({
+            ...snapshot(),
+            currentHoleShots: [shot, { ...shot, hole: 2 }, { ...shot, roundId: 'old' }, { ...shot, uid: 'u2' }],
+        }));
+        expect(loadRoundState()).toBe(true);
+        presentRestoredRound('u1');
+        expect(snapshot().currentHoleShots).toEqual([shot]);
+        expect(AppState.currentHoleShots).toEqual([shot]);
+        AppState.currentHole = 2;
+        loadHole();
+        expect(snapshot().currentHoleShots).toEqual([]);
     });
 });
