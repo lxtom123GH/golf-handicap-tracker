@@ -18,13 +18,15 @@ async function pending(page) {
             return await request(db.transaction('mutations', 'readonly').objectStore('mutations').getAll());
         } finally { db.close(); }
     }, PROJECT_ID);
-    return batches.flatMap(({ userId, mutations }) => mutations.map(({ update, delete: removed }) => ({
-        userId, path: (update?.name || removed).split('/documents/')[1],
-        data: update && decodeValue({ mapValue: update }),
-    }))).filter(m => /^(whs_rounds|shots)\//.test(m.path));
+    return batches.flatMap(({ userId, mutations }) => mutations.map(({ update, delete: removed }) => {
+        const path = (update?.name || removed).split('/documents/')[1];
+        const data = update && decodeValue({ mapValue: update });
+        // New Actual documents omit the flag. Preserve an explicit true.
+        return { userId, path, data: path.startsWith('shots/') && data ? { planned: false, ...data } : data };
+    })).filter(m => /^(whs_rounds|shots)\//.test(m.path));
 }
 
-export function checkQueue(page, { input, live, group, expected } = {}) {
+export function checkQueue(page, { input, live, group, shot } = {}) {
     const userId = group?.[0].uid;
     const id = live?.activeRoundId;
     let want = [];
@@ -33,11 +35,8 @@ export function checkQueue(page, { input, live, group, expected } = {}) {
             userId, path: `whs_rounds/${id}_${p.uid}`, data: { uid: p.uid, ...savedCard(p) },
         }));
     } else if (input?.action === 'shot') {
-        const { hole, shotNumber, physicalHole } = expected.shots.at(-1);
-        want = [{
-            userId, path: `shots/${live.currentHoleShots.at(-1).id}`,
-            data: { uid: userId, roundId: id, hole, shotNumber, lineFrame: { physicalHole } },
-        }];
+        const { id: shotId, ...data } = shot;
+        want = [{ userId, path: `shots/${shotId}`, data }];
     }
     return expect.poll(() => pending(page), { message: 'Firestore queue', timeout: 20_000 }).toMatchObject(want);
 }

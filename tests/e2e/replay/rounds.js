@@ -57,7 +57,8 @@ export function events(round) {
                 const gross = scores[hole] || 0;
                 switch (action) {
                     case 'shot':
-                        shots.push({ hole, shotNumber: gross + 1, physicalHole: hole + 18 });
+                        shots.push({ hole, shotNumber: gross + 1, planned: false,
+                            lineFrame: { courseSlug: 'keperra', physicalHole: hole + 18 } });
                         scores[hole] = gross + 1;
                         break;
                     case 'par': scores[hole] = pars[hole - 1]; break;
@@ -73,6 +74,24 @@ export function events(round) {
     record('finish');
     record('save');
     return log;
+}
+
+// A new Actual omits planned. Logging a saved plan explicitly writes false.
+export const shots = list => list.map(({ id, _id, roundId, uid, hole, shotNumber, planned = false, lineFrame, lineActual }) => ({
+    id: _id ?? id, roundId, uid, hole, shotNumber, planned, lineFrame, lineActual,
+}));
+
+// The driver swipes forward from the tee. Pixel-to-metre conversion depends
+// on layout, so validate the input once and preserve every point thereafter.
+export function teeDrawing({ id, lineActual, lineFrame } = {}) {
+    const { origin, bearing } = lineFrame || {};
+    if (!id || ![origin?.lat, origin?.lon, bearing].every(Number.isFinite)
+        || !Array.isArray(lineActual) || lineActual.length < 2
+        || !lineActual.every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y))
+        || lineActual[0].x !== 0 || lineActual[0].y !== 0 || lineActual.at(-1).y <= 0) {
+        throw new Error(`Invalid Actual from tee: ${JSON.stringify({ id, lineFrame, lineActual })}`);
+    }
+    return { id, lineActual, origin, bearing };
 }
 
 export function savedCard({ scores, putts }) {

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { findDocs } from '../helpers/emulator.js';
-import { course, tee, events, rounds, replay, savedCard } from './rounds.js';
+import { course, tee, events, rounds, replay, savedCard, shots, teeDrawing } from './rounds.js';
 import { instrument, interrupt, scenarios } from './interrupt.js';
 import { setup, play } from './driver.js';
 import { checkQueue } from './queue.js';
@@ -9,9 +9,6 @@ const read = page => page.evaluate(() => JSON.parse(localStorage.getItem('golf_r
 const cards = group => group.map(({ uid, scores, simpleStats }) => ({
     uid, scores,
     putts: Object.fromEntries(Object.entries(simpleStats).filter(([, s]) => s.putts != null).map(([h, s]) => [h, s.putts])),
-}));
-const shots = list => list.map(({ roundId, uid, hole, shotNumber, lineFrame }) => ({
-    roundId, uid, hole, shotNumber, physicalHole: lineFrame?.physicalHole,
 }));
 
 for (const scenario of scenarios) for (const round of rounds) {
@@ -25,6 +22,7 @@ for (const scenario of scenarios) for (const round of rounds) {
         const uids = await setup(page, round);
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
         let id, peer, interrupted = 0;
+        const drawings = [];
         await replay(log, async (input, expected) => {
             const { hole, action } = input;
             const inject = scenario !== 'control' && (!at || at === input.step);
@@ -47,11 +45,16 @@ for (const scenario of scenarios) for (const round of rounds) {
                 expect(id).toMatch(/^round_\d+$/);
             }
             const group = expected.players.map((p, i) => ({ ...p, uid: uids[i] }));
-            const history = expected.shots.map(s => ({ ...s, uid: uids[0], roundId: id }));
+            if (action === 'shot') drawings.push(teeDrawing(before.currentHoleShots.at(-1)));
+            const history = expected.shots.map((s, i) => {
+                const { id: shotId, lineActual, origin, bearing } = drawings[i];
+                return { ...s, uid: uids[0], roundId: id, id: shotId, lineActual,
+                    lineFrame: { ...s.lineFrame, origin, bearing } };
+            });
             const chain = history.filter(s => s.hole === hole);
             expect(cards(before.liveRoundGroups), 'local cards after input').toEqual(group);
             expect(shots(before.currentHoleShots), 'local shots after input').toEqual(chain);
-            const queued = { input, live: before, group, expected };
+            const queued = { input, live: before, group, shot: history.at(-1) };
             if (offline) {
                 expect(await page.evaluate(() => navigator.onLine)).toBe(false);
                 await checkQueue(page, queued);
