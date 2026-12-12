@@ -40,7 +40,7 @@ vi.mock('../../src/course-data.js', () => ({
 
 import { AppState } from '../../src/state.js';
 import { loadHole, bindHoleNav } from '../../src/oncourse.js';
-import { presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { loadRoundState, saveRoundState } from '../../src/persistence.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -200,6 +200,26 @@ describe('F-13 score taps reach localStorage', () => {
         window.dispatchEvent(new Event('pagehide'));
 
         expect(snapshot().activeRoundId).toBe('round_1000');
+    });
+
+    it('does not roll back a score saved by another tab when this tab reloads', () => {
+        loadHole();
+        const other = snapshot();
+        other.liveRoundGroups[0].scores = { 1: 4 };
+        localStorage.setItem(KEY, JSON.stringify(other));
+        window.dispatchEvent(new Event('pagehide'));
+        expect(snapshot()).toEqual(other);
+    });
+
+    it('opening a copy in a fresh tab does not publish intermediate states', () => {
+        const saved = localStorage.getItem(KEY);
+        AppState.activeRoundId = null;
+        localStorage.setItem(KEY, saved);
+        const spy = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+        try {
+            expect(loadRoundState()).toBe(true);
+            expect(spy).not.toHaveBeenCalled();
+        } finally { spy.mockRestore(); }
     });
 
     it('saves when the tab goes hidden', () => {

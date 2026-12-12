@@ -7,6 +7,13 @@ import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 
 const GOLF_APP_STATE_KEY = 'golf_round_state';
+let lastSnapshot = null;
+let hydrating = false;
+
+function writeSnapshot(payload) {
+    localStorage.setItem(GOLF_APP_STATE_KEY, payload);
+    lastSnapshot = payload;
+}
 
 // Fields we want to persist (Round specific)
 const PERSIST_FIELDS = [
@@ -173,21 +180,21 @@ export function saveRoundState() {
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
     try {
-        localStorage.setItem(GOLF_APP_STATE_KEY, payload);
+        writeSnapshot(payload);
     } catch (e) {
         console.warn("[Persistence] Round state write failed; pruning backups and retrying.", e);
         // The flight recorder's small fallback copy is given up first, before
         // any round backup is pruned. It only exists when IndexedDB failed.
         if (releaseRecorderStorage()) {
             try {
-                localStorage.setItem(GOLF_APP_STATE_KEY, payload);
+                writeSnapshot(payload);
                 console.log("[Persistence] Round state saved after releasing diagnostics storage.");
                 return;
             } catch { /* still full: prune backups below */ }
         }
         pruneRoundBackups(0);
         try {
-            localStorage.setItem(GOLF_APP_STATE_KEY, payload);
+            writeSnapshot(payload);
         } catch (e2) {
             console.error("[Persistence] Round state STILL not saved — device storage is full.", e2);
             alert("Your phone's storage is full, so this round can no longer be saved automatically. Finish and save the round, or free up space.");
@@ -208,18 +215,23 @@ export function loadRoundState() {
         const parsed = JSON.parse(saved);
         if (!parsed.activeRoundId) return false;
 
-        // Apply fields to AppState
+        // Opening a second tab is a read. Don't publish a half-hydrated
+        // snapshot when the Proxy reaches activeRoundId.
+        hydrating = true;
         PERSIST_FIELDS.forEach(field => {
             if (parsed[field] !== undefined) {
                 AppState[field] = parsed[field];
             }
         });
+        lastSnapshot = saved;
 
         console.log("[Persistence] Round state restored from localStorage.");
         return true;
     } catch (e) {
         console.error("[Persistence] Error loading state:", e);
         return false;
+    } finally {
+        hydrating = false;
     }
 }
 
@@ -228,6 +240,7 @@ export function loadRoundState() {
  */
 export function clearRoundState() {
     localStorage.removeItem(GOLF_APP_STATE_KEY);
+    lastSnapshot = null;
     console.log("[Persistence] Round state cleared from localStorage.");
 }
 
@@ -325,7 +338,12 @@ export function presentRestoredRound(uid) {
 // pagehide/visibilitychange and nothing else — no unload, no stateChange. A
 // localStorage write is synchronous, so it completes inside the handler.
 function saveOnHide() {
-    if (AppState.activeRoundId) saveRoundState();
+    if (!AppState.activeRoundId) return;
+    // A passive tab must not undo another tab's taps. Preserve the F-13
+    // fallback if the local copy is missing or the last write hit quota.
+    const current = localStorage.getItem(GOLF_APP_STATE_KEY);
+    if (current !== null && current !== lastSnapshot) return;
+    saveRoundState();
 }
 window.addEventListener('pagehide', saveOnHide);
 document.addEventListener('visibilitychange', () => {
@@ -338,7 +356,7 @@ window.addEventListener('stateChange', (e) => {
 
     // Auto-save when round fields change
     if (PERSIST_FIELDS.includes(property)) {
-        if (_forgettingInMemory) {
+        if (_forgettingInMemory || hydrating) {
             // F-15: memory-only teardown — the snapshot on disk is not ours to delete.
             return;
         }
