@@ -1984,6 +1984,7 @@ async function saveRoundToDatabase() {
     // The other tab may already have written its correction while our
     // storage event is still queued. Read it before calculating any totals.
     saveRoundState({ fromPeer: true });
+    if (!AppState.activeRoundId) return; // A peer may have retired the card.
     _savedRoundId = AppState.activeRoundId;
 
     const holesPlayedEl = document.getElementById('oc-finish-holes');
@@ -2315,6 +2316,7 @@ function showLockerRoom(scoringNote = null, partnersNotSaved = [], partnersPropo
     const btnPostHome = document.getElementById('btn-post-home');
     if (btnPostHome) btnPostHome.onclick = () => {
         saveRoundState({ fromPeer: true });
+        if (!AppState.activeRoundId) return;
         if (scores() !== submitted) {
             forgetRoundInMemory();
             alert('Another tab changed the card after this save. The changes are still on this device. Review them in the other tab or reload to resume.');

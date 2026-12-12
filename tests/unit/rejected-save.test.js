@@ -420,3 +420,43 @@ it('picks up a peer correction at Save even before the storage event arrives', a
     await save();
     expect(whsWrites()[0][1]).toMatchObject({ totalGross: 5, holeScores: [{ h: 1, gross: 5 }] });
 });
+
+describe('a closed card cannot be submitted', () => {
+    beforeEach(() => {
+        AppState.activeRoundId = null;
+        localStorage.clear();
+        roundDom();
+        startRound([self(), guest(), partner()]);
+        AppState.currentLiveCompId = 'cup';
+        AppState.activeTab = 'tab-oncourse';
+        bindHoleNav();
+        setDoc.mockClear();
+        addDoc.mockClear();
+        proposeMock.mockClear();
+    });
+
+    it.each([null, 'another-round'])('blocks every write before the close event, next card %s', async next => {
+        localStorage.setItem('golf_last_closed_round', roundId);
+        const key = 'golf_round_state';
+        if (next) localStorage.setItem(key, JSON.stringify({ activeRoundId: next }));
+        else localStorage.removeItem(key);
+        const stored = localStorage.getItem(key);
+        await save();
+        await save();
+        expect(whsWrites()).toEqual([]);
+        expect(addDoc).not.toHaveBeenCalled();
+        expect(proposeMock).not.toHaveBeenCalled();
+        expect(localStorage.getItem('golf_last_saved_round')).toBeNull();
+        expect(Object.keys(localStorage).some(k => k.startsWith('round_backup_'))).toBe(false);
+        expect(localStorage.getItem(key)).toBe(stored);
+        expect(AppState.activeRoundId).toBeNull();
+        expect(AppState.activeTab).toBe('tab-oncourse');
+    });
+
+    it('allows saving when only the recovery key was lost', async () => {
+        localStorage.removeItem('golf_round_state');
+        await save();
+        expect(whsWrites()).toHaveLength(2);
+        expect(proposeMock).toHaveBeenCalledOnce();
+    });
+});

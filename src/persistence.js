@@ -3,6 +3,7 @@
 // LocalStorage Persistence for AppState
 // ==========================================
 import { reconcileScores } from './round-tabs.js';
+import { LAST_CLOSED_KEY, roundIsOpen } from './round-storage.js';
 import { AppState, mutateList } from './state.js';
 import { endRoundCleanup, loadHole, openFinishModal, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
@@ -49,8 +50,6 @@ const BACKUP_PREFIX = 'round_backup_';
 // The id of the last round handed to the save (simplify C21): Abandon must
 // not delete a saved round, even after the backups were pruned for space.
 const LAST_SAVED_KEY = 'golf_last_saved_round';
-// F-13 rescues a missing key, except after a deliberate close in another tab.
-const LAST_CLOSED_KEY = 'golf_last_closed_round';
 
 /** Remember that this round was saved. Never throws. */
 export function markRoundSaved(roundId) {
@@ -163,12 +162,8 @@ export function markRoundBackupUnsynced(key) {
  * Save current round state to localStorage
  */
 export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
-    if (!AppState.activeRoundId) {
-        // If no round is active, we might want to clear it? 
-        // User says "Clear ONLY when End Round / Save Options is clicked"
-        // But if they just reloaded and it was null, we shouldn't overwrite a previous session?
-        // Actually, if activeRoundId is null, it means there's NO active round IN MEMORY.
-        // We should only save if activeRoundId is NOT null.
+    if (!roundIsOpen(AppState.activeRoundId)) {
+        if (fromPeer && AppState.activeRoundId) retirePeerRound();
         return;
     }
 
@@ -182,7 +177,6 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
     if (previous?.activeRoundId === AppState.activeRoundId) {
         let raw;
         try { raw = localStorage.getItem(GOLF_APP_STATE_KEY); } catch { /* write handles storage failure below */ }
-        if (raw === null && localStorage.getItem(LAST_CLOSED_KEY) === AppState.activeRoundId) return;
         if (onHide && raw !== null && raw !== lastSnapshot) return;
         let disk;
         try { disk = JSON.parse(raw); } catch { /* recover an unreadable key on the next edit */ }
@@ -258,7 +252,7 @@ export function loadRoundState() {
 
     try {
         const parsed = JSON.parse(saved);
-        if (!parsed.activeRoundId) return false;
+        if (!roundIsOpen(parsed.activeRoundId)) return false;
 
         // Opening a second tab is a read. Don't publish a half-hydrated
         // snapshot when the Proxy reaches activeRoundId.
@@ -406,12 +400,16 @@ function showPeerChanges(notices) {
     noticeTimer = setTimeout(() => note.classList.add('hidden'), 8000);
 }
 
+function retirePeerRound() {
+    // Mirror the exit in memory only. A new round may already be on disk.
+    hydrating = true;
+    lastSnapshot = null;
+    try { endRoundCleanup(); } finally { hydrating = false; }
+}
+
 window.addEventListener('storage', event => {
     if (event.key === LAST_CLOSED_KEY && event.newValue && event.newValue === AppState.activeRoundId) {
-        // Mirror the exit in memory only. A new round may already be on disk.
-        hydrating = true;
-        lastSnapshot = null;
-        try { endRoundCleanup(); } finally { hydrating = false; }
+        retirePeerRound();
     }
     if (event.key === GOLF_APP_STATE_KEY && event.newValue && lastSnapshot && AppState.activeRoundId) {
         // Re-read the winner. Several older events may still be in flight.

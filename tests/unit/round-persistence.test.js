@@ -40,7 +40,7 @@ vi.mock('../../src/course-data.js', () => ({
 
 import { AppState } from '../../src/state.js';
 import { loadHole, bindHoleNav } from '../../src/oncourse.js';
-import { loadRoundState, saveRoundState } from '../../src/persistence.js';
+import { forgetRoundInMemory, loadRoundState, saveRoundState } from '../../src/persistence.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -212,14 +212,20 @@ describe('F-13 score taps reach localStorage', () => {
     });
 
     it('opening a copy in a fresh tab does not publish intermediate states', () => {
-        const saved = localStorage.getItem(KEY);
-        AppState.activeRoundId = null;
-        localStorage.setItem(KEY, saved);
+        forgetRoundInMemory(); // A fresh tab has no live state. The round is still open.
         const spy = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
         try {
             expect(loadRoundState()).toBe(true);
             expect(spy).not.toHaveBeenCalled();
         } finally { spy.mockRestore(); }
+    });
+
+    it('does not hydrate a stale copy published after an explicit close', () => {
+        const saved = localStorage.getItem(KEY);
+        AppState.activeRoundId = null;
+        localStorage.setItem(KEY, saved);
+        expect(loadRoundState()).toBe(false);
+        expect(AppState.activeRoundId).toBeNull();
     });
 
     it('never republishes an unchanged snapshot even if this tab still reads its old value', () => {
