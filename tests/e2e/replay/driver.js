@@ -18,12 +18,17 @@ export async function setup(page, round) {
     await page.locator('#oc-course-select').selectOption(course);
     await page.locator('#oc-tee-select').selectOption(tee);
     await page.locator('#oc-start-hole').selectOption(String(round.start));
-    for (const name of round.guests) {
+    for (const [index, name] of round.guests.entries()) {
         await page.locator('#oc-guest-name').fill(name);
         await page.locator('#btn-oc-add-guest').click();
         await expect(page.locator('#oc-players-list')).toContainText(name);
+        const labels = await page.locator('#oc-players-list .player-category-input')
+            .evaluateAll(inputs => inputs.map(i => i.ariaLabel));
+        expect(labels, `Setup after adding ${name}`).toEqual(
+            round.guests.slice(0, index + 1).map(n => `Handicap category for ${n}`));
     }
     const guests = await findDocs('guests', 'ownerUid', user._id);
+    expect(guests.map(g => g.displayName).sort(), 'Guest records before Start').toEqual([...round.guests].sort());
     return [user._id, ...round.guests.map(name => guests.find(g => g.displayName === name)._id)];
 }
 

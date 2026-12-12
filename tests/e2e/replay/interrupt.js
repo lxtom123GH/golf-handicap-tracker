@@ -65,10 +65,11 @@ export async function interrupt(page, scenario, peer, input) {
         // New script URL, same scope and real install/activate/cache logic.
         const url = new URL(`/sw.js?replay=${input.step}`, page.url()).href;
         await page.evaluate(async src => { await navigator.serviceWorker.register(src); }, url);
-        await page.waitForFunction(src => {
+        await expect.poll(() => page.evaluate(() => {
             const sw = navigator.serviceWorker.controller;
-            return sw?.scriptURL === src && sw.state === 'activated';
-        }, url);
+            return sw && { url: sw.scriptURL, state: sw.state };
+        }), { message: 'Updated worker controlling the page', timeout: 15_000 })
+            .toEqual({ url, state: 'activated' });
     } else if (scenario.startsWith('gps-')) {
         const code = scenario === 'gps-denied' ? 1 : 3;
         const remaining = await page.evaluate(n => window.failGps(n), code);
