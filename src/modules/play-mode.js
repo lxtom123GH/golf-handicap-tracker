@@ -29,7 +29,6 @@
 
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
-import { COURSE_DATA } from '../course-data.js';
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay } from '../hole-overlay.js';
 import { toFrame, distanceM } from '../geo.js';
 import { normaliseShotEntry } from '../shot-entry.js';
@@ -38,7 +37,7 @@ import {
 } from '../quick-log.js';
 import { currentBag, flattenClubs, orderClubsFor, shortClubLabel } from './card-render.js';
 import {
-    readPlayMode, writePlayMode, playModeWanted, physicalHoleFor, sheetHandleLabel,
+    readPlayMode, writePlayMode, playModeWanted, roundPhysicalHole, sheetHandleLabel,
     readReach, writeReach, clubLadder, stripWindow, nextRoutine, routineLabel,
     ballStartXY, fitInsetsFor,
 } from '../play-mode.js';
@@ -304,8 +303,7 @@ export async function syncPlayMode() {
     const course = await loadCourseOverlay(slug);
     if (course) _course = { slug, data: course };
     if (run !== _run) return; // a newer sync (hole change, round end) won
-    const teeData = COURSE_DATA[courseName]?.[AppState.currentRoundTee] || {};
-    const physical = physicalHoleFor(teeData, AppState.currentHole);
+    const physical = roundPhysicalHole(AppState);
     const hole = course?.holes?.[physical] || null;
     if (!playModeWanted({ pref, roundActive: roundActive(), hasHoleMap: !!hole })) { teardown(); return; }
 
@@ -428,8 +426,7 @@ function primeNextShot() {
         }).catch(() => { /* no map: no defaults */ });
         return;
     }
-    const teeData = COURSE_DATA[name]?.[AppState.currentRoundTee] || {};
-    const hole = _course.data.holes?.[physicalHoleFor(teeData, AppState.currentHole)];
+    const hole = _course.data.holes?.[roundPhysicalHole(AppState)];
     // Only the tee shot: later shots wait for the map mount, which knows the
     // ball's real position (a stale distance would lock in a wrong pick).
     if (!hole || holeShots().length || !hole.tee || !hole.green?.centre) return;

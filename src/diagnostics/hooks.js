@@ -7,6 +7,7 @@ import { AppState } from '../state.js';
 import { onGpsFix } from '../oncourse.js';
 import { courseSlugFor } from '../hole-overlay.js';
 import { COURSE_DATA } from '../course-data.js';
+import { physicalHoleFor } from '../play-mode.js';
 import { recorder, fr, setIsolation, getIsolation } from './recorder.js';
 
 /** 'pending' | 'confirmed' | 'failed' (see recorder.js). */
@@ -42,8 +43,7 @@ function distText(id) {
 function physicalHole() {
     try {
         const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
-        const ph = tee?.physicalHoles?.[AppState.currentHole - 1];
-        return typeof ph === 'number' ? ph : undefined;
+        return physicalHoleFor(tee, AppState.currentHole, null) ?? undefined;
     } catch { return undefined; }
 }
 const accClass = a => (a == null ? 9 : a <= 5 ? 0 : a <= 15 ? 1 : a <= 30 ? 2 : 3);

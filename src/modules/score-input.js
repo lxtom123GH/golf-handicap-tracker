@@ -1,6 +1,6 @@
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
-import { fairwayFromLie, derivedGir, readPlayMode, physicalHoleFor } from '../play-mode.js';
+import { fairwayFromLie, derivedGir, readPlayMode, roundPhysicalHole } from '../play-mode.js';
 import { quickLogWanted as quickLogWantedFor } from '../quick-log.js';
 import { UI } from '../ui.js';
 import { renderBagButtons, shortClubLabel } from './card-render.js';
@@ -9,7 +9,6 @@ import { db } from "../firebase-config.js";
 import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, query, where, limit } from "firebase/firestore";
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay, curveCarryM } from "../hole-overlay.js";
 import { loadHole, getLastGpsFix, onGpsFix, isGpsWatchActive, collectGpsBiasSample } from "../oncourse.js";
-import { COURSE_DATA } from "../course-data.js";
 import { appendImageryNotice } from "../imagery-notice.js";
 // S4: toFrame converts the GPS fix into the hole's metric frame;
 // S10: fromFrame is its inverse — a dragged marker back to lat/lon.
@@ -374,8 +373,7 @@ async function syncShotLineOverlay() {
     const slug = courseSlugFor(AppState.currentRoundCourseName);
     const course = slug ? await loadCourseOverlay(slug) : null;
     if (seq !== _mountSeq) return; // D31: a newer mount took over
-    const teeData = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee] || {};
-    const physical = teeData.physicalHoles?.[AppState.currentHole - 1] || AppState.currentHole;
+    const physical = roundPhysicalHole(AppState);
     const hole = course?.holes?.[physical] || null;
     _overlayHole = hole; // S12 A3: cached so the bag row can measure d
     document.getElementById('oncourse-wizard')?.classList.toggle('map-unavailable', !hole);
@@ -725,8 +723,7 @@ async function _resolveCapturedPositions(d) {
         return;
     }
     const slug = courseSlugFor(AppState.currentRoundCourseName);
-    const teeData = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee] || {};
-    const physical = physicalHoleFor(teeData, AppState.currentHole);
+    const physical = roundPhysicalHole(AppState);
     const course = slug ? await loadCourseOverlay(slug) : null;
     if (epoch !== _captureEpoch || key !== _holeKey()) return;
     const hole = course?.holes?.[physical];
@@ -1616,8 +1613,7 @@ export async function quickLogReady() {
     if (!quickLogWanted()) return false;
     const name = AppState.currentRoundCourseName;
     const course = await loadCourseOverlay(courseSlugFor(name));
-    const teeData = COURSE_DATA[name]?.[AppState.currentRoundTee] || {};
-    return !!course?.holes?.[physicalHoleFor(teeData, AppState.currentHole)];
+    return !!course?.holes?.[roundPhysicalHole(AppState)];
 }
 
 const r1 = (v) => Math.round(v * 10) / 10;

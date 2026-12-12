@@ -25,6 +25,7 @@ import { AppState } from '../state.js';
 import { UI } from '../ui.js';
 import { COURSE_DATA, holesForCourse, isRatableTee } from '../course-data.js';
 import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
+import { physicalHoleFor } from '../play-mode.js';
 import { localToday } from '../dates.js';
 import {
     readSetups, validateSetup, describeSetup, overlayPoints, teePoint,
@@ -188,7 +189,7 @@ export async function gpsPickCourse() {
     } else {
         const candidates = values.filter(v => courseSlugFor(v) === near.slug).map(v => {
             const firstTee = Object.values(COURSE_DATA[v] || {})[0];
-            return { value: v, holes: holesForCourse(v), firstTee: teePoint(overlay, firstTee?.physicalHoles?.[0] ?? 1) };
+            return { value: v, holes: holesForCourse(v), firstTee: teePoint(overlay, physicalHoleFor(firstTee, 1)) };
         });
         const pick = pickCourseOption(candidates, fix, AppState.currentRoundHoles === 18 ? 18 : 9);
         if (!pick) return;

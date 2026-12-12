@@ -10,6 +10,8 @@
 //
 // Pure only (unit-tested). src/modules/play-mode.js does the DOM.
 
+import { COURSE_DATA } from './course-data.js';
+
 export const PLAY_MODE_KEY = 'golf.playMode';
 
 /** 'on' (the default) or 'off'. Anything unknown is the default. */
@@ -40,9 +42,19 @@ export function playModeWanted({ pref, roundActive, hasHoleMap }) {
 }
 
 /** The physical hole number for the round's current hole. */
-export function physicalHoleFor(teeData, currentHole) {
+export function physicalHoleFor(teeData, currentHole, fallback = currentHole) {
     const n = teeData?.physicalHoles?.[currentHole - 1];
-    return Number.isFinite(n) ? n : currentHole;
+    return Number.isFinite(n) ? n : fallback;
+}
+
+/** Scorecard keys already account for a late start. A legacy round may lack
+ * its tee; use the layout only when all its tees agree on the club hole. */
+export function roundPhysicalHole({ currentRoundCourseName, currentRoundTee, currentHole }, legacyTee) {
+    const tees = COURSE_DATA[currentRoundCourseName];
+    const selected = tees?.[currentRoundTee || legacyTee];
+    if (selected) return physicalHoleFor(selected, currentHole);
+    const numbers = Object.values(tees || {}).map(t => physicalHoleFor(t, currentHole, null));
+    return numbers[0] && numbers.every(n => n === numbers[0]) ? numbers[0] : currentHole;
 }
 
 /** Label for the pull-up sheet's handle — a round chip on the left rail. */

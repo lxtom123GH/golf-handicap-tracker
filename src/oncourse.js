@@ -15,7 +15,7 @@ import { AudioService } from './services/audioService.js';
 import { escapeHtml } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { computeMilestones, computeTiger5, holeStatsSanity, computePuttDiagnostics } from './insights.js';
-import { derivedGir, girOf, fairwayHit } from './play-mode.js';
+import { derivedGir, girOf, fairwayHit, roundPhysicalHole } from './play-mode.js';
 import { fetchCurrentWeather, bearingBetween, describeShot } from './weather.js';
 import { GPS_POLICY } from './gps-capture.js';
 // S5: GPS assist — the pure bias/snap maths and the overlay frame tools.
@@ -47,8 +47,7 @@ export function initOnCourse() {
         if (!isGpsWatchActive()) {
             _gpsWarm = false;
             _gpsGoodFixes = 0;
-            const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
-            updateBigNumbersView({ physicalHole: tee?.physicalHoles?.[AppState.currentHole - 1] ?? AppState.currentHole,
+            updateBigNumbersView({ physicalHole: roundPhysicalHole(AppState),
                 par: AppState.currentCoursePars[AppState.currentHole - 1], warm: false });
             toggleGPS();
         }
@@ -1063,13 +1062,9 @@ export async function collectGpsBiasSample(fix) {
     try {
         const slug = courseSlugFor(AppState.currentRoundCourseName);
         if (!slug) return;
-        const holeIdx = AppState.currentHole - 1;
-        const teeName = AppState.currentRoundTee || UI.ocTeeSelect?.value;
-        const teeData = COURSE_DATA[AppState.currentRoundCourseName]?.[teeName] || {};
-        let physical = holeIdx + 1;
-        if (teeData.physicalHoles && teeData.physicalHoles[holeIdx]) physical = teeData.physicalHoles[holeIdx];
+        const physical = roundPhysicalHole(AppState, UI.ocTeeSelect?.value);
         const overlay = await loadCourseOverlay(slug);
-        const hole = overlay.holes[String(physical)];
+        const hole = overlay?.holes?.[physical];
         if (!hole?.green?.centre) return; // no mapped green: nothing to learn from
         if (!Array.isArray(AppState.gpsBiasSamples)) AppState.gpsBiasSamples = [];
         AppState.gpsBiasSamples.push({
@@ -1119,14 +1114,8 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
     }
     const holeIdx = AppState.currentHole - 1;
     const courseName = AppState.currentRoundCourseName;
-    const teeName = AppState.currentRoundTee || UI.ocTeeSelect?.value;
-    const teeData = COURSE_DATA[courseName]?.[teeName] || {};
-
     // 1. Identify physical hole number (1-27)
-    let physicalHole = holeIdx + 1; // Default fallback
-    if (teeData.physicalHoles && teeData.physicalHoles[holeIdx]) {
-        physicalHole = teeData.physicalHoles[holeIdx];
-    }
+    const physicalHole = roundPhysicalHole(AppState, UI.ocTeeSelect?.value);
 
     // 2. The green for that physical hole: Keperra's table, else the course
     // file (decision 14: Surveyor mode and its pinned greens are gone).
