@@ -632,9 +632,10 @@ function syncQuickChips() {
 }
 
 function dispatchQuick(action) {
-    // Expiry only clears local state. The wizard can own the map when it fires.
+    // Expiry and a completed save update local state even while the wizard
+    // owns the map. Its replacement will render the Undo stack on mount.
     const attached = _quickOn && !!_ctl;
-    if (!attached && action.type !== 'adjust-end') return;
+    if (!attached && action.type !== 'adjust-end' && action.type !== 'logged') return;
     const { state, effect } = quickReduce(_quick, action);
     _quick = state;
     if (attached && effect) runQuickEffect(effect);
@@ -691,7 +692,7 @@ async function logQuickShot(effect) {
     const context = shotKey();
     const uid = AppState.currentUser?.uid;
     const frame = _ctl.frame;
-    const { slug, physical } = _mounted;
+    const { slug, physical, holeKey } = _mounted;
     const greenXY = _ctl.greenXY || null;
     const club = _clubs.key === context ? _clubs.ladder[_clubs.sel]?.val || null : null;
     const start = chainStart(); // not the view's ball: the nudge window may still hold the last shot
@@ -720,7 +721,8 @@ async function logQuickShot(effect) {
         if (!res?.shotId) { _holdStart = null; quickToast('Shot not logged — try again'); return; }
         // The cache read can finish after navigation or Undo. Don't attach
         // the previous hole's undo/nudge controls to a different shot.
-        if (!_quickOn || uid !== AppState.currentUser?.uid || !holeShots().some(s => s.id === res.shotId)) return;
+        if (!_quickOn || !roundActive() || holeKey !== _quickHole
+            || uid !== AppState.currentUser?.uid || !holeShots().some(s => s.id === res.shotId)) return;
         const clubLbl = club ? ` · ${shortClubLabel(club)}` : '';
         quickToast(res.cacheConfirmed === false ? 'Stroke counted. Shot backup unconfirmed.'
             : `✓ Shot ${res.shotNumber} logged${clubLbl} · ${Math.round(lineLen(actual))} m`);

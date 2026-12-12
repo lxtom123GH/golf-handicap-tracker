@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
     fixListeners: [],
     quickLogShot: vi.fn(async () => null),
     quickNudgeShot: vi.fn(),
+    quickUndo: vi.fn(),
     // A tiny bag with made-up carries; the mocked ranking picks the club
     // nearest the distance (the real one is card-render's orderClubsFor).
     carry: { Driver: 210, '5 Iron': 170, '7 Iron': 146, PW: 105, Putter: null },
@@ -51,6 +52,7 @@ vi.mock('../../src/oncourse.js', () => ({
 vi.mock('../../src/modules/score-input.js', () => ({
     quickLogShot: h.quickLogShot,
     quickNudgeShot: h.quickNudgeShot,
+    quickUndo: h.quickUndo,
     showToast: vi.fn(),
 }));
 vi.mock('../../src/modules/card-render.js', () => ({
@@ -73,6 +75,8 @@ function dom() {
       <div id="oc-play-map" class="hidden"><canvas></canvas></div>
       <button id="btn-play-settings" aria-expanded="false"></button>
       <button id="btn-quick-actual"></button>
+      <button id="btn-quick-plan"></button>
+      <button id="btn-quick-undo"></button>
       <div id="play-settings-scrim" class="hidden"></div>
       <section id="play-settings-sheet" class="hidden" role="dialog">
         <select id="play-shot-entry"><option value="both">Both</option><option value="map">Map first</option></select>
@@ -141,6 +145,7 @@ beforeEach(() => {
     h.lastFix = null;
     h.quickLogShot.mockClear();
     h.quickNudgeShot.mockClear();
+    h.quickUndo.mockClear();
     localStorage.clear();
     // These cover the classic play map (shot entry 'both'). Map first adds
     // one-tap logging on the map (body.play-quick: one-club strip, start
@@ -152,6 +157,36 @@ beforeEach(() => {
 });
 
 describe('play mode module', () => {
+    it.each([true, false])('keeps Undo when the wizard owns the map at confirmation (confirmed %s)', async cacheConfirmed => {
+        const m = await on({ shotEntry: 'map' });
+        const previous = h.mounts.at(-1);
+        const undo = { shotId: 's1', hole: 1, putt: false, girSet: false };
+        let finish;
+        h.quickLogShot.mockImplementationOnce(() => {
+            h.AppState.currentHoleShots = [{ id: 's1', hole: 1, shotNumber: 1 }];
+            return new Promise(resolve => { finish = resolve; });
+        });
+        $('btn-quick-actual').click();
+        previous.opts.onChange({ points: [[0, 0], [0, 130]] });
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        document.body.classList.add('active-wizard-mode');
+        await m.syncPlayMode();
+        await settle();
+        expect(previous.destroy).toHaveBeenCalled();
+        finish({ shotId: 's1', shotNumber: 1, undo, cacheConfirmed });
+        await vi.dynamicImportSettled();
+        expect($('btn-quick-undo').disabled).toBe(true);
+        document.body.classList.remove('active-wizard-mode');
+        await settle();
+        expect($('btn-quick-undo').disabled).toBe(false);
+        $('btn-quick-undo').click();
+        await vi.dynamicImportSettled();
+        expect(h.quickUndo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            kind: 'shot', shotId: 's1', shotNumber: 1, undo: { ...undo, shotNumber: 1 },
+        }));
+        expect($('btn-quick-undo').disabled).toBe(true);
+    });
+
     it('expires GPS adjustment while the wizard owns the map, so a drag after cancel only pans', async () => {
         const m = await on({ shotEntry: 'map' });
         h.gpsOn = true;
