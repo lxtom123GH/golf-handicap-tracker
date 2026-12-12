@@ -277,6 +277,38 @@ describe('two live scorers', () => {
         expect(AppState.liveRoundGroups[0].scores).toEqual({ 1: 4, 2: 3 });
     });
 
+    it.each([
+        ['.mini-fw', { gir: true, putts: 2 }, { fwy: true }],
+        ['.putt-plus', { fwy: false, gir: true }, { putts: 1 }],
+        ['.mini-gir', { fwy: true, putts: 0 }, { gir: true }],
+    ])('keeps independent statistics when %s beats the storage event', (button, remote, local) => {
+        const peer = snapshot();
+        peer.liveRoundGroups[0].simpleStats[1] = remote;
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        document.querySelector(button).click();
+        const expected = { ...remote, ...local };
+        expect(snapshot().liveRoundGroups[0].simpleStats[1]).toEqual(expected);
+        expect(AppState.liveRoundGroups[0].simpleStats[1]).toEqual(expected);
+        expect(document.querySelector('.oc-putts-val').textContent).toContain(`${expected.putts} P`);
+    });
+
+    it('repairs racing stat writes, including a deleted auto flag and separate competition rules', () => {
+        const player = AppState.liveRoundGroups[0];
+        AppState.liveRoundGroups = [{ ...player, simpleStats: { 1: { fwy: true, fwyAuto: true } } }];
+        const peer = snapshot();
+        loadHole();
+        document.querySelector('.mini-fw').click();
+        AppState.liveRoundGroups = [{ ...AppState.liveRoundGroups[0], compStats: { 1: { Longest: 1 } } }];
+        peer.liveRoundGroups[0].simpleStats[1].putts = 2;
+        peer.liveRoundGroups[0].compStats[1] = { Nearest: 3 };
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify(peer) }));
+        for (const card of [snapshot(), AppState]) {
+            expect(card.liveRoundGroups[0].simpleStats[1]).toEqual({ fwy: false, putts: 2 });
+            expect(card.liveRoundGroups[0].compStats[1]).toEqual({ Longest: 1, Nearest: 3 });
+        }
+    });
+
     it('takes the last stored score on a tie and ignores delayed events and foreign rosters', () => {
         document.querySelector('.btn-grid-par').click();
         const stale = localStorage.getItem(KEY);

@@ -6,6 +6,23 @@ export function reconcileScores(base, players, disk) {
     const revisions = { ...base.scoreRevisions };
     const notices = [];
     let repair = false;
+
+    function choose(key, before, local, remote) {
+        const ours = revisions[key] || 0;
+        const theirs = disk.scoreRevisions?.[key] || 0;
+        if (before !== local) {
+            revisions[key] = Math.max(ours, theirs) + 1;
+            repair = true;
+            return local;
+        }
+        if (ours > theirs) {
+            repair = true;
+            return local;
+        }
+        if (theirs) revisions[key] = theirs;
+        return remote;
+    }
+
     const merged = players.map((player, i) => {
         const before = base.liveRoundGroups[i];
         const other = disk.liveRoundGroups[i];
@@ -14,26 +31,29 @@ export function reconcileScores(base, players, disk) {
             const holes = Object.keys({ ...before[field], ...player[field], ...other[field] });
             for (const h of holes) {
                 const key = `${i}/${field}/${h}`;
-                const ours = revisions[key] || 0;
-                const theirs = disk.scoreRevisions?.[key] || 0;
+                const prior = before[field]?.[h];
                 const local = player[field]?.[h];
                 const remote = other[field]?.[h];
-                if (JSON.stringify(before[field]?.[h]) !== JSON.stringify(local)) {
-                    revisions[key] = Math.max(ours, theirs) + 1;
-                    repair = true;
-                } else if (ours > theirs) {
-                    repair = true;
+                let value;
+                if (field === 'scores') {
+                    value = choose(key, prior, local, remote);
                 } else {
-                    if (theirs) revisions[key] = theirs;
-                    if (JSON.stringify(local) === JSON.stringify(remote)) continue;
-                    const values = { ...result[field] };
-                    if (remote === undefined) delete values[h];
-                    else values[h] = remote;
-                    result[field] = values;
-                    const change = field === 'scores'
-                        ? `now ${remote || 0}, previously ${local || 0}` : 'stats updated';
-                    notices.push(`${player.name} · Hole ${h} ${change}`);
+                    // Each stat (including false, zero and a removed auto flag)
+                    // or competition rule changes independently on the same hole.
+                    const names = Object.keys({ ...prior, ...local, ...remote });
+                    const entries = names.map(name => [name,
+                        choose(`${key}/${name}`, prior?.[name], local?.[name], remote?.[name])]);
+                    value = Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+                    if (!Object.keys(value).length && !local) value = undefined;
                 }
+                if (JSON.stringify(local) === JSON.stringify(value)) continue;
+                const values = { ...result[field] };
+                if (value === undefined) delete values[h];
+                else values[h] = value;
+                result[field] = values;
+                const change = field === 'scores'
+                    ? `now ${value || 0}, previously ${local || 0}` : 'stats updated';
+                notices.push(`${player.name} · Hole ${h} ${change}`);
             }
         }
         return result;
