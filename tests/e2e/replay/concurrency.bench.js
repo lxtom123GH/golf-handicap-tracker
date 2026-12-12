@@ -91,3 +91,31 @@ for (const offline of [false, true]) {
         }
     });
 }
+
+test('two scoring tabs see corrections, preserve other holes and retire the card together', async ({ page, context }) => {
+    const [uid] = await startNine(page);
+    const peer = await context.newPage();
+    await peer.goto('/');
+    await expect(peer.locator('#oncourse-hub')).toBeVisible();
+    await tap(page, '+');
+    await expect(peer.locator('.oc-score-value')).toHaveText('4');
+    await expect(peer.locator('#oc-score-change')).toContainText('Hole 9 now 4, previously 3');
+    await tap(peer, '-');
+    await expect(page.locator('.oc-score-value')).toHaveText('3');
+    await expect(page.locator('#oc-score-change')).toContainText('Hole 9 now 3, previously 4');
+
+    await peer.locator('#btn-oc-prev-hole').click();
+    await Promise.all([tap(page, '+'), tap(peer, '+')]);
+    const both = { ...card(uid, 4).scores, 8: 5 };
+    for (const client of [page, peer]) {
+        await expect.poll(async () => (await read(client)).liveRoundGroups[0].scores).toEqual(both);
+    }
+    await tap(page, 'save');
+    await expect.poll(() => findDocs('whs_rounds', 'uid', uid))
+        .toMatchObject([savedCard({ ...card(uid, 4), scores: both })]);
+    await page.locator('#btn-post-home').click();
+    await expect(peer.locator('#oncourse-hub')).toBeHidden();
+    await peer.reload();
+    await expect(peer.locator('#oncourse-setup')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('golf_round_state'))).toBeNull();
+});

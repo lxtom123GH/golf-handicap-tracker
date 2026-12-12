@@ -4,7 +4,7 @@
 // ==========================================
 import { reconcileScores } from './round-tabs.js';
 import { AppState, mutateList } from './state.js';
-import { loadHole, openFinishModal, resumeGpsIfWasOn } from './oncourse.js';
+import { endRoundCleanup, loadHole, openFinishModal, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 
 const GOLF_APP_STATE_KEY = 'golf_round_state';
@@ -49,6 +49,8 @@ const BACKUP_PREFIX = 'round_backup_';
 // The id of the last round handed to the save (simplify C21): Abandon must
 // not delete a saved round, even after the backups were pruned for space.
 const LAST_SAVED_KEY = 'golf_last_saved_round';
+// F-13 rescues a missing key, except after a deliberate close in another tab.
+const LAST_CLOSED_KEY = 'golf_last_closed_round';
 
 /** Remember that this round was saved. Never throws. */
 export function markRoundSaved(roundId) {
@@ -179,6 +181,7 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
     if (previous?.activeRoundId === AppState.activeRoundId) {
         let raw;
         try { raw = localStorage.getItem(GOLF_APP_STATE_KEY); } catch { /* write handles storage failure below */ }
+        if (raw === null && localStorage.getItem(LAST_CLOSED_KEY) === AppState.activeRoundId) return;
         if (onHide && raw !== null && raw !== lastSnapshot) return;
         let disk;
         try { disk = JSON.parse(raw); } catch { /* recover an unreadable key on the next edit */ }
@@ -279,9 +282,17 @@ export function loadRoundState() {
 /**
  * Clear round state from localStorage
  */
-export function clearRoundState() {
-    localStorage.removeItem(GOLF_APP_STATE_KEY);
+export function clearRoundState(roundId) {
     lastSnapshot = null;
+    const raw = localStorage.getItem(GOLF_APP_STATE_KEY);
+    if (!raw) return;
+    try {
+        if (roundId && JSON.parse(raw)?.activeRoundId !== roundId) return;
+    } catch { /* still allow an explicit clear of unreadable state */ }
+    localStorage.removeItem(GOLF_APP_STATE_KEY);
+    if (roundId) {
+        try { localStorage.setItem(LAST_CLOSED_KEY, roundId); } catch { /* removal already succeeded */ }
+    }
     console.log("[Persistence] Round state cleared from localStorage.");
 }
 
@@ -395,6 +406,12 @@ function showPeerChanges(notices) {
 }
 
 window.addEventListener('storage', event => {
+    if (event.key === LAST_CLOSED_KEY && event.newValue && event.newValue === AppState.activeRoundId) {
+        // Mirror the exit in memory only. A new round may already be on disk.
+        hydrating = true;
+        lastSnapshot = null;
+        try { endRoundCleanup(); } finally { hydrating = false; }
+    }
     if (event.key === GOLF_APP_STATE_KEY && event.newValue && lastSnapshot && AppState.activeRoundId) {
         // Re-read the winner. Several older events may still be in flight.
         saveRoundState({ fromPeer: true });
@@ -424,7 +441,7 @@ window.addEventListener('stateChange', (e) => {
         }
         if (property === 'activeRoundId' && !newValue) {
             // Round ended
-            clearRoundState();
+            clearRoundState(e.detail.oldValue);
         } else if (AppState.activeRoundId) {
             // Only save if an active round is ongoing
             saveRoundState();

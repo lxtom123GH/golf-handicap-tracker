@@ -285,3 +285,13 @@ describe('two live scorers', () => {
         expect(AppState.liveRoundGroups[0].uid).toBe('u1');
     });
 });
+
+it('a peer that missed the close event cannot resurrect an explicitly closed card on hide', () => {
+    localStorage.clear();
+    AppState.activeRoundId = null;
+    startRound();
+    localStorage.removeItem(KEY);
+    localStorage.setItem('golf_last_closed_round', AppState.activeRoundId);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(snapshot()).toBeNull();
+});

@@ -198,6 +198,10 @@ export function endRoundCleanup() {
     // app goes blank after "Back to Home").
     AppState.activeTab = 'tab-oncourse';
 
+    // Stop persistence before resetting fields, so peers never see a
+    // live round with an empty roster or a reset hole.
+    AppState.activeRoundId = null;
+    document.getElementById('oc-score-change')?.classList.add('hidden');
     AppState.liveRoundGroups = [];
     // S5: the bias and its samples are per-round by definition — a new round
     // starts from zero evidence.
@@ -209,7 +213,6 @@ export function endRoundCleanup() {
     AppState.currentLiveCompRules = [];
     AppState.currentHoleShots = [];
     _lastLoadedHole = null;
-    AppState.activeRoundId = null;
     AppState.currentRoundDate = null;
 
     // v6.7.0 FIX: Reset ALL round-scoped state to prevent stale data leaking
