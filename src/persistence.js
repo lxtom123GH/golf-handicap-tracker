@@ -2,8 +2,9 @@
 // persistence.js
 // LocalStorage Persistence for AppState
 // ==========================================
-import { AppState } from './state.js';
-import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
+import { reconcileScores } from './round-tabs.js';
+import { AppState, mutateList } from './state.js';
+import { loadHole, openFinishModal, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 
 const GOLF_APP_STATE_KEY = 'golf_round_state';
@@ -159,7 +160,7 @@ export function markRoundBackupUnsynced(key) {
 /**
  * Save current round state to localStorage
  */
-export function saveRoundState({ onHide = false } = {}) {
+export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
     if (!AppState.activeRoundId) {
         // If no round is active, we might want to clear it? 
         // User says "Clear ONLY when End Round / Save Options is clicked"
@@ -173,6 +174,39 @@ export function saveRoundState({ onHide = false } = {}) {
     PERSIST_FIELDS.forEach(field => {
         stateToSave[field] = AppState[field];
     });
+
+    const previous = lastSnapshot && JSON.parse(lastSnapshot);
+    if (previous?.activeRoundId === AppState.activeRoundId) {
+        let raw;
+        try { raw = localStorage.getItem(GOLF_APP_STATE_KEY); } catch { /* write handles storage failure below */ }
+        if (onHide && raw !== null && raw !== lastSnapshot) return;
+        let disk;
+        try { disk = JSON.parse(raw); } catch { /* recover an unreadable key on the next edit */ }
+        if (fromPeer && (!disk || raw === lastSnapshot)) return;
+        const players = AppState.liveRoundGroups;
+        const sameCard = card => card?.activeRoundId === AppState.activeRoundId
+            && card.liveRoundGroups?.length === players.length
+            && players.every((p, i) => p.uid === card.liveRoundGroups[i]?.uid);
+        if (sameCard(previous) && players.some(p => p.uid === AppState.currentUser?.uid)) {
+            if (disk && !sameCard(disk)) return;
+            const { merged, revisions, repair, notices } = reconcileScores(previous, players, disk || previous);
+            if (Object.keys(revisions).length) stateToSave.scoreRevisions = revisions;
+            if (notices.length) {
+                hydrating = true;
+                try {
+                    mutateList('liveRoundGroups', list => list.splice(0, list.length, ...merged));
+                    stateToSave.liveRoundGroups = AppState.liveRoundGroups;
+                    showPeerChanges(notices);
+                } finally { hydrating = false; }
+            }
+            if (fromPeer && !repair) {
+                // Adopt scores without publishing this tab's cursor over the scorer's.
+                lastSnapshot = JSON.stringify(stateToSave);
+                return;
+            }
+            if (fromPeer) Object.assign(stateToSave, disk, { liveRoundGroups: merged, scoreRevisions: revisions });
+        } else if (fromPeer) return;
+    }
 
     // F-14: this write was bare, and it runs inside a stateChange listener —
     // a QuotaExceededError here is swallowed by dispatchEvent, so the round
@@ -340,6 +374,32 @@ export function presentRestoredRound(uid) {
     // Global override for AI Coach redirects
     window.isRestoringRound = true;
 }
+
+let noticeTimer;
+function showPeerChanges(notices) {
+    loadHole();
+    const modal = document.getElementById('oc-finish-modal');
+    const choice = document.getElementById('oc-finish-holes');
+    if (choice && modal && !modal.classList.contains('hidden')) {
+        const selected = choice.value;
+        openFinishModal();
+        choice.value = selected;
+        choice.onchange();
+    }
+    const note = document.getElementById('oc-score-change');
+    if (!note) return;
+    note.textContent = `Another tab · ${notices.join('. ')}`;
+    note.classList.remove('hidden');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => note.classList.add('hidden'), 8000);
+}
+
+window.addEventListener('storage', event => {
+    if (event.key === GOLF_APP_STATE_KEY && event.newValue && lastSnapshot && AppState.activeRoundId) {
+        // Re-read the winner. Several older events may still be in flight.
+        saveRoundState({ fromPeer: true });
+    }
+});
 
 // F-13 belt and braces: a phone that backgrounds or kills the tab fires
 // pagehide/visibilitychange and nothing else — no unload, no stateChange. A

@@ -242,3 +242,46 @@ describe('F-13 score taps reach localStorage', () => {
         vi.restoreAllMocks();
     });
 });
+
+describe('two live scorers', () => {
+    beforeEach(() => {
+        AppState.activeRoundId = null;
+        localStorage.clear();
+        document.body.innerHTML = '<div id="oc-group-scores"></div><p id="oc-score-change"></p>';
+        startRound();
+        loadHole();
+    });
+
+    it('a stale navigation cannot publish an old score before the storage event arrives', () => {
+        const peer = snapshot();
+        peer.liveRoundGroups[0].scores = { 1: 5 };
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        AppState.currentHole = 2;
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: 5 });
+        expect(AppState.liveRoundGroups[0].scores).toEqual({ 1: 5 });
+    });
+
+    it('repairs simultaneous writes on different holes even if neither read the other', () => {
+        const peer = snapshot();
+        document.querySelector('.btn-grid-par').click();
+        peer.liveRoundGroups[0].scores = { 2: 3 };
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify(peer) }));
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: 4, 2: 3 });
+        expect(AppState.liveRoundGroups[0].scores).toEqual({ 1: 4, 2: 3 });
+    });
+
+    it('takes the last stored score on a tie and ignores delayed events and foreign rosters', () => {
+        document.querySelector('.btn-grid-par').click();
+        const stale = localStorage.getItem(KEY);
+        const peer = snapshot();
+        peer.liveRoundGroups[0].scores = { 1: 3 };
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: stale }));
+        expect(document.querySelector('.oc-score-value').textContent).toBe('3');
+        peer.liveRoundGroups[0].uid = 'stranger';
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify(peer) }));
+        expect(AppState.liveRoundGroups[0].uid).toBe('u1');
+    });
+});
