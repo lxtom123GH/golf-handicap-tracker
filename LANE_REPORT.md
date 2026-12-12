@@ -1,82 +1,68 @@
-# Interrupted West nines · 12 December 2026
+# West nine concurrency · 12 December 2026
 
-**PROVEN** · **18/18 sessions passed** in 3.4 minutes on `98566a0` with `npm run test:replay -- --workers=4` and no concurrent browser suite. The pair and foursome supplied **106 distinct event boundaries**. Eight interruptions per boundary across 16 sessions gave **848 interruptions**. With both uninterrupted controls the bench checked **954 events** and read back **54 saved cards** from the local Firestore emulator. See `matrix3.log` and `tests/e2e/replay/rounds.bench.js:17–101`.
+**PROVEN** · **25/25 replays passed with four workers** on `f00795a` (`final-25.log:196,26631`). Before the fixes, an offline save could silently replace an online card, active tabs lost scores, overlapping Add handlers created two guests and an outgoing worker could restart during handoff. The reproductions below separate these defects from the unverified triggers of the two historical incidents. Base `33fcdef` on `astra/golf-concurrency-1212`. Read the previous report with `git show 33fcdef:LANE_REPORT.md`.
 
-**PROVEN** · The bench exposed a lost shot on restore, stale tabs rolling back scores, and a map shot missing from the emulator after a crash. The fixes and their individual regression tests are listed below. The final run includes all previously failing scenarios. One earlier run showed an extra guest. The cause remains unknown.
+## Which score counts
 
-## Running the bench
+**PROVEN** · Between devices the last **server-accepted card per golfer** wins, including a queued offline save. The winner supplies all holes and totals together. Each direct live submission retains its hole scores and putts under a unique key in the same WHS document. Both open lockers distinguish “This save” from “Another save” with the changed values. The scoring record keeps the comparison after reload. Identical scores stay quiet. See `src/oncourse.js:1870–1904,2211–2222`, `src/score-versions.js:1–26` and `src/ui.js:382,407`.
 
-**PROVEN** · Work started on `astra/golf-replay-1212` at `c2713c0`. Read the previous report with `git show c2713c0:LANE_REPORT.md`. The opt-in runner inherits the phone profile, localhost preview, demo-only Auth and Firestore emulators, external network blocks and refusal to reuse servers. See `package.json:19`, `playwright.replay.config.js:4–14`, `playwright.config.js:29–43,63–78,115–128` and `scripts/run-e2e-isolated.mjs:15–48`.
+**PROVEN** · The two Chromium contexts sign in separately as the same golfer. The replay copies the live localStorage snapshot once to start from the same real West nine. The contexts then have independent caches, workers and queues. Both tap on hole 9 from par 3, one to 4 and one to 2. The online case submits both together and checks both screens against the emulator winner. Offline, 2 queues first with no server card, 4 lands, then 2 wins on reconnect. Both backups, drained queues, one matching document, both versions and reloaded history are checked. See `tests/e2e/replay/concurrency.bench.js:8–93` and `queue.js:5–43`.
+
+**PROVEN** · Tabs sharing storage reconcile changes per golfer, hole and field for matching round IDs and rosters. Local edits advance the revision. Equal revisions take the value actually in storage. A surviving tab repairs missing independent edits. The scorer sees the peer's change and keeps their own position. Corrections to 4 and back to 3, simultaneous edits to holes 8 and 9, Save, Home and peer reload are covered in `tests/e2e/replay/concurrency.bench.js:95–121`. The tie and delayed event are forced in `tests/unit/round-persistence.test.js:256–287`.
+
+| Fix and proof | Before | After |
+| --- | --- | --- |
+| **PROVEN** · `581ba6f`, `44bdbb2` · Version direct writes and watch server confirmations until cleanup or another Save. | `33fcdef:src/oncourse.js:2166–2183` replaced the document. Both callers reported success. Neither retained the other card in WHS. Both replays failed with zero versions, winners 4 and 2 (`before-devices.log:80–150`). | 2/2 passed at two workers (`after-devices.log:85`). The write and history tests went from two failures to passing (`before-versions.log`, `after-versions.log`, `tests/unit/rejected-save.test.js:396–410`, `tests/unit/rounds-history.test.js:226–244`). |
+| **PROVEN** · `810b142` · Re-read storage on edits and peer notifications. Apply via `mutateList`. | The old hide guard left active edits unprotected (`33fcdef:src/persistence.js:162–188,350–373`). The peer showed 3 instead of 4. Three unit failures covered navigation, independent holes and equal revisions (`before-tabs.log:91–95`, `before-live.log:103–162`). | `src/round-tabs.js:1–42`, `src/persistence.js:180–212,391–420`. Focused suite 48/48 (`after-live.log`). |
+| **PROVEN** · `b8b2a89` · Mark an explicit close and retire the same card in peers. Preserve missing-key recovery. | A hide restored a closed card (`before-close.log:33`). | 6/6 tab replays at three workers (`tabs-debug.log:2842`). See `src/persistence.js:185,220–225,286–298,409–415`, `tests/unit/round-persistence.test.js:289–297`. |
+| **PROVEN** · `4ebf983` · Reconcile immediately before calculating Save totals. | A peer had written 5 but Save sent 4 before the event arrived (`before-save-edge.log:37–53`). | 50/50 focused checks (`after-save-edge.log`, `src/oncourse.js:1980–1987`, `tests/unit/rejected-save.test.js:412–422`). |
+| **PROVEN** · `f00795a` · Home warns and leaves the live copy intact if a peer edited it after Save. | Home erased the peer's new 4 (`before-late.log:77–78`). | Both tab scenarios passed 3/3 each at three workers. The peer could still save the 4 and see the previous 3 (`after-late.log`, `src/oncourse.js:2309–2323`, `tests/e2e/replay/concurrency.bench.js:123–145`). |
+
+**PROVEN** · Manual readback during the final run used `EMU_FS_PORT=28810 node --input-type=module` with `findDocs('whs_rounds', 'courseName', course)` from `tests/e2e/helpers/emulator.js:266` and `tests/e2e/replay/rounds.js:3`. Both device cards retained 4 and 2, with a winning 2 and total 34. The late tab edit retained 3 and 4, with a winning 4 and total 36. These three were gross-only. Across **58/58 cards**, `holeScores` matched `scoreVersions[lastScoreWrite]` and the gross sum matched `totalGross` (`final-schema.log:1–4`, `all-schema.log:1–4`).
+
+## Worker handoff
+
+**PROVEN** · The old step-1 failure still had plain `/sw.js` activated after 15 s (`/tmp/replay-verify.log:97–114`). With the original app, four Playwright workers, temporary CDP tracing and some overlapping diagnostic load on separate ports, 16/18 sessions passed. Pair Save step 45 and foursome Par step 46 failed. Both new workers reached installed in 144 ms and 508 ms respectively. Both outgoing workers stopped, immediately restarted and retained control. See `before-matrix.log:114–235` and `traces.log:3725–3734,3875–3883`.
+
+**PROVEN** · Step 1 has a real timing race in Chromium. At four workers, alternate attempts added a 1.1 s burst of local manifest fetches every 2 ms. Quiet controls passed 6/6. Five of six busy starts still timed out at **65 s**. Only those five showed the outgoing worker restarting (`race.log:74–308`, `race-traces.log`, repeats 1, 3, 5 for pair and 3, 5 for four). The committed stress test at the original **15 s** deadline failed 5/6 before the fix, including all three pairs. All five failures recorded restarts. The single pass missed the race (`before-busy.log:76–112,284–290`, `tests/e2e/replay/handoff.bench.js:7–34`).
+
+**PROVEN** · `457e0ea` keeps shell validation and the immediate handoff. After two seconds it requests activation once more if this script URL is still waiting. All eight stress attempts after the change recorded restarts and passed. The traces show the old worker stopping again, becoming redundant and the candidate activating (`after-busy-before-guests.log:82–111`). The timer test failed before and all 47 worker tests passed after (`before-sw.log:10`, `after-sw.log`). See `public/sw.js:96–110`, `tests/unit/sw-first-install.test.js:118–135` and the unchanged `tests/e2e/replay/interrupt.js:64–72`.
+
+**GUESSED** · The original step-1 incident was likely the same race. Its trace does not identify the initiating request. A browser could suspend the waiting worker before the timer fires. A single retry cannot guarantee activation under continuous load.
+
+## Fifth golfer
+
+**PROVEN** · The historical failure had a fifth, distinct UID at Start, before any worker injection. See `~/.cache/golfreplay/matrix2.log:146–167`, the corresponding `matrix2-results/replay-rounds.bench.js-four-worker-phone/error-context.md:15–35,65` and `tests/e2e/replay/rounds.bench.js:40–60`. Ordinary setup with unchanged guest code produced **zero extras in 96 starts**. Temporary probes ran 12 repeats per script at five workers with eight handoffs, then 36 each at six workers with one handoff. That is 48 starts per roster and 192 Add clicks, separate from complete rounds (`probe.js`, `starts-probe.js`, `probe.log:141`, `starts.log:293`, `grep 'PROBE click' {probe,starts}-traces.log | wc -l`).
+
+**PROVEN** · Disabling Add blocked future taps but a second handler receiving the same click could still issue an independent create. Binding twice yielded two writes from one click (`before-guest.log:42`). Injecting re-entry while Jo's write was pending gave two Jos in 4/4 attempts (`after-busy-before-guests.log:114–127,246–251`). `e32c44c` checks the disabled state on entry. All four injected setups then passed, including player names and owned guest IDs. A later intentional namesake still gets a fresh ID (`after-concurrency.log:125`, `after-guest.log`, `src/modules/event-binders.js:40–52,84–85`, `src/guests.js:48–78`, `tests/unit/guests.test.js:162–179`, `tests/e2e/replay/guests.bench.js:6–24`, `driver.js:21–32`).
+
+**GUESSED** · Re-entry could explain the old extra player. The original evidence identifies neither a duplicate binding nor the guest's name. The injected click does not measure the frequency of real taps.
+
+## Verification and limits
+
+**PROVEN** · The inputs are fixed scripts. The Detailed pair starts West on 1 with Sam. The Simple four start on 8 with Sam, Jo and Lee. Fresh emulator identities vary. Scheduling is deliberately uncontrolled. See `tests/e2e/replay/rounds.js:3–36`, `playwright.replay.config.js:4–15`, `playwright.config.js:29–43,63–78,115–128` and `scripts/run-e2e-isolated.mjs:15–48`. Unless qualified, logs and temporary probes are local under `~/.cache/golf-concurrency/`. The following commands use private ports, run one browser suite at a time and suppress crash dumps.
 
 ```sh
-npm ci --no-audit --no-fund
-npx playwright install chromium --only-shell
-npm run test:replay -- --workers=4
-REPLAY_AT=2 npm run test:replay -- -g 'pair kill'
-node --input-type=module -e "import {rounds,events} from './tests/e2e/replay/rounds.js'; console.log(JSON.stringify(rounds.map(events),null,2))"
+export MISE_JAVA_VERSION=21.0.13.1+2.0.LTS
+ulimit -c 0
+npm run test:unit -- --maxWorkers=3 --testTimeout=120000 --hookTimeout=120000
+E2E_PORT_BASE=20730 npm run test:replay -- --workers=4
+E2E_PORT_BASE=21130 node scripts/run-e2e-isolated.mjs --project=phone sw-install-validation.spec.js abandon-round.spec.js sunday-nine.spec.js keperra-west-round.spec.js quick-start.spec.js offline-admission.spec.js
+npm run test:replay -- --workers=4 --repeat-each=4 -g 'busy worker|foursome setup'
+npm run test:replay -- --workers=4 --repeat-each=4 -g 'two devices|two scoring tabs|foursome setup'
+npm run test:replay -- --workers=3 --repeat-each=3 -g 'leaving the locker|two scoring tabs'
 ```
 
-**PROVEN** · A run plays a whole nine with a new verified emulator account and owned guests. By default each interrupted run repeats one fault at **every** event, including Start, each input, advances, Finish and Save. `REPLAY_AT=2` isolates the crash at step 2 while checking the whole card. The Node command prints both complete JSON logs for inspection. Setup and opening the group sheet are driver actions. See `tests/e2e/replay/driver.js:5–70` and `rounds.bench.js:17–59` in that directory.
+**PROVEN** · Unit results rose from 1,770 to **1,783 passing in 187 files** (`before-unit.log:368–369`, `edge-unit.log:368–369`). The four-worker device, scoring-tab and guest repeat passed **16/16** (`after-concurrency.log:66–125`). The earlier complete run passed 24/24 before the late-edit case (`full.log:123`).
 
-**PROVEN** · Edit the rows in `tests/e2e/replay/rounds.js:7–36` to change the scripts. Each row is a hole in playing order and each column is a golfer. Lines 38–98 expand the inputs into an event log with independent expected snapshots. Playwright attaches `events.json` to each run for reporters that retain attachments. The first mismatch stops that run and prints the step (from 1), action, player (from 0) when applicable, hole and assertion diff. `tests/unit/replay.test.js:4–33` pins the cards and first-error behavior.
+**PROVEN** · The final matrix included seven new cases and all 18 original sessions. The latter checked 954 events and 848 interruptions including 45 pair and 61 foursome worker changes (`grep -E 'passed [0-9]+ events' final-25.log`, `tests/e2e/replay/rounds.bench.js:17–101`). Both additional busy starts recorded restarts (`final-25.log:3151–3157`). The phone checks passed **13/13** for abandon, West, offline admission, quick start, Sunday nines and both rejected shell updates (`verified-ui.log:67–83`).
 
-**PROVEN** · The Detailed pair starts on hole 1, draws Actual on physical 19, uses Par, +, − and putts, and finishes on 38 and 37. The Simple foursome starts on 8, wraps through 9 to 1 and finishes on 36, 38, 38 and 36. The runner compares all players' score keys and putts before and after each interruption, checks the hole, map, shot chain and UI, then verifies the backup and one emulator document per golfer including every hole and total. The read-only queue check uses the installed Firestore SDK's IndexedDB mutation store. It verifies offline shot and round writes before and after interruption and checks for an empty round/shot queue online. See `tests/e2e/replay/rounds.bench.js:43–99`, `queue.js:5–43` and `src/firebase-config.js:85–90,105–118`. The app's live card remains in localStorage.
+**PROVEN** · Startup failures were excluded from replay counts. A diagnostic copy lost its generated config during overlapping launches. Other attempts exited before tests, including an occupied Firestore port. Isolated reruns succeeded (`fixed.log:116,256`, `retry-probe.log:125`, `verified.log`, `final-25.log`). A separate local server setting every asset to `no-store` timed out on cold install. The `no-cache` control activated (`trial/cold.mjs:6–31`, `cold-no-store.log`, `cold-no-cache.log`). This is outside the measured handoff with a completed install. Hosting explicitly assigns `no-store` to `/version.json` (`firebase.json:39–43`).
 
-## Failures and repairs
+**PROVEN** · No remaining local test blocker. The tests cover Chromium, one build with changing worker URLs, the demo emulators and a one-time copy of a live card. They leave physical devices, mixed builds and production unverified. Devices reconcile on Save. There is no cross-device live merge or version archive for shot chains, competition submissions or partner approvals. Each direct submission adds a hole array to the document. No legacy backfill is performed (`src/oncourse.js:2190–2237,2267–2298`, `tests/e2e/replay/concurrency.bench.js:24–93`). `git diff --check 33fcdef..f00795a` passed. The diff for auth, Firebase config, rules and the worker assertion is empty.
 
-**PROVEN** · Both controls passed on the original app. An earlier launcher exited before running tests. In the first three interrupted pair trials, the reader tab lost the score at step 2 and the reload and kill trials first detected the lost shot at step 3. Waiting for the restored hub before reading storage exposed the missing shot one event earlier. See `control{,2}.log`, `interrupt.log`, `before-fixes.log` and `tests/e2e/replay/interrupt.js:92–97`.
+## Decisions for Alex
 
-**PROVEN** · With the original app and bench at `6000886`, `npm run test:replay -- --workers=4 -g 'pair (reload|kill|two-tabs)|four two-tabs'` failed 4/4 at step 2. After `d1c45fd` and `29138c0`, the same four runs with `REPLAY_AT=2` passed. Four pair checks of the control and one interruption per reload, kill and offline run also passed (`queue-smoke.log`). The first full matrix at `8e1a151` with five workers passed **15/18**. The table gives the first divergence for each affected session in those runs.
-
-| First divergence | Evidence and fix |
-| --- | --- |
-| Pair reload and kill, step 2. The current shot list lost shot 1 on physical 19. | `d1c45fd` keeps shots matching the approved golfer, round and hole on first render, then clears on navigation. See `src/oncourse.js:341–355` and `tests/unit/storage-resilience.test.js:119–132`. |
-| Second tab, step 2. The second tab erased a stroke on hole 1 for the pair and a Par of 4 on hole 8 for the foursome. | `29138c0` stops writes during hydration and checks for a newer snapshot on hide. See `src/persistence.js:10–16,217–242,359–373` and `tests/unit/round-persistence.test.js:205–224`. |
-| Full matrix, second tab. Pair step 25 lost Sam's 5 on hole 5. Foursome step 4 rolled Sam's 5 back to 4 on hole 8. | A diagnostic rerun passed the pair and caught the foursome’s peer writing its old 3 twice after a 4 on hole 9, step 10 (`diag/tabprobe.log:140–189`). `5a89303` skips unchanged hide writes even when the peer still reads the old value. Missing-key recovery and quota retries remain. See `src/persistence.js:182–208,347–353` and `tests/unit/round-persistence.test.js:225–244`. |
-| Full matrix, pair kill, step 2. The local score and shot survived, but the emulator returned no shot within 10 seconds. | `259603b` waits for a cache-only read before confirming the map shot. The stroke is immediate and the cloud write remains asynchronous. Cache failure keeps Undo and warns the golfer. The driver now waits for the logged message as well as the drawing tool disarming. See `src/modules/score-input.js:1453,1659–1671`, `src/modules/play-mode.js:716–736`, `tests/unit/quick-log-save.test.js:79–101` and `tests/e2e/replay/driver.js:54–65`. |
-
-**GUESSED** · The renderer likely crashed before the local transaction finished. The readback cannot establish the exact instant.
-
-**PROVEN** · The installed SDK schedules writes and cache reads on the same async queue (`node_modules/@firebase/firestore/dist/common-091f2944.esm.js:18532–18549,18666–18669`).
-
-**PROVEN** · The second matrix (`2b4a32c`, five workers) passed **16/18** including every previously failing scenario. Both failures occurred in the worker runs. The pair timed out waiting 15 s for the new worker after Sam’s + on hole 6, step 29. The foursome had five players at Start on hole 8, step 1, before the first worker change. `98566a0` adds checks for each guest added and the emulator guest list, and reports the controller URL and state on timeout. The deadline remains 15 s. See `matrix2.log`, `tests/e2e/replay/driver.js:21–32` and `interrupt.js:64–72`.
-
-**PROVEN** · After the final matrix, `REPLAY_AT=29 npm run test:replay -- -g worker --workers=3 --repeat-each=3` passed **6/6** with new accounts (`workers-recheck.log`). Each trial included guest setup, a worker change at step 29 and all checks through Save. These runs are separate from the 848 interruptions above.
-
-**GUESSED** · Heavy concurrent I/O could explain the activation timeout. The extra guest’s origin remains unknown. Neither failure establishes a defect in the service worker or guest code.
-
-## Verification
-
-**PROVEN** · The Chromium phone profile runs the interruptions defined in `tests/e2e/replay/interrupt.js:3–97` and `rounds.bench.js:29–64`. Each cell gives boundaries passed over boundaries attempted in one continuous session. Checks after a reload wait for the approved round screen. At Save, the reload, kill, offline and quota runs all check queued cards offline before reconnecting.
-
-| Scenario | Pair | Four | Interruption |
-| --- | ---: | ---: | --- |
-| `kill` | 45/45 | 61/61 | Chromium renderer crash via CDP and a new page in the same context |
-| `offline` | 45/45 | 61/61 | Network off, reload served by the worker, reconnect |
-| `two-tabs` | 45/45 | 61/61 | Same account in a second tab, reloaded after the scorer's next actions |
-| `reload` | 45/45 | 61/61 | Browser reload |
-| `worker` | 45/45 | 61/61 | New script URL in the same scope, wait for the new active controller |
-| `gps-timeout` | 45/45 | 61/61 | Error code 3 on the cold GPS watch, verify retry remains possible |
-| `gps-denied` | 45/45 | 61/61 | Error code 1, verify stop and retry the watch for the next fault |
-| `quota` | 45/45 | 61/61 | Fail the first live write. At Finish simulate a missing key and hide. At Save reject every backup write and verify the warning |
-| `control` | 45/45 | 61/61 | Same inputs without interruptions |
-
-**PROVEN** · `npm run test:unit -- --maxWorkers=3 --testTimeout=120000 --hookTimeout=120000` passed 1,761 tests in 186 files before and 1,770 in 187 files after. The regression tests for shot retention, the stale tab, redundant writes and local shot confirmation each failed before their fixes. A final `npx vitest run --maxWorkers=3 tests/unit/{contracts,e2e-demo-safety,replay,storage-resilience,round-persistence,quick-log-save}.test.js` on `98566a0` passed 57/57 (`recheck-unit.log`).
-
-**PROVEN** · The disk quota on `/tmp` prevented an earlier run from starting tests. I used Java 21, Chromium headless shell 149 and `TMPDIR=$HOME/.cache/golfreplay`, switching temporary browser and Java files to a private directory under `/dev/shm` for the isolated reruns. I used `ulimit -c 0` during crash testing to avoid core dumps.
-
-**PROVEN** · `node scripts/run-e2e-isolated.mjs --project=phone keperra-west-round.spec.js sunday-nine.spec.js mapless-shot.spec.js one-tap-logging.spec.js offline-admission.spec.js` passed **11/11 before** and **11/11 after** in isolation (`E2E_PORT_BASE=35000` after). These include mapless scoring, one-tap Undo and three offline admission refusals. Both launchers ran `npm run build` with Vite’s large-chunk warning.
-
-**PROVEN** · An intervening phone run alongside the second matrix passed **9/11** on a `git checkout-index` copy with matching source (`diff -qr`, stamp `local`, `E2E_PORT_BASE=33000`). West GPS showed 351 m instead of 383 m. The one-tap check saw 0 instead of 1 and the screenshot said “GPS lost” with a prompt to draw. See `tests/e2e/keperra-west-round.spec.js:76,147`, `tests/e2e/one-tap-logging.spec.js:175–176`, `src/modules/play-mode.js:625–627` and `src/quick-log.js:85–89`. Neither test was changed.
-
-**PROVEN** · Local evidence under `~/.cache/golfreplay/` includes `west-events.json`, `{before,final}-unit.log`, `before-{shot,tabs,race,ack}.log`, `before-ui.log`, `ui/after-ui.log`, `regression/test-results/`, `recheck-ui.log`, `{before,after}-fixes.log`, `diag/tabprobe.log` and `matrix{1,2,3}.log`.
-
-**PROVEN** · `git diff c2713c0..98566a0 --check` passed. The diff for `src/auth-v2.js src/state.js src/firebase-config.js public/sw.js firestore.rules` is empty. Scoring still uses `mutateList` (`src/oncourse.js:447–458`, `src/modules/score-input.js:1403–1413`). Approval and ownership checks remain at `src/auth-v2.js:400–417,478–482` and `src/persistence.js:300–321`.
-
-## Limits and decisions for Alex
-
-**PROVEN** · Only local demo accounts and the browser profile were exercised. The worker installs the same build under a changed URL. GPS and quota errors are injected. The second tab reads the round and reloads after changes. Simultaneous edits, a real handset, field GPS, a device with all storage exhausted, a different deployed build and production sync remain unverified. For a shot or a Save, the crash follows the shot confirmation or the observed queued save. There is no guarantee for a kill during an unfinished input. See `driver.js:35–70`, `interrupt.js:5–96` and `rounds.bench.js:40–64` under `tests/e2e/replay/`. No outstanding blocker for the local bench.
-
-1. **GUESSED** · Keep one scorer per round until Alex decides how to resolve conflicting edits from two active tabs.
-2. **GUESSED** · Run the full matrix before releases and use `REPLAY_AT` for focused checks while editing. Recheck the queue reader when upgrading the Firestore SDK.
-3. **GUESSED** · Field-test a West nine with a real phone, a partner, a dead zone and a reopen before wider rollout.
+1. **GUESSED** · Confirm whether the last server-accepted card should remain official when an older offline edit arrives late. If that requires approval, keep one scorer per golfer until a review flow exists.
+2. **GUESSED** · Decide how long to retain submitted scores. Repeated submissions grow the document and older clients using a replacement write could erase the version map.
+3. **GUESSED** · Keep the 15 s check and repeat the busy Start test before releases. Verify a real build change and an offline return on a handset before wider rollout.
