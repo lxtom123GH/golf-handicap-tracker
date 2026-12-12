@@ -278,6 +278,9 @@ async function playAgain(setup = _cardSetup) {
     // a mixed roster.
     const binders = await import('./event-binders.js');
     if (binders.isStartRoundInFlight?.() || roundActive() || owner !== uid() || btn?.disabled) return;
+    // A Settings deletion can finish while the binder import is in flight.
+    const available = playerOptions();
+    if (setup.players.some(p => !available.has(p.uid))) return;
     if (btn) btn.disabled = true;
     try {
         applyToForm(setup);

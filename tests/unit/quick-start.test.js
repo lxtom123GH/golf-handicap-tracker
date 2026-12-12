@@ -9,9 +9,14 @@ const h = vi.hoisted(() => ({
     overlay: null,
 }));
 
-vi.mock('../../src/state.js', () => ({ AppState: h.AppState, mutateList: vi.fn() }));
+vi.mock('../../src/state.js', () => ({
+    AppState: h.AppState,
+    mutateList: (key, fn) => { const copy = [...h.AppState[key]]; fn(copy); h.AppState[key] = copy; },
+}));
 vi.mock('../../src/ui.js', () => ({ UI: h.UI, switchTab: h.switchTab }));
 vi.mock('../../src/dates.js', () => ({ localToday: () => '2026-10-06' }));
+vi.mock('../../src/whs.js', () => ({ calculateDailyHandicap: vi.fn() }));
+vi.mock('../../src/guests.js', () => ({ listGuests: vi.fn(), deleteGuest: vi.fn() }));
 vi.mock('../../src/modules/event-binders.js', () => ({
     runStartRound: (...a) => h.start(...a),
     isStartRoundInFlight: () => h.inFlight === true,
@@ -265,16 +270,48 @@ describe('Play again card', () => {
         }
     });
 
-    it('drops a guest who has since been deleted', async () => {
+    it.each(['btn-home-play', 'btn-oc-play-again'])('drops a guest deleted in Settings before replay via %s', async button => {
+        buildHome();
         remember();
-        document.querySelector('option[value="guest_sam"]').remove();
+        h.AppState.viewingPlayerId = 'me';
+        h.AppState.liveRoundGroups = [{ uid: 'me' }, { uid: 'guest_sam' }];
         h.UI.ocPlayerSelect.dataset.ready = '1';
         const m = await freshModule();
         m.initQuickStart();
-        expect(document.getElementById('oc-quick-start-players').textContent).toBe('Players: Just you');
-        document.getElementById('btn-oc-play-again').click();
-        await settle();
+        expect(document.getElementById('home-players').textContent).toContain('Sam');
+
+        document.body.insertAdjacentHTML('beforeend', '<ul id="settings-guests-list"></ul><p id="settings-guests-status"></p>');
+        const { listGuests, deleteGuest } = await import('../../src/guests.js');
+        listGuests.mockResolvedValueOnce([{ uid: 'guest_sam', name: 'Sam' }]).mockResolvedValue([]);
+        const { bindGuestManager } = await vi.importActual('../../src/modules/event-binders.js');
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        bindGuestManager();
+        await vi.dynamicImportSettled();
+        document.querySelector('.guest-delete-btn').click();
+        await vi.dynamicImportSettled();
+        expect(deleteGuest).toHaveBeenCalledWith('guest_sam');
+        expect(document.getElementById('settings-guests-status').textContent).toBe('Sam deleted.');
+        expect(document.querySelector('option[value="guest_sam"]')).toBeNull();
         expect(h.AppState.liveRoundGroups.map(p => p.uid)).toEqual(['me']);
+        expect(document.getElementById('home-players').textContent).toBe('Just you');
+        expect(document.getElementById('oc-quick-start-players').textContent).toBe('Players: Just you');
+        document.getElementById(button).click();
+        await vi.dynamicImportSettled();
+        expect(h.start).toHaveBeenCalledOnce();
+        expect(h.AppState.liveRoundGroups.map(p => p.uid)).toEqual(['me']);
+    });
+
+    it('leaves the roster alone if the guest disappears while Play again loads the binders', async () => {
+        remember();
+        h.UI.ocPlayerSelect.dataset.ready = '1';
+        const m = await freshModule();
+        m.initQuickStart();
+        document.getElementById('btn-oc-play-again').click();
+        document.querySelector('option[value="guest_sam"]').remove();
+        document.dispatchEvent(new CustomEvent('oc-players-ready'));
+        await vi.dynamicImportSettled();
+        expect(h.start).not.toHaveBeenCalled();
+        expect(h.AppState.liveRoundGroups).toEqual([]);
     });
 
     it('falls back silently to the normal form when the remembered course is gone', async () => {

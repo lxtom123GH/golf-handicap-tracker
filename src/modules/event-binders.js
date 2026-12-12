@@ -134,6 +134,16 @@ export function bindGuestManager() {
         try {
             const { deleteGuest } = await import('../guests.js');
             await deleteGuest(uid);
+            // Home and Play again validate against the on-course picker.
+            // Drop only this identity, and never edit a live card here.
+            for (const option of Array.from(UI.ocPlayerSelect?.options || [])) {
+                if (option.value === uid) option.remove();
+            }
+            if (!AppState.activeRoundId && !document.body.classList.contains('round-active')) {
+                const index = AppState.liveRoundGroups.findIndex(p => p.uid === uid);
+                if (index >= 0) mutateList('liveRoundGroups', players => players.splice(index, 1));
+            }
+            document.dispatchEvent(new CustomEvent('oc-players-ready'));
             say(`${name} deleted.`);
             await render();
         } catch (err) {
