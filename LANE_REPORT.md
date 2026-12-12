@@ -13,3 +13,9 @@
 **PROVEN** — `src/hole-overlay.js:20,42–64` imports the existing course file. On download failure West has **9/9** mapped holes, up from **0/9**. The next load retries. Other clubs still allow mapless play. The compact JSON measures 6,441 bytes with Node's `gzipSync(JSON.stringify(JSON.parse(readFileSync('public/courses/keperra.json'))))`. This measures the geometry file, not the app's transfer size. No aerial images or new holes were added.
 
 **PROVEN** — `public/sw.js:26–41,126–140` validates cached and refreshed course responses. A 200 HTML page, malformed JSON or empty geometry cannot replace a valid course. `npx vitest run tests/unit/keperra-offline.test.js tests/unit/sw-course-refresh.test.js tests/unit/gps-course-greens.test.js tests/unit/round-hole-mapper.test.js` passed all 18 tests.
+
+### 3. Play or resume from Home · `808610c`
+
+**PROVEN** — PLAY GOLF uses the Handicap dashboard (`index.html:1707–1718`). It shows the latest eligible setup for the signed-in golfer, the group, tee, length, start hole and available map count. During a round, More → Home offers Resume round. The button returns to the live round without starting another one. See `src/modules/quick-start.js:76–85,109–162,268–313` and `src/oncourse.js:1719–1725`.
+
+**PROVEN** — The original setup and Start path still check the roster, ratings, current account and an in-flight start. Missing or invalid stored starts default to hole 1. The category stays calculation-only (`src/handicap-category.js:1–19`). Home flags gross scoring when a category is missing and offers setup for a Daily Handicap. The original approval and ownership gates remain in `src/auth-v2.js:457–481` and `src/persistence.js:280–320`. The targeted quick-start, last-setup, start-guard, More sheet and contract suites passed 65 tests.
