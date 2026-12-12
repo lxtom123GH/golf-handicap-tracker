@@ -151,10 +151,12 @@ test('five stable synthetic screens',async({page},info)=>{
     await image(page,'01-login');
     await approved(page,info);
     await page.locator('.tab-btn[data-target="tab-whs"]').click();
+    await expect(page.locator('#btn-home-play')).toBeVisible();
     await image(page,'02-new-player-home');
     await page.locator('.tab-btn[data-target="tab-settings"]').click();
     await image(page,'05-settings');
     await setup(page,9);await image(page,'03-round-setup');
     await page.locator('#btn-oc-start').click();await expect(page.locator('#oncourse-hub')).toBeVisible();
+    await expect(page.locator('.btn-grid-par')).toBeVisible();
     await image(page,'04-scoring-hub');
 });
