@@ -127,12 +127,14 @@ export function validateSetup(setup, ctx) {
 /** Plain-English lines for the Play again card. */
 export function describeSetup(setup, courseLabel) {
     const names = setup.players.map(p => (p.isGuest ? `${p.name} (guest)` : p.name));
+    const tee = str(setup.tee);
+    const teeLabel = tee ? `${tee} tees` : 'Tee not recorded';
     let players;
     if (setup.selfIncluded) players = names.length ? ['You', ...names].join(', ') : 'Just you';
     else players = names.join(', ');
     return {
         title: courseLabel || setup.course,
-        details: `${setup.tee} tees · ${setup.holes} holes · ${setup.mode === 'detailed' ? 'Detailed' : 'Simple'}`,
+        details: `${teeLabel} · ${setup.holes} holes · ${setup.mode === 'detailed' ? 'Detailed' : 'Simple'}`,
         players,
     };
 }

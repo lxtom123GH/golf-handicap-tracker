@@ -1626,6 +1626,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
  */
 export async function quickLogShot({ actual, intended = null, frame, slug, physical, club = null, startXY = null, greenXY = null, finishFix = null } = {}) {
     if (!AppState.currentUser || !AppState.activeRoundId || !frame) return null;
+    if (slug !== courseSlugFor(AppState.currentRoundCourseName) || physical !== roundPhysicalHole(AppState)) return null;
     if (!Array.isArray(actual) || actual.length < 2) return null;
     // An open wizard owns AppState.currentShotData: never write under it.
     if (document.body.classList.contains('active-wizard-mode')) return null;

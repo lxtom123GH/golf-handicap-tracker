@@ -23,6 +23,33 @@ function validShellResponse(path, res) {
     return res.ok && res.type === 'basic' && validType;
 }
 
+// This classic worker runs outside the Vite bundle. Keep in sync with
+// src/hole-overlay.js, tested together in sw-course-refresh.test.js.
+function usableOverlay(data) {
+    const latLon = (lat, lon) => Number.isFinite(lat) && Math.abs(lat) < 90
+        && Number.isFinite(lon) && Math.abs(lon) <= 180;
+    const point = p => latLon(p?.lat, p?.lon);
+    const pair = p => Array.isArray(p) && latLon(p[1], p[0]); // GeoJSON is [lon, lat]
+    const list = (a, valid, min = 0) => Array.isArray(a) && a.length >= min && a.every(valid);
+    const feature = f => {
+        if (typeof f?.properties?.golf !== 'string') return false;
+        const { type, coordinates } = f.geometry || {};
+        if (type === 'Point') return pair(coordinates);
+        if (type === 'LineString') return list(coordinates, pair, 2);
+        return type === 'Polygon' && list(coordinates, ring => list(ring, pair, 3), 1);
+    };
+    const fairway = p => point(p) && (p.widthM == null || (Number.isFinite(p.widthM) && p.widthM > 0));
+    const imagery = img => img == null || (typeof img.url === 'string'
+        && list(img.extent3857, Number.isFinite, 4) && img.extent3857.length === 4
+        && img.extent3857[0] < img.extent3857[2] && img.extent3857[1] < img.extent3857[3]);
+    const holes = Object.entries(data?.holes || {});
+    return imagery(data?.contextImagery) && !Array.isArray(data?.holes) && holes.length > 0
+        && holes.every(([key, h]) => /^[1-9]\d*$/.test(key) && point(h?.tee) && point(h.green?.centre)
+            && (h.green.front == null || point(h.green.front)) && (h.green.back == null || point(h.green.back))
+            && (h.line == null || list(h.line, point)) && (h.fairwayLine == null || list(h.fairwayLine, fairway))
+            && (h.features == null || list(h.features.features, feature)) && imagery(h.imagery));
+}
+
 async function validCourseResponse(path, res) {
     if (!res?.ok || res.type !== 'basic') return false;
     const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
@@ -31,11 +58,7 @@ async function validCourseResponse(path, res) {
     try {
         // Hosting can answer a missing file with 200 HTML. Also reject
         // malformed JSON and empty or unusable course data.
-        const data = await res.clone().json();
-        const point = p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
-        const holes = Object.entries(data?.holes || {});
-        return holes.length > 0 && holes.every(([key, h]) =>
-            Number(key) > 0 && point(h?.tee) && point(h.green?.centre));
+        return usableOverlay(await res.clone().json());
     } catch { return false; }
 }
 

@@ -62,7 +62,7 @@ describe('F-13 score taps reach localStorage', () => {
         document.body.innerHTML = `
             <div id="oc-hole-display"></div>
             <div id="oc-par-display"></div>
-            <select id="oc-par-select"></select>
+            <select id="oc-par-select"><option>3</option><option>4</option><option>5</option></select>
             <div id="oc-group-scores"></div>
             <button id="btn-oc-prev-hole"></button>
             <button id="btn-oc-next-hole"></button>
@@ -97,6 +97,25 @@ describe('F-13 score taps reach localStorage', () => {
         loadHole();
         document.querySelector('.btn-grid-par').click();
         expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: par });
+    });
+
+    it('persists a par edit from More and uses it for the next Par tap', () => {
+        bindHoleNav();
+        loadHole();
+        const original = AppState.currentCoursePars;
+        const select = document.getElementById('oc-par-select');
+        expect(select.value).toBe('4');
+        select.value = '5';
+        select.dispatchEvent(new Event('change'));
+
+        expect(document.getElementById('oc-par-display').textContent).toBe('Par 5');
+        expect(snapshot().currentCoursePars[0]).toBe(5);
+        expect(original[0]).toBe(4);
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({});
+        const button = document.querySelector('.btn-grid-par');
+        expect(button.getAttribute('aria-label')).toContain('set score to 5');
+        button.click();
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: 5 });
     });
 
     it('persists a stroke added with the + button', () => {

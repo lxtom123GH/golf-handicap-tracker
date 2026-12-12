@@ -1205,9 +1205,9 @@ body[data-active-tab="tab-insights"] .tab-btn[data-target="tab-insights"] {
    ON-COURSE FULL-SCREEN ROUND MODE
    ========================================== */
 
-/* When a round is active, hide the status bar and tabs */
+/* Keep the route back to the round on Home, Insights and other tabs. */
 body.round-active .player-management-bar:first-of-type,
-body.round-active .tabs-container {
+body.round-active[data-active-tab="tab-oncourse"] .tabs-container {
     display: none !important;
 }
 

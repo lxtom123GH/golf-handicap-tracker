@@ -5,11 +5,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const h = vi.hoisted(() => ({
     AppState: {},
     UI: {},
+    switchTab: vi.fn(),
     overlay: null,
 }));
 
 vi.mock('../../src/state.js', () => ({ AppState: h.AppState, mutateList: vi.fn() }));
-vi.mock('../../src/ui.js', () => ({ UI: h.UI }));
+vi.mock('../../src/ui.js', () => ({ UI: h.UI, switchTab: h.switchTab }));
 vi.mock('../../src/dates.js', () => ({ localToday: () => '2026-10-06' }));
 vi.mock('../../src/modules/event-binders.js', () => ({
     runStartRound: (...a) => h.start(...a),
@@ -99,6 +100,7 @@ beforeEach(() => {
         currentTrackingMode: 'simple', currentRoundHoles: 9, liveRoundGroups: [], roundSelfOptOut: false,
     });
     for (const k of Object.keys(h.UI)) delete h.UI[k];
+    h.switchTab.mockClear();
     localStorage.clear();
     h.overlay = {
         name: 'Keperra Country Golf Club',
@@ -119,12 +121,78 @@ const remember = (over = {}) => recordSetup(localStorage, 'me', {
     players: [{ uid: 'guest_sam', name: 'Sam', isGuest: true }], selfIncluded: true, ...over,
 }, 1000);
 
+function buildHome() {
+    document.body.insertAdjacentHTML('beforeend', `<section id="home-play">
+        <div id="home-course"></div><div id="home-details"></div><div id="home-hole"></div><div id="home-players"></div>
+        <div id="home-maps"></div><div id="home-handicap"></div>
+        <button id="btn-home-play"></button><button id="btn-home-setup"></button></section>`);
+}
+
 describe('Play again card', () => {
-    it('Home rechecks the account, hides a pending restore and counts only available maps', async () => {
-        document.body.insertAdjacentHTML('beforeend', `<section id="home-play">
-            <div id="home-course"></div><div id="home-details"></div><div id="home-hole"></div><div id="home-players"></div>
-            <div id="home-maps"></div><div id="home-handicap"></div>
-            <button id="btn-home-play"></button><button id="btn-home-setup"></button></section>`);
+    it('resolves club holes and maps for a restored West nine without a recorded tee', async () => {
+        buildHome();
+        document.body.classList.add('round-active');
+        Object.assign(h.AppState, {
+            activeRoundId: 'legacy', currentRoundCourseName: WEST9, currentRoundTee: null,
+            currentRoundStartHole: 8, currentHole: 1, liveRoundGroups: [{ uid: 'me' }],
+        });
+        h.overlay.holes = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [19 + i, {}]));
+        const m = await freshModule();
+        m.initQuickStart();
+        await settle();
+        expect(document.getElementById('btn-home-play').textContent).toBe('Resume round');
+        expect(document.getElementById('home-hole').textContent).toBe('Hole 1 (club hole 19)');
+        expect(document.getElementById('home-maps').textContent).toBe('All 9 maps ✓');
+        expect(document.getElementById('home-details').textContent).toBe('Tee not recorded · 9 holes · Simple');
+        expect(h.AppState.currentRoundTee).toBeNull();
+    });
+
+    it('rejects a stale Home tap even when both accounts saved the same setup', async () => {
+        buildHome();
+        const [setup] = remember({ players: [] });
+        recordSetup(localStorage, 'friend1', setup, setup.savedAt);
+        h.AppState.viewingPlayerId = 'me';
+        h.UI.ocPlayerSelect.dataset.ready = '1';
+        const m = await freshModule();
+        m.initQuickStart();
+        const play = document.getElementById('btn-home-play');
+        expect(play.textContent).toBe('Start round');
+
+        // Keep the viewed player equal to the old handler's captured "me".
+        // Neither its viewing check nor its setup comparison can stop this tap.
+        h.AppState.currentUser = { uid: 'friend1' };
+        play.click();
+        await vi.dynamicImportSettled();
+        expect(h.start).not.toHaveBeenCalled();
+        expect(h.switchTab).not.toHaveBeenCalled();
+        expect(h.AppState.liveRoundGroups).toEqual([]);
+
+        h.AppState.viewingPlayerId = 'friend1';
+        m.refreshQuickStart();
+        play.click();
+        await vi.dynamicImportSettled();
+        expect(h.start).toHaveBeenCalledTimes(1);
+        expect(h.AppState.liveRoundGroups.map(p => p.uid)).toEqual(['friend1']);
+    });
+
+    it('cancels an eligible Home start when the account changes during the binder import', async () => {
+        buildHome();
+        remember();
+        h.AppState.viewingPlayerId = 'me';
+        h.UI.ocPlayerSelect.dataset.ready = '1';
+        const m = await freshModule();
+        m.initQuickStart();
+        document.getElementById('btn-home-play').click();
+        expect(h.switchTab).toHaveBeenCalledWith('tab-oncourse');
+        h.AppState.currentUser = { uid: 'friend1' };
+        h.AppState.viewingPlayerId = 'friend1';
+        await vi.dynamicImportSettled();
+        expect(h.start).not.toHaveBeenCalled();
+        expect(h.AppState.liveRoundGroups).toEqual([]);
+    });
+
+    it('Home hides another player’s card or a pending restore and counts only available maps', async () => {
+        buildHome();
         remember({ course: WEST9, holes: 9, startHole: 10 });
         h.AppState.viewingPlayerId = 'me';
         h.UI.ocPlayerSelect.dataset.ready = '1';
@@ -135,8 +203,6 @@ describe('Play again card', () => {
         expect(card.textContent).toContain('Start hole 1 (club hole 19)');
         expect(card.textContent).toContain('1 of 9 maps available');
         h.AppState.currentUser = { uid: 'other' };
-        document.getElementById('btn-home-play').click();
-        expect(h.start).not.toHaveBeenCalled();
         m.refreshQuickStart();
         expect(card.classList.contains('hidden')).toBe(true);
         h.AppState.viewingPlayerId = 'other';

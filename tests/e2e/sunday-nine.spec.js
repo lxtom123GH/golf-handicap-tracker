@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup, findDocs, seedHandicapByEmail, writeDocFields } from './helpers/emulator.js';
+import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup, findDocs, seedHandicapByEmail, seedStrategyPeriodsByEmail, writeDocFields } from './helpers/emulator.js';
 
 const west = 'Keperra – West Course (9 holes)';
 const state = page => page.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state')));
@@ -29,7 +29,8 @@ async function setUpWest(page) {
 test('Home replays West with its late start and guest, then resumes the same card', async ({ page, context }) => {
     let failures = 0;
     await context.route('**/courses/keperra.json', route => { failures++; return route.abort(); });
-    await setUpWest(page);
+    const email = await setUpWest(page);
+    await seedStrategyPeriodsByEmail(email, [{ name: 'DECADE (Fawcett)', start: '2020-01-01', end: null }]);
     const play = page.locator('#btn-home-play');
     await page.locator('#oc-start-hole').selectOption('8');
     await page.locator('#oc-guest-name').fill('Sam');
@@ -62,7 +63,12 @@ test('Home replays West with its late start and guest, then resumes the same car
     await page.locator('#btn-oc-home').click();
     await expect(play).toHaveText('Resume round');
     await expect(page.locator('#btn-home-setup')).toBeHidden();
+    await page.locator('#btn-strategy-banner-manage').click();
+    await expect(page.locator('#tab-insights')).toBeVisible();
+    await page.locator('.tab-btn[data-target="tab-whs"]').click();
+    await expect(play).toHaveText('Resume round');
     await play.click();
+    await expect(page.locator('.tabs-container')).toBeHidden();
     await expect(page.locator('.is-primary .oc-score-value')).toHaveText('1');
     expect((await state(page)).activeRoundId).toBe(first.activeRoundId);
 

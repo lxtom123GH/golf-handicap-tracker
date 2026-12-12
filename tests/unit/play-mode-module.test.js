@@ -3,6 +3,7 @@
 // round, the setting and the course map; the rail chips (GPS, Shot | Hole,
 // group, club strip, Track, Routine) work. Owner 2026-10-06, Layout A.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { loadCourseOverlay } from '../../src/hole-overlay.js';
 
 const h = vi.hoisted(() => ({
     AppState: {},
@@ -147,6 +148,36 @@ beforeEach(() => {
 });
 
 describe('play mode module', () => {
+    it('retires the West 1 map immediately during a slow retry and only logs on West 2', async () => {
+        const m = await on({ shotEntry: 'map' });
+        const old = h.mounts.at(-1);
+        expect(old.hole).toBe(h.overlay.holes[19]);
+        let finish;
+        loadCourseOverlay.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        h.AppState.currentHole = 2;
+        const pending = m.syncPlayMode();
+        const points = [[0, 0], [0, 150]];
+        $('btn-quick-actual').click();
+        old.opts.onChange({ points });
+        await vi.dynamicImportSettled();
+        expect(h.quickLogShot).not.toHaveBeenCalled();
+        expect(old.destroy).toHaveBeenCalled();
+        expect($('oc-play-map').classList.contains('hidden')).toBe(true);
+
+        finish(h.overlay);
+        await pending;
+        const current = h.mounts.at(-1);
+        expect(current.hole).toBe(h.overlay.holes[20]);
+        $('btn-quick-actual').click();
+        old.opts.onChange({ points });
+        const actual = [[0, 0], [0, 120]];
+        current.opts.onChange({ points: actual });
+        await vi.dynamicImportSettled();
+        expect(h.quickLogShot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            actual, physical: 20, frame: current.frame,
+        }));
+    });
+
     it('saves a quick draw with the geometry and club from its current hole', async () => {
         await on({ shotEntry: 'map' });
         $('btn-quick-actual').click();

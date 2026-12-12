@@ -30,7 +30,6 @@ vi.mock('../../src/oncourse.js', () => ({
     isGpsWatchActive: vi.fn(() => false),
     collectGpsBiasSample: vi.fn(async () => { }),
 }));
-vi.mock('../../src/course-data.js', () => ({ COURSE_DATA: {} }));
 vi.mock('../../src/modules/card-render.js', () => ({ renderBagButtons: vi.fn(), shortClubLabel: vi.fn((c) => c) }));
 vi.mock('../../src/modules/undo-card.js', () => ({
     showUndoCard: vi.fn((text, fn) => h.undoCards.push({ text, fn })),
@@ -75,6 +74,19 @@ afterEach(() => { AppState.shotEntry = 'both'; setWizardActive(false); });
 const base = { frame: FRAME, slug: 'keperra', physical: 10, startXY: [0, 0], greenXY: [0, 360] };
 
 describe('quickLogShot: logs a real shot without opening the wizard', () => {
+    it('refuses a stale map before scoring or writing and saves West 2 as club hole 20', async () => {
+        AppState.currentRoundCourseName = 'Keperra – West Course (9 holes)';
+        AppState.currentHole = 2;
+        const input = { ...base, actual: line(150) };
+        expect(await quickLogShot({ ...input, physical: 19 })).toBeNull();
+        expect(await quickLogShot({ ...input, physical: 20, slug: 'ashgrove' })).toBeNull();
+        expect(h.sets).toHaveLength(0);
+        expect(me().scores).toEqual({});
+        await quickLogShot({ ...input, physical: 20 });
+        expect(h.sets).toHaveLength(1);
+        expect(h.sets[0][1]).toMatchObject({ hole: 2, lineFrame: { physicalHole: 20 } });
+    });
+
     it('saves one shot document with both lines, the club and the hole frame; counts the stroke', async () => {
         const r = await quickLogShot({ ...base, actual: line(150), intended: line(160), club: '7 Iron' });
         expect(h.sets).toHaveLength(1);
@@ -190,7 +202,7 @@ describe('quickLogWanted (live AppState)', () => {
 describe('quickLogReady (one-tap logging AND a map for this hole)', () => {
     it('is true only when the course file has this hole', async () => {
         AppState.currentHole = 3;
-        loadCourseOverlay.mockResolvedValueOnce({ holes: { 3: { tee: {}, green: {} } } });
+        loadCourseOverlay.mockResolvedValueOnce({ holes: { 12: { tee: {}, green: {} } } });
         expect(await quickLogReady()).toBe(true);
         loadCourseOverlay.mockResolvedValueOnce({ holes: { 4: { tee: {}, green: {} } } });
         expect(await quickLogReady()).toBe(false);

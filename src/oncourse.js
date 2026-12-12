@@ -1782,9 +1782,8 @@ export function bindHoleNav() {
             const val = parseInt(e.target.value) || 4;
             const holeIdx = AppState.currentHole - 1;
             if (AppState.currentCoursePars) {
-                AppState.currentCoursePars[holeIdx] = val;
-                const ph = document.getElementById('oc-par-display');
-                if (ph) ph.textContent = `Par ${val}`;
+                mutateList('currentCoursePars', pars => { pars[holeIdx] = val; });
+                loadHole(); // Refresh each golfer's Par button, points and stats.
             }
         });
     }

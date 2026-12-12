@@ -25,7 +25,7 @@ import { AppState } from '../state.js';
 import { UI, switchTab } from '../ui.js';
 import { COURSE_DATA, holesForCourse, isRatableTee } from '../course-data.js';
 import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
-import { physicalHoleFor } from '../play-mode.js';
+import { physicalHoleFor, roundPhysicalHole } from '../play-mode.js';
 import { localToday } from '../dates.js';
 import { categoryForRating } from '../handicap-category.js';
 import {
@@ -127,9 +127,13 @@ function renderHome() {
     button.textContent = live ? 'Resume round' : setup ? 'Start round' : 'Set up a round';
     el('btn-home-setup').classList.toggle('hidden', live || !setup);
     const d = setup && describeSetup(setup, courseLabel(setup.course));
-    const tee = setup && COURSE_DATA[setup.course]?.[setup.tee];
+    // Use the same layout fallback as the live map, including after a
+    // legacy restore. Keep the async map count tied to this card's setup.
+    const clubHoleFor = currentHole => roundPhysicalHole({
+        currentRoundCourseName: setup.course, currentRoundTee: setup.tee, currentHole,
+    });
     const hole = live ? AppState.currentHole : setup?.startHole;
-    const clubHole = physicalHoleFor(tee, hole);
+    const clubHole = setup && clubHoleFor(hole);
     el('home-course').textContent = d ? d.title.replace(/ \((9|18) holes\)$/, '') : 'Choose your course, tee and players';
     el('home-details').textContent = d ? d.details : '';
     el('home-hole').textContent = d
@@ -155,7 +159,7 @@ function renderHome() {
         if (version !== homeVersion) return;
         let count = 0;
         for (let h = 1; h <= setup.holes; h++) {
-            if (course?.holes?.[physicalHoleFor(tee, h)]) count++;
+            if (course?.holes?.[clubHoleFor(h)]) count++;
         }
         maps.textContent = count === setup.holes ? `All ${count} maps ✓`
             : count ? `${count} of ${setup.holes} maps available` : 'Scoring available without maps';
