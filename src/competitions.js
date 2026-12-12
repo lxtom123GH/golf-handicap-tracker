@@ -4,7 +4,7 @@
 // ==========================================
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, getDocs, doc, updateDoc, deleteDoc, or } from "firebase/firestore";
-import { AppState } from './state.js';
+import { AppState, normalizeCompetitionRound } from './state.js';
 import { UI } from './ui.js';
 import { escapeHtml } from './escape.js';
 import { parseLocalDate } from './dates.js';
@@ -151,7 +151,7 @@ function listenToCompetitions() {
     );
 
     unsubscribeComps = onSnapshot(q, (snapshot) => {
-        _compDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        _compDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
         rebuildCompSelects();
         syncCreatorActions();
     });
@@ -312,7 +312,7 @@ function generateDynamicLogInputs(rulesArray) {
             <label>${escapeHtml(rule.name)}</label>
             <div style="display:flex; align-items:center;">
                 <button type="button" class="btn btn-secondary stepper-minus" aria-label="Decrease" style="font-size:1.5rem; padding:0 15px; border-radius:12px 0 0 12px; height:50px;">-</button>
-                <input type="number" class="dynamic-rule-input" data-rulename="${escapeHtml(rule.name)}" data-rulepts="${rule.pts}" value="0" style="text-align:center; border-radius:0; height:50px; flex:1;" readonly>
+                <input type="number" class="dynamic-rule-input" data-rulename="${escapeHtml(rule.name)}" data-rulepts="${escapeHtml(rule.pts)}" value="0" style="text-align:center; border-radius:0; height:50px; flex:1;" readonly>
                 <button type="button" class="btn btn-secondary stepper-plus" aria-label="Increase" style="font-size:1.5rem; padding:0 15px; border-radius:0 12px 12px 0; height:50px;">+</button>
             </div>
         `;
@@ -346,10 +346,7 @@ function listenToCompRounds(compId) {
     );
 
     unsubscribeCompRounds = onSnapshot(q, (snapshot) => {
-        AppState.currentCompRounds = [];
-        snapshot.forEach(docSnap => {
-            AppState.currentCompRounds.push({ id: docSnap.id, ...docSnap.data() });
-        });
+        AppState.currentCompRounds = snapshot.docs.map(d => normalizeCompetitionRound(d.data(), d.id));
         renderCompLeaderboard();
         renderRecentCompRounds();
     });
@@ -373,10 +370,11 @@ function renderCompLeaderboard() {
     UI.compLeaderboardHead.appendChild(trHead);
 
     // 2. Aggregate Data
-    const agg = {}; // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
+    // Both player IDs and rule names are supplied by other clients.
+    const agg = Object.create(null);
     AppState.currentCompRounds.forEach(r => {
         if (!agg[r.uid]) {
-            agg[r.uid] = { name: r.playerName, totalPoints: 0, rounds: 0, counts: {} };
+            agg[r.uid] = { name: r.playerName, totalPoints: 0, rounds: 0, counts: Object.create(null) };
             AppState.currentCompData.rules.forEach(rule => agg[r.uid].counts[rule.name] = 0);
         }
         agg[r.uid].totalPoints += r.totalPoints || 0;
@@ -460,16 +458,16 @@ function renderRecentCompRounds() {
             // Generate breakdown string
             let breakdown = '';
             if (round.ruleCounts) {
-                breakdown = Object.entries(round.ruleCounts).map(([k, v]) => `${escapeHtml(k)}:${v}`).join(', ');
+                breakdown = Object.entries(round.ruleCounts).map(([k, v]) => `${escapeHtml(k)}:${escapeHtml(v)}`).join(', ');
             }
 
             tr.innerHTML = `
                 <td>${dateStr}</td>
                 <td>${escapeHtml(round.playerName)}</td>
-                <td style="color:#16a34a; font-weight:bold;">${round.totalPoints}</td>
+                <td style="color:#16a34a; font-weight:bold;">${escapeHtml(round.totalPoints ?? '—')}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
                 <td>
-                    ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${round.id}">X</button>` : ''}
+                    ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}
                 </td>
             `;
             UI.compRecentRoundsTbody.appendChild(tr);
@@ -571,7 +569,7 @@ function bindCompetitionCreation() {
         }
         rulesListEl.innerHTML = rules.map((r, i) => `
             <div style="display:flex; justify-content:space-between; align-items:center; background:white; padding:8px 12px; border-radius:6px; border:1px solid #e2e8f0;">
-                <span><strong>${escapeHtml(r.name)}</strong>: ${r.pts} pts</span>
+                <span><strong>${escapeHtml(r.name)}</strong>: ${escapeHtml(r.pts)} pts</span>
                 <button type="button" class="btn-text del-rule" aria-label="Delete Rule" data-index="${i}" style="color:#ef4444; padding:0;">✕</button>
             </div>
         `).join('');

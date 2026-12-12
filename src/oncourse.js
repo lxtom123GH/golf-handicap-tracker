@@ -1427,8 +1427,8 @@ async function processVoiceQuery(text) {
     UI.rulesResponseCard.classList.remove('hidden');
     UI.rulesResponseContent.textContent = "Consulting Rules AI for: \"" + text + "\"...";
 
-    const mockAns = await queryRulesAI(text);
-    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${mockAns}`;
+    const answer = await queryRulesAI(text);
+    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${escapeHtml(answer)}`;
 }
 
 /**
@@ -1582,7 +1582,6 @@ async function uploadRecordedDiary() {
     try {
         const roundId = AppState.activeRoundId || `manual_${Date.now()}`;
         const url = await AudioService.uploadDiary(audioBlob, roundId);
-        console.log("Diary uploaded successfully:", url);
 
         // v6.15.0: The Handshake — persist the audioUrl to the specific round document
         if (AppState.activeRoundId && auth.currentUser) {
@@ -2465,8 +2464,8 @@ export async function runStatAnalysis() {
                 3s: ${payload.par3Avg !== null ? payload.par3Avg.toFixed(1) : 'N/A'} |
                 4s: ${payload.par4Avg !== null ? payload.par4Avg.toFixed(1) : 'N/A'} |
                 5s: ${payload.par5Avg !== null ? payload.par5Avg.toFixed(1) : 'N/A'}</p>
-            <p><strong>Primary Shape:</strong> ${payload.shotShapeTendency || 'None Recorded'}</p>
-            <p><strong>Total Penalties:</strong> ${payload.penalties}</p>
+            <p><strong>Primary Shape:</strong> ${escapeHtml(payload.shotShapeTendency || 'None Recorded')}</p>
+            <p><strong>Total Penalties:</strong> ${escapeHtml(payload.penalties)}</p>
             ${puttDiag ? `<p><strong>Putting:</strong> ${puttDiag.onLinePct !== null ? puttDiag.onLinePct + '% started on line' : ''}${puttDiag.onLinePct !== null && puttDiag.goodReadPct !== null ? ' · ' : ''}${puttDiag.goodReadPct !== null ? puttDiag.goodReadPct + '% good reads' : ''}${puttDiag.verdict === 'stroke' ? ' → work the stroke, the reads are there' : puttDiag.verdict === 'read' ? ' → work green-reading, the stroke is there' : ''}</p>` : ''}
         </div>
     `;
@@ -2507,7 +2506,7 @@ export async function runStatAnalysis() {
  */
 function renderMarkdownLite(text) {
     if (!text) return '';
-    return text
+    return escapeHtml(text)
         .replace(/^### (.+)$/gm, '<h3 style="margin:12px 0 4px; color:var(--primary-color);">$1</h3>')
         .replace(/^## (.+)$/gm, '<h2 style="margin:14px 0 4px;">$1</h2>')
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -2685,7 +2684,7 @@ function bindReviewModal() {
                     shotsHtml = `<details style="margin-top:10px; border-top:1px solid #f1f5f9; padding-top:10px;">
                         <summary style="cursor:pointer; font-size:0.85rem; color:var(--secondary-color); font-weight:600;">View Shot History (${pShots.length})</summary>
                         <div style="font-size:0.8rem; margin-top:8px; color:#475569;">
-                            ${pShots.map(s => `<div>H${s.hole} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
+                            ${pShots.map(s => `<div>H${escapeHtml(s.hole)} S${escapeHtml(s.shotNumber)}: ${escapeHtml(s.club || 'Club')} → ${escapeHtml(s.outcome || 'Result')}</div>`).join('')}
                         </div>
                     </details>`;
                 }

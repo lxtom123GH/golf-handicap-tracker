@@ -13,6 +13,27 @@ vi.mock('../../src/videos.js', () => ({ renderVideoLibrary: vi.fn() }));
 import { bindCoachTools, bindCoachDashboard } from '../../src/coach.js';
 
 describe('coach list state copy', () => {
+    it('passes the original ID to Remove without compiling an inline handler', async () => {
+        const id = "coach'one";
+        document.body.innerHTML = '<button id="btn-manage-coaches">Manage</button><div id="manage-coaches-container"><ul id="my-coaches-list"></ul></div>';
+        getDoc.mockResolvedValueOnce({ exists: () => true, data: () => ({ coaches: [id] }) });
+        const remove = vi.spyOn(window, 'removeCoach').mockResolvedValue();
+        try {
+            bindCoachTools();
+            document.getElementById('btn-manage-coaches').click();
+            const button = await vi.waitFor(() => {
+                const element = document.querySelector('#my-coaches-list button');
+                expect(element).not.toBeNull();
+                return element;
+            });
+            expect(button.hasAttribute('onclick')).toBe(false);
+            button.click();
+            expect(remove).toHaveBeenCalledWith(id);
+        } finally {
+            remove.mockRestore();
+        }
+    });
+
     it('replaces loading with a safe recovery message after a read fails', async () => {
         document.body.innerHTML='<button id="btn-manage-coaches">Manage</button><div id="manage-coaches-container"><ul id="my-coaches-list"></ul></div>';
         getDoc.mockRejectedValueOnce(new Error('SENSITIVE_DIAGNOSTIC'));
@@ -23,6 +44,30 @@ describe('coach list state copy', () => {
         expect(list.textContent).toMatch(/reopen|try again/);
         expect(list.textContent).not.toMatch(/Loading|SENSITIVE_DIAGNOSTIC/);
     });
+});
+
+it('renders player-supplied statistics as text in the coach view', async () => {
+    document.body.innerHTML = `<div id="coach-roster-list"></div><div id="coach-view-name"></div>
+        <table><tbody id="coach-whs-tbody"></tbody></table><span id="coach-view-hi"></span>
+        <span id="coach-stat-putts"></span><span id="coach-stat-fwy"></span><span id="coach-stat-gir"></span>`;
+    const markup = '<i>text</i>';
+    getDoc.mockResolvedValue({ exists: () => false });
+    getDocs.mockImplementation(async ([name]) => ({
+        forEach(fn) {
+            if (name === 'users') fn({ id: 'student', data: () => ({ displayName: 'Test', uid: 'forged' }) });
+            if (name === 'whs_rounds') fn({ id: 'r1', data: () => ({
+                adjustedGross: 80, rating: 72, slope: 113, stats: { putts: markup, gir: markup, fwy: markup },
+            }) });
+        },
+    }));
+    window.currentUserIsCoach = true;
+    bindCoachDashboard();
+    await vi.waitFor(() => expect(document.querySelector('.athlete-view-btn')).not.toBeNull());
+    document.querySelector('.athlete-view-btn').click();
+    const tbody = document.getElementById('coach-whs-tbody');
+    await vi.waitFor(() => expect(tbody.rows).toHaveLength(1));
+    expect(tbody.querySelector('i')).toBeNull();
+    expect([...tbody.rows[0].cells].slice(-3).map(td => td.textContent)).toEqual([markup, markup, markup]);
 });
 
 // PR #17 review, 13 Oct, P3 (issuecomment-6146051522).

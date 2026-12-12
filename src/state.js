@@ -164,6 +164,19 @@ const finiteNumberOrNull = (value) =>
 const objectOrEmpty = (value) =>
     value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 
+// Shared scores come from other clients. Use the snapshot ID for actions
+// and keep aggregation numeric even if a malformed row contains strings.
+export function normalizeCompetitionRound(raw, id) {
+    return {
+        ...raw,
+        id,
+        playerName: typeof raw.playerName === 'string' ? raw.playerName : '',
+        totalPoints: finiteNumberOrNull(raw.totalPoints),
+        ruleCounts: Object.fromEntries(Object.entries(objectOrEmpty(raw.ruleCounts))
+            .filter(([, value]) => Number.isFinite(value))),
+    };
+}
+
 /**
  * Normalise a raw `whs_rounds` document. The writer schema is `uid`, `course`,
  * `rating`, `slope`, `adjustedGross`, `holesPlayed`, `stats`, and `date`;

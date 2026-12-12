@@ -18,6 +18,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isCourseSlug } from './course-paths.mjs';
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const MERC_R = 6378137;
@@ -45,7 +46,7 @@ const slug = args[0];
 const opt = (name, dflt) => { const i = args.indexOf(name); return i > 0 ? Number(args[i + 1]) : dflt; };
 const PAD_M = opt('--pad', 350);   // metres of map beyond the outermost hole
 const LONG_SIDE = opt('--px', 3072);
-if (!slug) {
+if (!isCourseSlug(slug)) {
     console.error('usage: node scripts/fetch-course-context-imagery.mjs <slug> [--pad 350] [--px 3072]');
     process.exit(1);
 }

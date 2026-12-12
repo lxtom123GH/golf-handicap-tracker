@@ -166,6 +166,7 @@ describe('T3-setTimeout shared-element lifetimes', () => {
     });
 
     it('submits a completed spoken question once', async () => {
+        httpsCallable.mockReturnValueOnce(vi.fn(async () => ({ data: { answer: 'Rules answer <i>text</i>' } })));
         UI.btnVoiceRules.click();
         speech.onresult({ resultIndex: 0, results: [[{ transcript: 'Can I take relief?' }]] });
         speech.onend();
@@ -174,7 +175,8 @@ describe('T3-setTimeout shared-element lifetimes', () => {
         expect(httpsCallable.mock.results[0].value).toHaveBeenCalledWith({ query: 'Can I take relief?' });
         await Promise.resolve();
         await Promise.resolve();
-        expect(UI.rulesResponseContent.innerHTML).toContain('Rules answer');
+        expect(UI.rulesResponseContent.textContent).toContain('Rules answer <i>text</i>');
+        expect(UI.rulesResponseContent.querySelector('i')).toBeNull();
     });
 
     it('cancels a requested session before its asynchronous start event', () => {

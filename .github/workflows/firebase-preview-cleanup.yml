@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install the locked Firebase CLI before loading credentials
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Delete this PR's preview channel
         env:
           FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GOLF_HANDICAP_TRACKER_B677C }}

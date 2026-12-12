@@ -107,6 +107,27 @@ describe('approving a card', () => {
         expect(data.attestedByName).toBe('Alex');
     });
 
+    it('accepts scoring data without accepting access grants or a write destination', async () => {
+        const stats = { putts: 31, gir: 8, fwy: 6 };
+        const date = new Date('2026-01-01');
+        getDocsMock.mockResolvedValueOnce({ docs: [{
+            id: 'actual-card',
+            data: () => pending({
+                id: 'other-card', roundId: 'round_1', guestOwnerUid: MARKER,
+                visibility: 'public', audioUrl: 'other', aiSummary: {}, stats, date,
+            }),
+        }] });
+        const [card] = await listPendingForMe();
+        await approve(card);
+        const [ref, data] = setDocMock.mock.calls[0];
+        expect(ref.id).toBe(`attested_${ME}_actual-card`);
+        expect(updateDocMock.mock.calls[0][0].id).toBe('actual-card');
+        expect(data).toMatchObject({ uid: ME, adjustedGross: 84, date, stats, visibility: 'private' });
+        for (const key of ['guestOwnerUid', 'roundId', 'audioUrl', 'aiSummary']) {
+            expect(data).not.toHaveProperty(key);
+        }
+    });
+
     it('does not carry the proposal\'s own bookkeeping into the round', async () => {
         await approve(pending());
         const [, data] = setDocMock.mock.calls[0];

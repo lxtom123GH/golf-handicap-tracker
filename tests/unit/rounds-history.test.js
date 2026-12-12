@@ -135,6 +135,22 @@ describe('F-5 the scoring-record row buttons are wired', () => {
         expect(document.querySelector('.toggle-count-btn')).not.toBeNull();
         expect(document.querySelector('.del-round-btn')).not.toBeNull();
     });
+
+    it('keeps diary URLs out of the DOM and treats document IDs as data', async () => {
+        window.currentUserIsAdmin = true;
+        const id = 'card" data-extra="untrusted';
+        await renderWith([round(id, { uid: 'u2', audioUrl: '"><i>text</i>' })], { viewingSelf: false });
+        expect(document.querySelector('i, [data-extra], [data-url]')).toBeNull();
+        document.querySelector('.del-round-btn').click();
+        expect(window.deleteWhsRound).toHaveBeenCalledWith(id);
+    });
+
+    it('does not log the bearer URL returned by diary upload', () => {
+        const source = readFileSync(resolve(__dirname, '../../src/oncourse.js'), 'utf8');
+        const upload = source.split('async function uploadRecordedDiary()')[1].split('\n}')[0];
+        expect(upload).toContain('AudioService.uploadDiary');
+        expect(upload).not.toMatch(/console\.\w+\([^;]*\burl\b/);
+    });
 });
 
 describe('F-5 the scoring-record heading names the player', () => {

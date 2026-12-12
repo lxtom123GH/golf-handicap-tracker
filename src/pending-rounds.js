@@ -74,8 +74,17 @@ export async function listPendingForMe() {
         where('playerUid', '==', uid),
         where('status', '==', PENDING),
     ));
-    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    return snap.docs.map(d => ({ ...d.data(), id: d.id }));
 }
+
+// Keep in sync with the scorecard built by oncourse.js. A marker cannot
+// choose sharing settings, attach a diary, or confer guest ownership.
+const SCORECARD_FIELDS = [
+    'holeScores', 'course', 'courseName', 'rating', 'slope', 'par',
+    'adjustedGross', 'notCounting', 'notCountingReason', 'totalGross',
+    'totalScore', 'totalStableford', 'dailyHandicap', 'isLiveTracked',
+    'liveRoundsMode', 'holesPlayed', 'stats', 'totalPutts', 'date',
+];
 
 /**
  * Accept a card: write it to YOUR handicap record, then mark the proposal.
@@ -91,13 +100,15 @@ export async function approve(pending) {
     if (!pending?.id) throw new InputMessage('No card is selected. Choose a card, then try again.');
     if (pending.playerUid !== uid) throw new InputMessage('That card belongs to another player. Choose a card addressed to you.');
 
-    const {
-        id, playerUid, playerName, markerUid, markerName, status, proposedAt,
-        ...roundFields
-    } = pending;
+    const { id, markerUid, markerName } = pending;
+    const roundFields = Object.fromEntries(SCORECARD_FIELDS
+        .filter(key => Object.hasOwn(pending, key))
+        .map(key => [key, pending[key]]));
 
-    await setDoc(doc(db, 'whs_rounds', `${roundFields.roundId || id}_${uid}`), {
+    // A stable, separate ID keeps retries idempotent and protects live cards.
+    await setDoc(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
         ...roundFields,
+        visibility: 'private',
         uid,                                   // ALWAYS the approver
         attestedBy: markerUid || null,         // provenance: who marked it
         attestedByName: markerName || null,

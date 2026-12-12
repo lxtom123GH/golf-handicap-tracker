@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ users: [], updateDoc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ users: [], updateDoc: vi.fn(), deleteDoc: vi.fn() }));
 vi.mock('../../src/firebase-config.js', () => ({ db: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: (_db, name) => name,
     doc: (_db, collection, id) => ({ collection, id }),
     getDocs: async collection => ({ forEach: fn => {
         if (collection === 'users') mocks.users.forEach(u => fn({ id: u.id, data: () => u.data }));
+        if (collection === 'preapproved_emails') fn({ id: "o'brien@example.test" });
     } }),
     updateDoc: (...args) => mocks.updateDoc(...args),
-    setDoc: vi.fn(), deleteDoc: vi.fn(), addDoc: vi.fn(), serverTimestamp: vi.fn(),
+    setDoc: vi.fn(), deleteDoc: mocks.deleteDoc, addDoc: vi.fn(), serverTimestamp: vi.fn(),
 }));
 await import('../../src/admin.js');
 
@@ -45,11 +46,26 @@ describe('admin user control labels and existing handlers', () => {
         expect(inputs[0].checked).toBe(false);
         expect(inputs[1].checked).toBe(true);
         expect(inputs[2].value).toBe('700');
-        expect(inputs.map(el => el.getAttribute('onchange'))).toEqual([
-            "toggleUserApproval('test-pending', this.checked)",
-            "toggleCoachRole('test-pending', this.checked)",
-            "setVideoQuota('test-pending', this.value)",
+        expect(inputs.every(el => !el.hasAttribute('onchange'))).toBe(true);
+        inputs[0].checked = true;
+        inputs[1].checked = false;
+        inputs[2].value = '600';
+        inputs.forEach(input => input.dispatchEvent(new Event('change')));
+        const ref = { collection: 'users', id: 'test-pending' };
+        expect(mocks.updateDoc.mock.calls).toEqual([
+            [ref, { isApproved: true }],
+            [ref, { isCoach: false }],
+            [ref, { videoQuotaBytes: 600 * 1024 * 1024 }],
         ]);
+    });
+
+    it('removes an address containing a quote without an inline handler', async () => {
+        document.body.innerHTML += '<table><tbody id="admin-emails-list"></tbody></table>';
+        await window.refreshAdminDashboard();
+        const button = document.querySelector('#admin-emails-list button');
+        expect(button.hasAttribute('onclick')).toBe(false);
+        button.click();
+        expect(mocks.deleteDoc).toHaveBeenCalledWith({ collection: 'preapproved_emails', id: "o'brien@example.test" });
     });
 
     it('escapes names in text and attribute contexts', async () => {

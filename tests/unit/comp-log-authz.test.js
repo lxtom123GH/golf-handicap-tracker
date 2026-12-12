@@ -28,7 +28,9 @@ vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
 vi.mock('../../src/notifications.js', () => ({ initNotifications: vi.fn() }));
 
 import { AppState } from '../../src/state.js';
-import { canLogForOthers, _setCompDocsForTest } from '../../src/competitions.js';
+import { canLogForOthers, _setCompDocsForTest, setActiveCompetition } from '../../src/competitions.js';
+import { UI } from '../../src/ui.js';
+import { onSnapshot } from 'firebase/firestore';
 
 const OWNER = 'owner-uid';
 const MATE = 'mate-uid';
@@ -95,4 +97,41 @@ describe('F-7 canLogForOthers reads the document that has the fields', () => {
         AppState.currentUser = { uid: OWNER };
         expect(canLogForOthers(MATE)).toBe(true);
     });
+});
+
+it('keeps shared scores numeric and confines text and IDs to their own DOM fields', () => {
+    const markup = '"><i>untrusted</i>';
+    document.body.innerHTML = '<div id="comp-dynamic-inputs"></div>';
+    UI.compSelect = document.createElement('select');
+    const option = new Option('Test', 'comp');
+    option.dataset.rules = JSON.stringify([{ name: 'constructor', pts: markup }]);
+    UI.compSelect.add(option);
+    UI.logCompRoundContainer = document.createElement('div');
+    UI.logCompRoundForm = document.createElement('form');
+    UI.compLeaderboardHead = document.createElement('thead');
+    UI.compLeaderboardTbody = document.createElement('tbody');
+    UI.compRecentRoundsTbody = document.createElement('tbody');
+    AppState.currentUser = { uid: 'viewer' };
+    setActiveCompetition('comp');
+    expect(document.querySelector('.dynamic-rule-input').dataset.rulepts).toBe(markup);
+    expect(document.querySelector('i')).toBeNull();
+
+    const render = onSnapshot.mock.lastCall[1];
+    render({ docs: [
+        { id: markup, data: () => ({
+            id: 'forged', uid: 'viewer', playerName: markup,
+            totalPoints: markup, ruleCounts: { constructor: markup },
+        }) },
+        { id: 'second', data: () => ({
+            uid: 'viewer', playerName: 'Player', totalPoints: 7, ruleCounts: { constructor: 2 },
+        }) },
+    ] });
+    const recent = UI.compRecentRoundsTbody;
+    expect(recent.querySelector('i')).toBeNull();
+    expect(recent.querySelector('button').dataset.id).toBe(markup);
+    expect(recent.rows[0].cells[1].textContent).toBe(markup);
+    expect(recent.rows[0].cells[2].textContent).toBe('—');
+    expect(UI.compLeaderboardTbody.querySelector('i')).toBeNull();
+    expect(UI.compLeaderboardTbody.rows[0].cells[2].textContent).toBe('7');
+    expect(UI.compLeaderboardTbody.rows[0].cells[4].textContent).toBe('2');
 });

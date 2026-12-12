@@ -407,23 +407,20 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                     <div class="round-actions-menu">
                     ${round.audioUrl ? `
                         <button class="btn btn-secondary btn-sm play-audio-btn"
-                                data-url="${round.audioUrl}"
                                 title="Listen to Audio Diary">
                             🔊
                         </button>
                         <button class="btn btn-secondary btn-sm briefing-btn"
-                                data-id="${round.id}"
-                                data-url="${round.audioUrl}"
                                 title="AI Caddy Briefing">
                             💡
                         </button>
                     ` : ''}
                     ${(round.notCounting && excludedWhy)
                         ? `<span class="round-excluded-why">Can't count: ${escapeHtml(excludedWhy)}</span>`
-                        : !canEdit ? '' : `<button class="btn btn-secondary btn-sm toggle-count-btn" data-id="${round.id}" title="Toggle Counting Rules">
+                        : !canEdit ? '' : `<button class="btn btn-secondary btn-sm toggle-count-btn" data-id="${escapeHtml(round.id)}" title="Toggle Counting Rules">
                         ${round.notCounting ? 'Include' : 'Exclude'}
                     </button>`}
-                    ${canEdit ? `<button class="btn btn-danger btn-sm del-round-btn" aria-label="Delete Round" data-id="${round.id}">Delete</button>` : ''}
+                    ${canEdit ? `<button class="btn btn-danger btn-sm del-round-btn" aria-label="Delete Round" data-id="${escapeHtml(round.id)}">Delete</button>` : ''}
                     </div>
                   </details>` : ''}
                 </td>

@@ -28,14 +28,14 @@ window.refreshAdminDashboard = async () => {
                 <td>
                     <label class="toggle-switch admin-user-toggle">
                         <span class="admin-user-field">Approved</span>
-                        <input type="checkbox" aria-label="Approved ${userLabel}" ${data.isApproved ? 'checked' : ''} onchange="toggleUserApproval('${escapeHtml(d.id)}', this.checked)">
+                        <input type="checkbox" class="admin-approval" aria-label="Approved ${userLabel}" ${data.isApproved ? 'checked' : ''}>
                         <span class="toggle-slider"></span>
                     </label>
                 </td>
                 <td>
                     <label class="toggle-switch admin-user-toggle">
                         <span class="admin-user-field">Coach</span>
-                        <input type="checkbox" aria-label="Coach ${userLabel}" ${data.isCoach ? 'checked' : ''} onchange="toggleCoachRole('${escapeHtml(d.id)}', this.checked)">
+                        <input type="checkbox" class="admin-coach" aria-label="Coach ${userLabel}" ${data.isCoach ? 'checked' : ''}>
                         <span class="toggle-slider"></span>
                     </label>
                 </td>
@@ -43,11 +43,13 @@ window.refreshAdminDashboard = async () => {
                     <label class="admin-user-quota"><span class="admin-user-field">Video quota (MB)</span>
                     <input type="number" min="0" step="100" aria-label="Video quota (MB) for ${userLabel}"
                         value="${Number(data.videoQuotaBytes) > 0 ? Math.round(data.videoQuotaBytes / (1024 * 1024)) : 500}"
-                        style="width:80px;"
-                        onchange="setVideoQuota('${escapeHtml(d.id)}', this.value)"></label>
+                        style="width:80px;"></label>
                     <div style="font-size:0.7rem; color:var(--text-muted);">${Math.round((Number(data.videoBytesUsed) || 0) / (1024 * 1024))} MB used</div>
                 </td>
             `;
+            tr.querySelector('.admin-approval').addEventListener('change', e => window.toggleUserApproval(d.id, e.target.checked));
+            tr.querySelector('.admin-coach').addEventListener('change', e => window.toggleCoachRole(d.id, e.target.checked));
+            tr.querySelector('.admin-user-quota input').addEventListener('change', e => window.setVideoQuota(d.id, e.target.value));
             if (usersList) usersList.appendChild(tr);
         });
     } catch (e) {
@@ -93,9 +95,10 @@ async function loadPreapprovedEmails() {
             tr.innerHTML = `
                 <td style="padding: 10px;">${escapeHtml(d.id)}</td>
                 <td style="padding: 10px; text-align: right;">
-                    <button class="btn btn-danger btn-sm" onclick="removePreapprovedEmail('${escapeHtml(d.id)}')">Remove</button>
+                    <button class="btn btn-danger btn-sm">Remove</button>
                 </td>
             `;
+            tr.querySelector('button').addEventListener('click', () => window.removePreapprovedEmail(d.id));
             emailsList.appendChild(tr);
         });
     } catch (e) {

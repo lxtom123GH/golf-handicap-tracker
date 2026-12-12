@@ -1,4 +1,5 @@
 import { aiErrorMessage } from './ai-errors.js';
+import { escapeHtml } from './escape.js';
 // ==========================================
 // ai.js
 // AI Coach — Live Gemini Integration
@@ -98,7 +99,7 @@ export function bindAiGenerator() {
  * @returns {string} Sanitized HTML string for rendering.
  */
 function markdownToHtml(md) {
-    return md
+    return escapeHtml(md)
         .replace(/^### (.+)/gm, '<h3 style="margin:16px 0 6px;color:#6d28d9;">$1</h3>')
         .replace(/^## (.+)/gm, '<h2 style="margin:20px 0 8px;color:#4c1d95;border-bottom:2px solid #ede9fe;padding-bottom:6px;">$1</h2>')
         .replace(/^# (.+)/gm, '<h1 style="margin:0 0 16px;color:#3b0764;">$1</h1>')
