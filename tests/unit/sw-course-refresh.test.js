@@ -129,6 +129,24 @@ describe('course files are stale-while-revalidate', () => {
         expect(res.body).toBe('v1');
     });
 
+    it('reports a network error for invalid cached geometry offline so Keperra can fall back', async () => {
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        const cache = store.stores.values().next().value;
+        await cache.put(URL_JSON, response('{"holes":{}}'));
+        const offline = loadWorker(async () => { throw new TypeError('offline'); }, store);
+        const result = await get(offline);
+        expect(result.type).toBe('error');
+        vi.resetModules();
+        const { loadCourseOverlay } = await import('../../src/hole-overlay.js');
+        vi.stubGlobal('fetch', async () => result);
+        try {
+            expect((await loadCourseOverlay('keperra')).holes[19]).toEqual(course.holes[19]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('never replaces a good course file with a 502 or a captive portal', async () => {
         const store = makeCaches();
         await get(loadWorker(vi.fn(async () => response('v1')), store));

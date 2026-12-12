@@ -57,6 +57,13 @@ export function incompleteNine(round) {
     return incompleteNineReason(9, scored.size);
 }
 
+/** Older partial nines may have a full-card AGS that counted blank holes as wipes. */
+export function roundForDisplay(round) {
+    return incompleteNine(round)
+        ? { ...round, notCounting: true, adjustedGross: round.totalGross ?? round.adjustedGross }
+        : round;
+}
+
 /** WHS: an 18-hole score needs at least 14 holes played. */
 export const MIN_HOLES_FOR_EIGHTEEN = 14;
 

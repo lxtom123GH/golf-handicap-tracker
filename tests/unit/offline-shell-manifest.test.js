@@ -1,8 +1,15 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { offlineShellManifest } from '../../vite.config.js';
+import { assertMatchingOverlayValidators, offlineShellManifest } from '../../vite.config.js';
 
 describe('offline build inventory', () => {
+    it('checks the shipped validators and fails on missing or divergent geometry checks', () => {
+        expect(() => offlineShellManifest().buildStart()).not.toThrow();
+        const app = 'function usableOverlay(data) { return data.holes.length > 0; }';
+        expect(() => assertMatchingOverlayValidators(app, app.replace('> 0', '>= 0'))).toThrow(/usableOverlay/);
+        expect(() => assertMatchingOverlayValidators('', '')).toThrow(/usableOverlay/);
+    });
+
     it('lists all generated entry and lazy JS/CSS assets, excluding data and imagery', () => {
         const emitFile = vi.fn();
         offlineShellManifest().generateBundle.call({ emitFile }, {}, {

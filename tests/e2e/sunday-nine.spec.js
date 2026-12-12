@@ -91,7 +91,7 @@ test('a rated eight-hole card keeps its actual scores and stays out of pairing',
     await expect(page.locator('#locker-room-note')).toContainText('8 of 9');
     const [user] = await findDocs('users', 'email', email);
     await expect.poll(async () => (await findDocs('whs_rounds', 'uid', user._id))[0]).toMatchObject({
-        holesPlayed: 9, dailyHandicap: 10, totalGross: 32, notCounting: true,
+        holesPlayed: 9, dailyHandicap: 10, totalGross: 32, adjustedGross: 32, notCounting: true,
         holeScores: [4,4,4,4,5,4,3,4].map((gross, i) => ({ h: i + 1, gross })),
         notCountingReason: expect.stringContaining('8 of 9'),
     });
@@ -112,10 +112,10 @@ test('a partial past nine retains the hole entered in the form', async ({ page }
     await page.locator('#entry-handicap-category').selectOption('men');
     await page.locator('#date').fill('2026-09-01');
     await page.locator('.hole-score-input').nth(7).fill('5');
-    await expect(page.locator('#score')).toHaveValue(/\d+/);
+    await expect(page.locator('#score')).toHaveValue('5');
     await page.locator('#add-round-form button[type="submit"]').click();
     await expect(page.locator('#round-save-toast')).toContainText('1 of 9');
     await expect.poll(async () => (await findDocs('whs_rounds', 'uid', user._id))[0]).toMatchObject({
-        holesPlayed: 9, totalGross: 5, notCounting: true, holeScores: [{ h: 8, gross: 5 }],
+        holesPlayed: 9, totalGross: 5, adjustedGross: 5, notCounting: true, holeScores: [{ h: 8, gross: 5 }],
     });
 });

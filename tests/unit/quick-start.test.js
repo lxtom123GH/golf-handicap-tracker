@@ -129,6 +129,24 @@ function buildHome() {
 }
 
 describe('Play again card', () => {
+    it('Home ignores a matching handicap category left on the setup form', async () => {
+        buildHome();
+        remember({ players: [] });
+        h.AppState.viewingPlayerId = 'me';
+        h.UI.ocPlayerSelect.dataset.ready = '1';
+        document.getElementById('oncourse-setup').insertAdjacentHTML('beforeend',
+            '<select id="oc-handicap-category"><option value=""></option><option value="men" selected>Men</option></select>');
+        const category = document.getElementById('oc-handicap-category');
+        const m = await freshModule();
+        m.initQuickStart();
+        expect(document.getElementById('home-handicap').textContent).toContain('Gross scoring only');
+        expect(category.value).toBe('men'); // viewing Home leaves manual setup alone
+        h.start.mockImplementation(() => category.value);
+        document.getElementById('btn-home-play').click();
+        await vi.dynamicImportSettled();
+        expect(h.start).toHaveReturnedWith('');
+    });
+
     it('resolves club holes and maps for a restored West nine without a recorded tee', async () => {
         buildHome();
         document.body.classList.add('round-active');
@@ -141,6 +159,7 @@ describe('Play again card', () => {
         m.initQuickStart();
         await settle();
         expect(document.getElementById('btn-home-play').textContent).toBe('Resume round');
+        expect(document.getElementById('home-handicap').textContent).toBe('');
         expect(document.getElementById('home-hole').textContent).toBe('Hole 1 (club hole 19)');
         expect(document.getElementById('home-maps').textContent).toBe('All 9 maps ✓');
         expect(document.getElementById('home-details').textContent).toBe('Tee not recorded · 9 holes · Simple');

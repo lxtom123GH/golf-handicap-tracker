@@ -27,7 +27,6 @@ import { COURSE_DATA, holesForCourse, isRatableTee } from '../course-data.js';
 import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
 import { physicalHoleFor, roundPhysicalHole } from '../play-mode.js';
 import { localToday } from '../dates.js';
-import { categoryForRating } from '../handicap-category.js';
 import {
     readSetups, validateSetup, describeSetup, overlayPoints, teePoint,
     nearestCourse, pickCourseOption, pickSetupForSlug,
@@ -139,7 +138,8 @@ function renderHome() {
     el('home-hole').textContent = d
         ? `${live ? 'Hole' : 'Start hole'} ${hole}` + (clubHole !== hole ? ` (club hole ${clubHole})` : '') : '';
     el('home-players').textContent = d ? d.players : '';
-    const gross = setup?.selfIncluded && !live && !categoryForRating(el('oc-handicap-category')?.value, setup.tee);
+    // Handicap categories are chosen for one calculation and never stored.
+    const gross = setup?.selfIncluded && !live;
     el('home-handicap').textContent = gross ? 'Gross scoring only. For a Daily Handicap, use setup.' : '';
     const maps = el('home-maps');
     maps.textContent = '';
@@ -269,7 +269,8 @@ export async function gpsPickCourse() {
     showGpsNote(_gps.name);
 }
 
-async function playAgain(setup = _cardSetup) {
+async function playAgain(homeSetup) {
+    const setup = homeSetup ?? _cardSetup;
     const owner = uid();
     const btn = el('btn-oc-play-again');
     if (!owner || !setup || roundActive() || !UI.btnOcStart || btn?.disabled) return;
@@ -280,6 +281,9 @@ async function playAgain(setup = _cardSetup) {
     if (binders.isStartRoundInFlight?.() || roundActive() || owner !== uid() || btn?.disabled) return;
     if (btn) btn.disabled = true;
     try {
+        // Home starts the saved setup independently of the editable form.
+        const category = el('oc-handicap-category');
+        if (homeSetup?.selfIncluded && category) category.value = '';
         applyToForm(setup);
         const me = uid();
         const selfOpt = Array.from(UI.ocPlayerSelect?.options || []).find(o => o.value === me);

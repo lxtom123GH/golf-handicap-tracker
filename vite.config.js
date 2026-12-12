@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, parseAst } from 'vite';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -44,9 +44,29 @@ const versionJson = () => ({
     }
 });
 
+// The classic service worker ships outside the module bundle. Compare the
+// complete functions, including nested helpers, before publishing either.
+export function assertMatchingOverlayValidators(app, worker) {
+    const validator = source => {
+        const fn = parseAst(source).body.find(node =>
+            node.type === 'FunctionDeclaration' && node.id.name === 'usableOverlay');
+        return fn && source.slice(fn.start, fn.end).replaceAll('\r\n', '\n');
+    };
+    const expected = validator(app);
+    if (!expected || expected !== validator(worker)) {
+        throw new Error('Keep usableOverlay identical in src/hole-overlay.js and public/sw.js');
+    }
+}
+
 // Only generated same-origin build assets; no API responses or user data.
 export const offlineShellManifest = () => ({
     name: 'golf-offline-shell-manifest',
+    buildStart() {
+        assertMatchingOverlayValidators(
+            readFileSync(new URL('./src/hole-overlay.js', import.meta.url), 'utf8'),
+            readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8')
+        );
+    },
     generateBundle(_options, bundle) {
         const assets = Object.keys(bundle)
             .filter(name => /^assets\/[\w.-]+\.(?:js|css)$/.test(name))

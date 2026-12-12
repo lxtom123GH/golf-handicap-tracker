@@ -2025,7 +2025,8 @@ async function saveRoundToDatabase() {
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
             const reason = blockedReason || nineOnEighteenReason(pHoles, par)
                 || tooFewForEighteenReason(pHoles, played.length);
-            const notCountingReason = [incompleteNineReason(pHoles, played.length), reason].filter(Boolean).join(' ');
+            const partialNine = incompleteNineReason(pHoles, played.length);
+            const notCountingReason = [partialNine, reason].filter(Boolean).join(' ');
             if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
             // The route can wrap at a late start, but score keys remain the
@@ -2061,7 +2062,9 @@ async function saveRoundToDatabase() {
             // WHS: a hole of an 18 that wasn't played counts as net par, two
             // Stableford points (a 14-17 hole round still counts as an 18).
             const parPlayed = parForHolesPlayed(par, pHoles, played);
-            const adjustedGross = blockedReason
+            // A partial nine has no nine-hole AGS. Use the strokes recorded
+            // when available (Firestore requires a positive score).
+            const adjustedGross = blockedReason || (partialNine && totalGross > 0)
                 ? totalGross
                 : convertStablefordToAGS(totalStableford + unplayedNetParPoints(pHoles, played.length),
                     p.dailyHandicap, parPlayed, pHoles);
@@ -2683,7 +2686,7 @@ function bindReviewModal() {
                         </tr>`);
                 }
 
-                const ags = canScore
+                const ags = canScore && !incompleteNineReason(reviewHoles, scoredHoles(p.scores).length)
                     ? convertStablefordToAGS(totalStableford, p.dailyHandicap, reviewPar, reviewHoles)
                     : totalGross;
 

@@ -199,6 +199,8 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         await settle();
         const saved = lastSetDoc.data;
         expect(saved).toMatchObject({ holesPlayed: 9, totalGross: count * 5, notCounting: true });
+        if (count > 0) expect(saved.adjustedGross).toBe(count * 5);
+        expect(saved.adjustedGross).toBeGreaterThan(0); // required by whs_rounds
         expect(saved.holeScores).toHaveLength(count);
         expect(saved.notCountingReason).toContain(`${count} of 9`);
         expect(document.getElementById('locker-room-note').textContent).toContain("won't pair");
@@ -560,6 +562,7 @@ it('uses the edited par for Review Card, including the points and adjusted gross
     await vi.dynamicImportSettled();
     const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
     state.liveRoundGroups = [...state.liveRoundGroups,
+        { uid: 'guest_2', name: 'Pat', dailyHandicap: 0, scores: { 1: 5 }, simpleStats: {} },
         { uid: 'guest_1', name: 'Sam', dailyHandicap: null, scores: { 1: 5 }, simpleStats: {} }];
     loadHole();
     const select = document.getElementById('oc-par-select');
@@ -572,11 +575,12 @@ it('uses the edited par for Review Card, including the points and adjusted gross
     document.getElementById('btn-oc-review-round').click();
     const review = document.getElementById('review-content');
     await vi.waitFor(() => expect(review.querySelector('tbody')).toBeTruthy());
-    const [scored, grossOnly] = review.querySelectorAll('.card');
+    const [scored, partial, grossOnly] = review.querySelectorAll('.card');
     const firstRow = card => [...card.querySelectorAll('tbody tr:first-child td')].map(c => c.textContent);
     expect(firstRow(scored)).toEqual(['1', '5', '5', 'E', '2', '']);
     // Par on the edited first hole, bogey on the other eight. The nine now plays to 37.
     expect(scored.textContent).toMatch(/Pts\s+10\s+AGS\s+45/);
+    expect(partial.textContent).toMatch(/Pts\s+2\s+AGS\s+5\b/);
     expect(firstRow(grossOnly)).toEqual(['1', '5', '5', 'E', '', '']);
     expect(grossOnly.textContent).toMatch(/Pts\s+—\s+AGS\s+5\b/);
     expect(PARS[0]).toBe(4);

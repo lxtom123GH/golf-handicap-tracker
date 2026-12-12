@@ -1,4 +1,5 @@
 import { gaScoreRecord, nineHoleStatus } from './ga-score-record.js';
+import { roundForDisplay } from './finish-holes.js';
 import { userErrorMessage } from './user-messages.js';
 // ==========================================
 // coach.js
@@ -334,7 +335,8 @@ export function bindCoachDashboard() {
             roundsSnap.forEach(d => sourceRounds.push({ ...d.data(), id: d.id }));
             const record = gaScoreRecord(sourceRounds);
             let putts = [], fwy = [], gir = [], diffs = record.completed.slice(0, 10).map(r => r.diff);
-            sourceRounds.slice(0, 10).forEach(r => {
+            sourceRounds.slice(0, 10).forEach(source => {
+                const r = roundForDisplay(source);
                 const diffNum = roundDifferential(r, athleteHI);          // F-6
                 const number = diffNum === null ? '--' : formatHandicap(diffNum);
                 const diff = number + (r.holesPlayed === 9 ? `<small>${escapeHtml(nineHoleStatus(r, record))}</small>` : '');
@@ -343,7 +345,7 @@ export function bindCoachDashboard() {
                 if (r.stats?.fwy) fwy.push(r.stats.fwy);
                 if (r.stats?.gir) gir.push(r.stats.gir);
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${r.adjustedGross}</td><td>${diff}</td><td>${r.stats?.putts ?? '--'}</td><td>${r.stats?.fwy ?? '--'}</td><td>${r.stats?.gir ?? '--'}</td>`;
+                tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${escapeHtml(r.adjustedGross)}</td><td>${diff}</td><td>${r.stats?.putts ?? '--'}</td><td>${r.stats?.fwy ?? '--'}</td><td>${r.stats?.gir ?? '--'}</td>`;
                 tbodyWhs.appendChild(tr);
             });
             const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) : '--';

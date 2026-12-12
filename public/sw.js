@@ -158,6 +158,8 @@ self.addEventListener('fetch', (event) => {
                     event.waitUntil(fresh);
                     return hit;
                 }
+                // An invalid old entry is a cache miss even offline. The app
+                // can then use bundled Keperra data or score without a map.
                 return fresh;
             }))
         );
