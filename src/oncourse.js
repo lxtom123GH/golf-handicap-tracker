@@ -353,10 +353,10 @@ export function loadHole() {
         // list mid-hole — shot numbers restarted at 1 and the auto-GIR/putt
         // logic lost its inputs. Clear only when the hole actually changes.
         if (AppState.currentUser && _lastLoadedHole !== AppState.currentHole) {
-            // A fresh tab has no last hole, but hydration may already have
-            // restored this player's chain. Keep only this round and hole.
+            // Hydration or a return to a previously played hole may already
+            // have restored the chain. Keep only this player, round and hole.
             const shots = AppState.currentHoleShots;
-            const keep = _lastLoadedHole === null && Array.isArray(shots)
+            const keep = Array.isArray(shots)
                 ? shots.filter(s => s?.hole === AppState.currentHole && s.roundId === AppState.activeRoundId
                     && s.uid === AppState.currentUser.uid)
                 : [];

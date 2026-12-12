@@ -346,3 +346,69 @@ it('a peer that missed the close event cannot resurrect an explicitly closed car
     window.dispatchEvent(new Event('pagehide'));
     expect(snapshot()).toBeNull();
 });
+
+describe('recovering confirmed shots across tabs', () => {
+    const shot = (id, hole, shotNumber = 1) => ({
+        id, uid: 'u1', roundId: 'round_1000', hole, shotNumber,
+        lineActual: [{ x: 0, y: 0 }, { x: 7, y: 90 }],
+    });
+    const publish = (peer, notify = true) => {
+        const newValue = JSON.stringify(peer);
+        localStorage.setItem(KEY, newValue);
+        if (notify) window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue }));
+    };
+    beforeEach(() => {
+        AppState.activeRoundId = null;
+        AppState.currentHoleShots = [];
+        localStorage.clear();
+        document.body.innerHTML = '<div id="oc-group-scores"></div>';
+        startRound();
+        loadHole();
+    });
+
+    it.each([true, false])('a putt preserves the peer’s full shot before reload (notified %s)', notify => {
+        const drive = shot('tee', 1);
+        publish({ ...snapshot(), currentHoleShots: [drive] }, notify);
+        document.querySelector('.putt-plus').click();
+        expect(snapshot().currentHoleShots).toEqual([drive]);
+        expect(AppState.currentHoleShots).toEqual([drive]);
+        forgetRoundInMemory();
+        expect(loadRoundState()).toBe(true);
+        expect(AppState.currentHoleShots).toEqual([drive]);
+        expect(AppState.liveRoundGroups[0].simpleStats[1].putts).toBe(1);
+    });
+
+    it('repairs independent shots and keeps a later Undo when a stale tab writes', () => {
+        const peer = snapshot();
+        const tee = shot('tee', 1);
+        const approach = shot('iron', 1, 2);
+        AppState.currentHoleShots = [tee];
+        publish({ ...peer, currentHoleShots: [approach] });
+        expect(snapshot().currentHoleShots).toEqual([tee, approach]);
+        const stale = snapshot();
+        AppState.currentHoleShots = [tee];
+        publish(stale);
+        expect(snapshot().currentHoleShots).toEqual([tee]);
+        expect(AppState.currentHoleShots).toEqual([tee]);
+    });
+
+    it('separates two holes on a racing write and restores both after reload', () => {
+        const peer = snapshot();
+        const drive = shot('first', 1);
+        const next = shot('second', 2);
+        AppState.currentHoleShots = [drive];
+        publish({ ...peer, currentHole: 2, currentHoleShots: [next] });
+        expect(snapshot().currentHole).toBe(2);
+        expect(snapshot().currentHoleShots).toEqual([next]);
+        expect(AppState.currentHoleShots).toEqual([drive]);
+        document.querySelector('.putt-plus').click();
+        forgetRoundInMemory();
+        loadRoundState();
+        for (const expected of [drive, next, drive]) {
+            AppState.currentHole = expected.hole;
+            loadHole();
+            expect(AppState.currentHoleShots).toEqual([expected]);
+            expect(snapshot().currentHoleShots).toEqual([expected]);
+        }
+    });
+});

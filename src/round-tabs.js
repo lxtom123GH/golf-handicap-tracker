@@ -2,7 +2,7 @@
 // player, hole and field so a stale tab can distinguish an edit from a copy.
 // Concurrent writes can both read the same base. In a tie the value actually
 // in storage wins. A newer independent edit missing from disk needs repair.
-export function reconcileScores(base, current, disk) {
+export function reconcileScores(base, current, disk, uid, changingHole) {
     const revisions = { ...base.scoreRevisions };
     const notices = [];
     let repair = false;
@@ -68,5 +68,41 @@ export function reconcileScores(base, current, disk) {
         }
         return result;
     });
-    return { merged, pars, revisions, repair, notices };
+    const shots = reconcileShots(base, current, disk, uid, changingHole, choose);
+    return { merged, pars, shots, revisions, repair, notices };
+}
+
+// The wizard sees only its current hole. Retain other holes in the snapshot
+// so moving a cursor never looks like Undo. A logged shot or plan is one
+// document, identified by its Firestore ID, including when it is deleted.
+function reconcileShots(base, current, disk, uid, changingHole, choose) {
+    function index(card) {
+        const records = (card.currentHoleShots || []).filter(s => s?.hole === card.currentHole);
+        const others = (card.otherHoleShots || []).filter(s => s?.hole !== card.currentHole);
+        return new Map([...records, ...others]
+            .filter(s => s?.id && (!s.uid || s.uid === uid) && (!s.roundId || s.roundId === current.activeRoundId))
+            .map(s => [s.id, s]));
+    }
+    const prior = index(base);
+    const remote = index(disk);
+    const local = new Map(prior);
+    if (!changingHole) {
+        for (const [id, shot] of local) if (shot.hole === current.currentHole) local.delete(id);
+        for (const [id, shot] of index(current)) local.set(id, shot);
+    }
+    const shots = [];
+    for (const id of new Set([...prior.keys(), ...local.keys(), ...remote.keys()])) {
+        const ours = JSON.stringify(local.get(id));
+        const value = choose(`shot/${id}`, JSON.stringify(prior.get(id)), ours, JSON.stringify(remote.get(id)));
+        if (value !== undefined) shots.push(value === ours ? local.get(id) : remote.get(id));
+    }
+    return shots.sort((a, b) => a.hole - b.hole || a.shotNumber - b.shotNumber || a.id.localeCompare(b.id));
+}
+
+export function shotFields(shots, hole) {
+    const others = shots.filter(s => s.hole !== hole);
+    return {
+        currentHoleShots: shots.filter(s => s.hole === hole),
+        otherHoleShots: others.length ? others : undefined,
+    };
 }

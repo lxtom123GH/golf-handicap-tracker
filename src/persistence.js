@@ -2,7 +2,7 @@
 // persistence.js
 // LocalStorage Persistence for AppState
 // ==========================================
-import { reconcileScores } from './round-tabs.js';
+import { reconcileScores, shotFields } from './round-tabs.js';
 import { LAST_CLOSED_KEY, roundIsOpen } from './round-storage.js';
 import { AppState, mutateList } from './state.js';
 import { endRoundCleanup, loadHole, openFinishModal, resumeGpsIfWasOn } from './oncourse.js';
@@ -161,7 +161,7 @@ export function markRoundBackupUnsynced(key) {
 /**
  * Save current round state to localStorage
  */
-export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
+export function saveRoundState({ onHide = false, fromPeer = false, changingHole = false } = {}) {
     if (!roundIsOpen(AppState.activeRoundId)) {
         if (fromPeer && AppState.activeRoundId) retirePeerRound();
         return;
@@ -187,16 +187,25 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
             && players.every((p, i) => p.uid === card.liveRoundGroups[i]?.uid);
         if (sameCard(previous) && players.some(p => p.uid === AppState.currentUser?.uid)) {
             if (disk && !sameCard(disk)) return;
-            const { merged, pars, revisions, repair, notices } = reconcileScores(previous, stateToSave, disk || previous);
+            const { merged, pars, shots, revisions, repair, notices } =
+                reconcileScores(previous, stateToSave, disk || previous, AppState.currentUser.uid, changingHole);
+            Object.assign(stateToSave, shotFields(shots, stateToSave.currentHole));
+            const shotsChanged = JSON.stringify(stateToSave.currentHoleShots) !== JSON.stringify(AppState.currentHoleShots);
             if (Object.keys(revisions).length) stateToSave.scoreRevisions = revisions;
-            if (notices.length) {
+            if (notices.length || shotsChanged) {
                 hydrating = true;
                 try {
-                    mutateList('currentCoursePars', list => list.splice(0, list.length, ...pars));
-                    stateToSave.currentCoursePars = AppState.currentCoursePars;
-                    mutateList('liveRoundGroups', list => list.splice(0, list.length, ...merged));
-                    stateToSave.liveRoundGroups = AppState.liveRoundGroups;
-                    showPeerChanges(notices);
+                    if (shotsChanged) {
+                        mutateList('currentHoleShots', list => list.splice(0, list.length, ...stateToSave.currentHoleShots));
+                        if (!changingHole) notices.push(`Hole ${AppState.currentHole} shots updated`);
+                    }
+                    if (notices.length) {
+                        mutateList('currentCoursePars', list => list.splice(0, list.length, ...pars));
+                        stateToSave.currentCoursePars = AppState.currentCoursePars;
+                        mutateList('liveRoundGroups', list => list.splice(0, list.length, ...merged));
+                        stateToSave.liveRoundGroups = AppState.liveRoundGroups;
+                        showPeerChanges(notices);
+                    }
                 } finally { hydrating = false; }
             }
             if (fromPeer && !repair) {
@@ -206,6 +215,7 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
             }
             if (fromPeer) Object.assign(stateToSave, disk, {
                 liveRoundGroups: merged, scoreRevisions: revisions, currentCoursePars: pars,
+                ...shotFields(shots, disk.currentHole),
             });
         } else if (fromPeer) return;
     }
@@ -447,7 +457,7 @@ window.addEventListener('stateChange', (e) => {
             clearRoundState(e.detail.oldValue);
         } else if (AppState.activeRoundId) {
             // Only save if an active round is ongoing
-            saveRoundState();
+            saveRoundState({ changingHole: property === 'currentHole' });
         }
     }
 });
