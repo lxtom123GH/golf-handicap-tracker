@@ -1,4 +1,5 @@
 import { AppState, mutateList } from '../state.js';
+import { roundIsOpen } from '../round-storage.js';
 import { nextShotNumber } from '../round-shot-number.js';
 import { fairwayFromLie, derivedGir, readPlayMode, roundPhysicalHole } from '../play-mode.js';
 import { quickLogWanted as quickLogWantedFor } from '../quick-log.js';
@@ -239,7 +240,7 @@ function applyDerivedShape(d) {
  * own frame, so a slow mount elsewhere can't stale us. */
 function _onStartDrag(xyFrame, frame) {
     const d = AppState.currentShotData;
-    if (!d || !d.startPos || !frame) return;
+    if (!d || !d.startPos || !frame || !roundIsOpen(AppState.activeRoundId)) return;
     d.startXY = { x: Math.round(xyFrame[0] * 10) / 10, y: Math.round(xyFrame[1] * 10) / 10 };
     const [lat, lon] = fromFrame(frame, xyFrame);
     d.startPos = { ...d.startPos, lat, lon, accuracyM: 3 };
@@ -750,7 +751,7 @@ async function _resolveCapturedPositions(d) {
 
 /** S4 chain + S10 metadata, from a capture decision. */
 function _applyCapturedPositions(d, frame, hole) {
-    if (!AppState.currentShotData) return;
+    if (!AppState.currentShotData || !roundIsOpen(AppState.activeRoundId)) return;
     // The AppState proxy observes reference changes, so build a new shot
     // record and publish it after applying the capture result.
     const shotData = { ...AppState.currentShotData };
@@ -977,13 +978,20 @@ export function refreshTrackButtonLabel() {
     btn.textContent = trackButtonLabel(p ? p.shotNumber : null);
 }
 
+function canSaveShot() {
+    const shot = AppState.currentShotData;
+    return AppState.currentUser && roundIsOpen(AppState.activeRoundId)
+        && shot?.hole === AppState.currentHole && shot.shotNumber > 0
+        && (shot.roundId == null || shot.roundId === AppState.activeRoundId);
+}
+
 /**
  * S11: keep the intended line before the shot is hit. No stroke is counted;
  * the shot document carries planned:true until "Log shot N" clears it.
  * Same offline shape as saveShotData: local first, write never awaited.
  */
 export function saveShotPlan() {
-    if (!AppState.currentUser) return;
+    if (!canSaveShot()) return;
     const d = AppState.currentShotData;
     if (!d || !(d.lineIntended && d.lineIntended.length >= 2)) { showToast('Draw the line you mean to hit first'); return; }
     document.getElementById('oncourse-wizard').classList.add('hidden');
@@ -1042,6 +1050,7 @@ function newShotData(shotNum) {
 }
 
 export function startNewShotInput(forcedShotNum = null) {
+    if (!roundIsOpen(AppState.activeRoundId)) return;
     // Opening the next shot retires the last shot's Undo —
     // undoing shot N under shot N+1's wizard would renumber the hole.
     dismissUndoCard();
@@ -1313,11 +1322,11 @@ export function setWizardActive(isActive) {
  * over the map's chips. Everything else is identical.
  */
 export async function saveShotData({ quiet = false } = {}) {
-    if (!AppState.currentUser) return;
+    if (!canSaveShot()) return;
     const epoch = _captureEpoch;
     const key = _holeKey();
     if (_pendingCapture) await _pendingCapture;
-    if (epoch !== _captureEpoch || key !== _holeKey() || !AppState.currentUser) return;
+    if (epoch !== _captureEpoch || key !== _holeKey() || !canSaveShot()) return;
     // Owner feedback 2026-07-05: the app let multiple putts be marked Holed on
     // one hole — physically impossible. Guard NEW shots once a hole-out exists.
     if (!AppState.currentShotData.id
@@ -1542,6 +1551,7 @@ function rederiveAutoGir(p, hole) {
 }
 
 function removeShot(shot, exact = null) {
+    if (!roundIsOpen(AppState.activeRoundId)) return;
     const hole = shot.hole || AppState.currentHole;
     mutateList('currentHoleShots', (list) => {
         const i = list.findIndex(s => s.id === shot.id);
@@ -1709,6 +1719,7 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
 
 /** Write a patch to a logged shot (local first, then Firestore, never awaited). */
 function patchLoggedShot(shotId, patch) {
+    if (!roundIsOpen(AppState.activeRoundId)) return;
     mutateList('currentHoleShots', (list) => {
         const i = list.findIndex(s => s.id === shotId);
         if (i !== -1) list[i] = { ...list[i], ...patch };

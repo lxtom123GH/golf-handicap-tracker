@@ -30,6 +30,7 @@ import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardAct
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
 import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved, saveRoundState, forgetRoundInMemory } from './persistence.js';
 import { scoreChangeNote } from './score-versions.js';
+import { dismissUndoCard } from './modules/undo-card.js';
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
@@ -160,6 +161,10 @@ export function closeMoreSheet() {
  */
 export function endRoundCleanup() {
     stopScoreWatches();
+    setWizardActive(false); // Retire the overlay, GPS capture and pending mounts.
+    document.getElementById('oncourse-wizard')?.classList.add('hidden');
+    UI.penaltyModal?.classList.add('hidden');
+    dismissUndoCard();
     closeBigNumbersView();
     updateBigNumbersView({});
     stopAudioTimer();

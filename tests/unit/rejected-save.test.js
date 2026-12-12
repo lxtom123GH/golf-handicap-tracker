@@ -460,3 +460,37 @@ describe('a closed card cannot be submitted', () => {
         expect(proposeMock).toHaveBeenCalledOnce();
     });
 });
+
+describe('shot wizard on a closed card', () => {
+    it.each(['delivered', 'queued'])('blocks Log and Plan when the close event is %s', async delivery => {
+        const { startNewShotInput, saveShotData, saveShotPlan } = await import('../../src/modules/score-input.js');
+        AppState.activeRoundId = null;
+        localStorage.clear();
+        roundDom();
+        startRound([self()]);
+        document.body.classList.add('round-active');
+        startNewShotInput(2);
+        expect(document.body.classList.contains('active-wizard-mode')).toBe(true);
+        AppState.currentShotData = { ...AppState.currentShotData, lineIntended: [{ x: 0, y: 0 }, { x: 3, y: 41 }] };
+        const key = 'golf_last_closed_round';
+        localStorage.removeItem('golf_round_state');
+        localStorage.setItem(key, roundId);
+        const deliver = () => window.dispatchEvent(new StorageEvent('storage', { key, newValue: roundId }));
+        setDoc.mockClear();
+        if (delivery === 'queued') {
+            saveShotPlan();
+            await saveShotData();
+            expect.soft(setDoc).not.toHaveBeenCalled();
+        }
+        deliver();
+        expect.soft(document.body.classList.contains('active-wizard-mode')).toBe(false);
+        expect.soft(document.querySelector('#oncourse-wizard').classList.contains('hidden')).toBe(true);
+        expect(AppState.activeRoundId).toBeNull();
+        await saveShotData(); // a late Log callback after cleanup
+        startNewShotInput(3); // a pending auto-open
+        expect(setDoc).not.toHaveBeenCalled();
+        expect(AppState.currentShotData).toEqual({});
+        expect(AppState.currentHoleShots).toEqual([]);
+        expect(document.body.classList.contains('active-wizard-mode')).toBe(false);
+    });
+});
