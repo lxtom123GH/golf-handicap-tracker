@@ -33,8 +33,12 @@ function makeCaches() {
         delete: async (name) => stores.delete(name),
     };
 }
-const response = (body, { ok = true, status = 200, type = 'basic' } = {}) => ({
-    ok, status, type, body, clone() { return { ...this, clone: this.clone }; },
+const course = JSON.parse(readFileSync('public/courses/keperra.json', 'utf8'));
+const response = (body, { ok = true, status = 200, type = 'basic',
+    mime = body.startsWith('jpg') ? 'image/jpeg' : 'application/json' } = {}) => ({
+    ok, status, type, body, headers: new Headers({ 'content-type': mime }),
+    json: async () => /^v\d$/.test(body) ? course : JSON.parse(body),
+    clone() { return { ...this, clone: this.clone }; },
 });
 function loadWorker(fetchImpl, store = makeCaches()) {
     const listeners = {};
@@ -90,11 +94,30 @@ describe('course files are stale-while-revalidate', () => {
         expect(res.body).toBe('v1');
     });
 
+    it.each([
+        response('<html>Sign in</html>', { mime: 'text/html; charset=utf-8' }),
+        response('<html>Bad JSON</html>'), response('{"holes":{}}'), response('{"holes":{"19":{}}}'),
+    ])('keeps good geometry through a 200 refresh with $body', async bad => {
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        expect((await get(loadWorker(async () => bad, store))).body).toBe('v1');
+        expect((await store.match(URL_JSON)).body).toBe('v1');
+    });
+
+    it('recovers from HTML cached by an older worker on the first good download', async () => {
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        const cache = store.stores.values().next().value;
+        await cache.put(URL_JSON, response('<html>', { mime: 'text/html' }));
+        expect((await get(loadWorker(async () => response('v2'), store))).body).toBe('v2');
+    });
+
     it('applies to course imagery too', async () => {
         const store = makeCaches();
         const img = 'https://golf.example/courses/imagery/keperra-context.jpg';
         await get(loadWorker(vi.fn(async () => response('jpg1')), store), img);
         await get(loadWorker(vi.fn(async () => response('jpg2')), store), img);
+        await get(loadWorker(async () => response('<html>', { mime: 'text/html' }), store), img);
         const res = await get(loadWorker(vi.fn(async () => { throw new TypeError('offline'); }), store), img);
         expect(res.body).toBe('jpg2');
     });

@@ -23,6 +23,22 @@ function validShellResponse(path, res) {
     return res.ok && res.type === 'basic' && validType;
 }
 
+async function validCourseResponse(path, res) {
+    if (!res?.ok || res.type !== 'basic') return false;
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!path.endsWith('.json')) return mime.startsWith('image/');
+    if (mime !== 'application/json') return false;
+    try {
+        // Hosting can answer a missing file with 200 HTML. Also reject
+        // malformed JSON and empty or unusable course data.
+        const data = await res.clone().json();
+        const point = p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
+        const holes = Object.entries(data?.holes || {});
+        return holes.length > 0 && holes.every(([key, h]) =>
+            Number(key) > 0 && point(h?.tee) && point(h.green?.centre));
+    } catch { return false; }
+}
+
 const PRECACHE = ['/', '/manifest.json', '/favicon.ico'];
 
 // The first page loads its JS/CSS before this worker controls it. Waiting for
@@ -108,12 +124,17 @@ self.addEventListener('fetch', (event) => {
     // so every installed phone kept its first keperra.json forever.
     if (url.pathname.startsWith('/courses/')) {
         event.respondWith(
-            caches.open(CACHE_NAME).then(cache => cache.match(req).then(hit => {
-                const fresh = fetch(req).then(res => {
-                    if (res.ok && res.type === 'basic') cache.put(req, res.clone());
+            caches.open(CACHE_NAME).then(cache => cache.match(req).then(async hit => {
+                const fresh = fetch(req).then(async res => {
+                    if (await validCourseResponse(url.pathname, res)) {
+                        await cache.put(req, res.clone()).catch(() => {});
+                    }
                     return res;
-                }).catch(() => hit);
-                if (hit) { event.waitUntil(fresh); return hit; }
+                }).catch(() => Response.error());
+                if (await validCourseResponse(url.pathname, hit)) {
+                    event.waitUntil(fresh);
+                    return hit;
+                }
                 return fresh;
             }))
         );
