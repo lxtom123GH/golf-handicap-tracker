@@ -107,8 +107,19 @@ test('two scoring tabs see corrections, preserve other holes and retire the card
     await peer.locator('#btn-oc-prev-hole').click();
     await Promise.all([tap(page, '+'), tap(peer, '+')]);
     const both = { ...card(uid, 4).scores, 8: 5 };
+    await expect.poll(async () => (await read(page)).liveRoundGroups[0].scores).toEqual(both);
+    // Review reads each tab's live group. Changing holes first could hide
+    // a stale view by reconciling it with the shared snapshot on navigation.
+    const scores = Object.values(both);
     for (const client of [page, peer]) {
-        await expect.poll(async () => (await read(client)).liveRoundGroups[0].scores).toEqual(both);
+        await client.locator('#btn-oc-more').click();
+        await client.locator('#btn-oc-finish').click();
+        await expect(client.locator('#sum-total-shots')).toHaveText(String(scores.reduce((a, b) => a + b)));
+        await client.locator('#btn-oc-edit-review').click();
+        const rendered = client.locator('#oc-detailed-tbody tr td:nth-child(2)');
+        await expect(rendered.first()).toBeVisible();
+        await expect(rendered).toHaveText(scores.map(String));
+        await client.locator('#btn-detailed-done').click();
     }
     await tap(page, 'save');
     await expect.poll(() => findDocs('whs_rounds', 'uid', uid))
