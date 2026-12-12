@@ -10,6 +10,7 @@ import { jumpToHole } from '../oncourse.js';
 import { escapeHtml } from '../escape.js';
 import { STARTER_BAG, hasSavedBag } from '../bag.js';
 import { girOf, fairwayHit } from '../play-mode.js';
+import { mirrorSideGameStandings } from '../fast-card.js';
 import { BBB_AWARDS, computeBingoBangoBongo, computeSkins, computeMatchPlay, computeNassau, sideGameUnavailableReason } from '../side-games.js';
 import { holeOrder } from '../round-hole-order.js';
 
@@ -76,6 +77,8 @@ export function updateLiveLeaderboard() {
     // `strokeIndex: []` had a dash and a notice on the leaderboard and a
     // settled skins result directly underneath.
     renderSideGamePanel(strokeIndex);
+    // Fast card shows the same standings on the scoring screen (any game).
+    mirrorSideGameStandings();
 }
 
 const bbbLabels = { bingo: 'Bingo', bango: 'Bango', bongo: 'Bongo' };
