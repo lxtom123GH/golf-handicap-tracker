@@ -75,6 +75,8 @@ export function initOnCourse() {
         return Promise.all([
             import('./modules/quick-start.js').then(m => m.initQuickStart()),
             import('./modules/play-mode.js').then(m => m.initPlayMode()),
+            // Owner 2026-12-13: Fast card — the stripped-down scoring screen.
+            import('./fast-card.js').then(m => m.initFastCard()),
         ]);
     }).catch(e => console.error('[OnCourse] setup binders failed:', e));
     bindReviewModal();

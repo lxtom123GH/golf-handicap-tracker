@@ -566,6 +566,10 @@
                 </button>
                 <span id="oc-exit-course-label" class="oc-strip-course">Round In Progress</span>
                 <span id="oc-strip-gps" class="oc-strip-gps hidden" aria-label="Distance to centre of green"></span>
+                <!-- Fast card: score, distance and side game only (src/fast-card.js). -->
+                <button type="button" id="btn-oc-fast-card" class="oc-strip-fast" data-fast-card-toggle
+                    aria-pressed="false" title="Fast card: score, distance and side game only">⚡ Fast <span
+                        data-fast-card-state>Off</span></button>
                 <button type="button" id="btn-oc-more" class="oc-strip-more" aria-expanded="false"
                     aria-controls="oc-more-sheet" aria-label="More round options">⋯</button>
             </div>
@@ -835,6 +839,10 @@
                     </select>
                 </div>
 
+                <button type="button" id="btn-oc-setup-fast-card" class="btn btn-secondary oc-setup-fast"
+                    data-fast-card-toggle aria-pressed="false">⚡ Fast card (score, distance, side game only):
+                    <span data-fast-card-state>Off</span></button>
+
                 <button type="button" id="btn-oc-start" class="btn btn-primary"
                     style="width:100%; font-size:1.2rem; padding:15px; margin-top:10px;">Start Round &rarr;</button>
             </div>
@@ -893,6 +901,9 @@
                         </button>
                     </div>
                 </div>
+
+                <!-- Fast card only: a copy of #oc-side-game-panel (src/fast-card.js). -->
+                <div id="oc-fast-standings" class="oc-fast-standings hidden" aria-live="polite"></div>
 
                 <!-- GPS Widget -->
                 <!-- The GPS pill shows centre, front, and back distances; tapping opens the larger view. -->
