@@ -27,7 +27,6 @@ vi.mock('../../src/oncourse.js', () => ({
     isGpsWatchActive: () => h.gpsOn,
     onGpsFix: (cb) => { h.fixListeners.push(cb); return () => { h.fixListeners = h.fixListeners.filter(f => f !== cb); }; },
 }));
-vi.mock('../../src/course-data.js', () => ({ COURSE_DATA: {} }));
 vi.mock('../../src/modules/card-render.js', () => ({ renderBagButtons: vi.fn(), shortClubLabel: vi.fn((c) => c) }));
 vi.mock('../../src/hole-overlay.js', () => ({
     courseSlugFor: () => 'keperra',
@@ -46,7 +45,9 @@ vi.mock('../../src/hole-overlay.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { startNewShotInput, refreshShotWizard } from '../../src/modules/score-input.js';
+import { getDoc } from 'firebase/firestore';
+import { loadCourseOverlay } from '../../src/hole-overlay.js';
+import { startNewShotInput, refreshShotWizard, setWizardActive } from '../../src/modules/score-input.js';
 
 const HTML = fs.readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8');
 const BINDERS = fs.readFileSync(path.resolve(__dirname, '../../src/modules/event-binders.js'), 'utf8');
@@ -124,6 +125,49 @@ describe('D31: an open shot repaints without re-mounting its map', () => {
         await mounted();
         await quiet();
         expect(live()).toHaveLength(1);
+    });
+
+    it('retires West 1 immediately while West 2 loads, including queued swipes and Use plan', async () => {
+        AppState.currentRoundCourseName = 'Keperra – West Course (9 holes)';
+        const course = { holes: { 19: {}, 20: {} } };
+        const plan = y => [{ x: 0, y: 0 }, { x: 3, y }];
+        for (const y of [119, 120]) {
+            getDoc.mockResolvedValueOnce({ exists: () => true, data: () => ({ line: plan(y) }) });
+        }
+        loadCourseOverlay.mockResolvedValueOnce(course);
+        startNewShotInput(1);
+        await mounted();
+        const first = h.mounts[0];
+        const draw = ctl => ctl.opts.onChange({
+            mode: 'actual', frame: ctl.frame, curves: { actual: [[0, 0], [2, 90]] },
+        });
+        draw(first);
+        expect(AppState.currentShotData.lineFrame.physicalHole).toBe(19);
+
+        let resolve;
+        loadCourseOverlay.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+        AppState.currentHole = 2;
+        startNewShotInput(1);
+        draw(first);
+        expect.soft(AppState.currentShotData.lineFrame).toBeUndefined();
+        expect.soft(first.destroyed).toBe(true);
+        expect.soft(document.getElementById('section-line').classList.contains('hidden')).toBe(true);
+        resolve(course);
+        await vi.waitFor(() => expect(h.mounts).toHaveLength(2));
+        document.getElementById('btn-line-use-plan').click();
+        expect(AppState.currentShotData).toMatchObject({ hole: 2, lineIntended: plan(120), lineFrame: { physicalHole: 20 } });
+        draw(h.mounts[1]);
+        expect(AppState.currentShotData.lineFrame.physicalHole).toBe(20);
+    });
+
+    it('closing the wizard cancels an outstanding overlay mount', async () => {
+        let resolve;
+        loadCourseOverlay.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+        startNewShotInput(1);
+        setWizardActive(false);
+        resolve({ holes: { 1: {} } });
+        await quiet();
+        expect(live()).toHaveLength(0);
     });
 });
 

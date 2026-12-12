@@ -39,8 +39,7 @@ if (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.
 // ([{x, y}] metres in the hole frame — Firestore rejects nested arrays) plus
 // lineFrame {origin, bearing, courseSlug, physicalHole}.
 let _lineCtl = null;
-// Which round/course/hole _lineCtl was mounted for: the controller outlives the
-// wizard, so a capture on the next hole must not use the last hole's frame.
+// A capture on the next hole must not use the last hole's frame.
 let _lineCtlHoleKey = null;
 const _holeKey = () => `${AppState.activeRoundId}|${AppState.currentRoundCourseName}|${AppState.currentHole}`;
 // Owner 2026-10-05: the Map first view follows live GPS (unsubscribe fn).
@@ -361,7 +360,19 @@ async function loadGhosts(slug, physical, currentShotNumber) {
     }
 }
 
+function retireShotOverlay() {
+    ++_mountSeq;
+    stopLiveFollow();
+    _lineCtl?.destroy();
+    _lineCtl = null;
+    _lineCtlHoleKey = null;
+    _overlayHole = null;
+    document.getElementById('section-line')?.classList.add('hidden');
+}
+
 async function syncShotLineOverlay() {
+    // Release pointer handlers before any fetch, including an offline retry.
+    retireShotOverlay();
     const section = document.getElementById('section-line');
     const canvas = document.getElementById('shot-line-canvas');
     if (!section || !canvas) return;
@@ -369,13 +380,14 @@ async function syncShotLineOverlay() {
     // "the overlay is ready" (tests, and the step line) sees the new mount,
     // not the previous shot's.
     delete canvas.dataset.viewMode;
-    const seq = ++_mountSeq;
+    const seq = _mountSeq;
+    const key = _holeKey();
+    const ownsMap = () => seq === _mountSeq && key === _holeKey();
     const slug = courseSlugFor(AppState.currentRoundCourseName);
     const course = slug ? await loadCourseOverlay(slug) : null;
-    if (seq !== _mountSeq) return; // D31: a newer mount took over
+    if (!ownsMap()) return; // D31: a newer mount took over
     const physical = roundPhysicalHole(AppState);
     const hole = course?.holes?.[physical] || null;
-    _overlayHole = hole; // S12 A3: cached so the bag row can measure d
     document.getElementById('oncourse-wizard')?.classList.toggle('map-unavailable', !hole);
     // S12 B1: the draw-mode chrome follows the mount.
     document.getElementById('btn-line-draw')?.classList.toggle('hidden', _drawMode || !hole);
@@ -388,9 +400,6 @@ async function syncShotLineOverlay() {
         // outside the section's delegation — bound directly.
         doneBtn.addEventListener('click', () => setDrawMode(false));
     }
-    stopLiveFollow();
-    if (_lineCtl) { _lineCtl.destroy(); _lineCtl = null; }
-    section.classList.toggle('hidden', !hole);
     // Map first on a course with no overlay file: there is no map to be
     // full-screen — drop back to the normal wizard rather than dock the
     // club row and Log over nothing.
@@ -421,7 +430,9 @@ async function syncShotLineOverlay() {
         }
         planLine = planCache.get(pid);
     }
-    if (seq !== _mountSeq) return; // D31: superseded while the plan loaded
+    if (!ownsMap()) return; // D31: superseded while the plan loaded
+    _overlayHole = hole; // S12 A3: cached so the bag row can measure d
+    section.classList.remove('hidden'); // the canvas needs its dimensions at mount
     // A capture may have replaced the shot while the plan was loading.
     const d = AppState.currentShotData;
     if (planLine && planLine.length >= 2) {
@@ -474,6 +485,10 @@ async function syncShotLineOverlay() {
             // S3: one tap for players who agree with the coach — the plan
             // becomes the intended line (the same state a swipe would set).
             if (e.target.closest('#btn-line-use-plan')) {
+                // This listener is bound once and outlives the first mount.
+                if (_lineCtlHoleKey !== _holeKey()) return;
+                const slug = courseSlugFor(AppState.currentRoundCourseName);
+                const physical = roundPhysicalHole(AppState);
                 const planLine = planCache.get(planIdFor(slug, physical));
                 if (planLine && _lineCtl) {
                     const d = { ...AppState.currentShotData };
@@ -546,12 +561,13 @@ async function syncShotLineOverlay() {
         startMarker: d.startPos
             ? { lat: d.startPos.lat, lon: d.startPos.lon, quality: d.gpsCapture?.state, draggable: true }
             : null,
-        onStartDrag: _onStartDrag,
+        onStartDrag: (xy, frame) => { if (ownsMap()) _onStartDrag(xy, frame); },
         // S12 D2: the overlay asks whether the "Hit something" arm is on and
         // tells us when a tap consumed it.
         deflectArmed: () => _deflectArmed,
         onDeflectPlaced: () => setDeflectArmed(false),
         onChange: ({ mode, points, frame, curves, anchorChanged }) => {
+            if (!ownsMap()) return;
             // GPS capture replaces the shot record without remounting the map.
             // Read the live record so later strokes retain the captured position.
             const d = { ...AppState.currentShotData };
@@ -1287,7 +1303,7 @@ export function setWizardActive(isActive) {
         // here — draw mode, .map-first and the body class all reset, so the
         // version strip is never left hidden behind a closed map.
         applyDrawModeChrome(false);
-        stopLiveFollow();
+        retireShotOverlay();
     }
 }
 
