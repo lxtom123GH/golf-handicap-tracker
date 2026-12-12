@@ -71,6 +71,34 @@ describe('F-13 score taps reach localStorage', () => {
         startRound();
     });
 
+    it('only scores Par on request, per golfer, including on the final hole', () => {
+        startRound(9);
+        AppState.liveRoundGroups = [...AppState.liveRoundGroups,
+            { uid: 'u2', name: 'Sam', scores: {}, simpleStats: {}, compStats: {} }];
+        const cards = () => document.querySelectorAll('.compact-score-card');
+        loadHole();
+        expect(snapshot().liveRoundGroups.map(p => p.scores)).toEqual([{}, {}]);
+        cards()[1].querySelector('.btn-grid-par').click();
+        expect(snapshot().liveRoundGroups.map(p => p.scores)).toEqual([{}, { 9: 4 }]);
+        cards()[0].querySelector('.putt-plus').click();
+        cards()[0].querySelector('.putt-plus').click();
+        cards()[0].querySelector('.btn-grid-par').click();
+        expect(snapshot().liveRoundGroups[0].simpleStats[9]).toMatchObject({ gir: true, putts: 2 });
+        cards()[0].querySelector('.btn-grid-plus').click();
+        expect(snapshot().liveRoundGroups[0].scores[9]).toBe(5);
+        expect(snapshot().liveRoundGroups[0].simpleStats[9].gir).toBe(false);
+        cards()[0].querySelector('.btn-grid-par').click();
+        cards()[0].querySelector('.btn-grid-minus').click();
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 9: 3 });
+    });
+
+    it.each([3, 5])('sets the actual hole par of %i', par => {
+        AppState.currentCoursePars = [par];
+        loadHole();
+        document.querySelector('.btn-grid-par').click();
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: par });
+    });
+
     it('persists a stroke added with the + button', () => {
         loadHole();
         document.querySelector('.btn-grid-plus').click();

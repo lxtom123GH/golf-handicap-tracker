@@ -421,6 +421,7 @@ export function loadHole() {
             controlRow.innerHTML = `
             <div class="oc-score-label">Strokes</div>
             <div class="oc-score-btns">
+                <button type="button" class="btn-grid-par" aria-label="Par · set score to ${holePar}">Par</button>
                 <button class="btn-grid-minus" aria-label="Decrease Score">−</button>
                 <span class="oc-score-value">${holeScore}</span>
                 <button class="btn-grid-plus" aria-label="Increase Score">+</button>
@@ -435,20 +436,22 @@ export function loadHole() {
             // of incrementing currentHole, was never saved at all. (D-03's
             // "loadHole() reassigns currentHoleShots" save path stopped
             // covering this when that reassignment was gated on a hole change.)
-            controlRow.querySelector('.btn-grid-plus').onclick = () => {
-                mutateList('liveRoundGroups', () => {
-                    p.scores[AppState.currentHole] = (p.scores[AppState.currentHole] || 0) + 1;
-                    syncDerivedGir(p);
+            const setScore = score => {
+                mutateList('liveRoundGroups', players => {
+                    const h = AppState.currentHole;
+                    const player = players[index];
+                    const simpleStats = { ...player.simpleStats };
+                    if (simpleStats[h]) simpleStats[h] = { ...simpleStats[h] };
+                    players[index] = { ...player, scores: { ...player.scores, [h]: score }, simpleStats };
+                    syncDerivedGir(players[index]);
                 });
                 loadHole();
                 updateLiveLeaderboard();
             };
+            controlRow.querySelector('.btn-grid-par').onclick = () => setScore(holePar);
+            controlRow.querySelector('.btn-grid-plus').onclick = () => setScore(holeScore + 1);
             controlRow.querySelector('.btn-grid-minus').onclick = () => {
-                if (p.scores[AppState.currentHole] > 0) {
-                    mutateList('liveRoundGroups', () => { p.scores[AppState.currentHole]--; syncDerivedGir(p); });
-                    loadHole();
-                    updateLiveLeaderboard();
-                }
+                if (holeScore > 0) setScore(holeScore - 1);
             };
 
             pDiv.appendChild(controlRow);
