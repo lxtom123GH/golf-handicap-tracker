@@ -392,6 +392,22 @@ describe('recovering confirmed shots across tabs', () => {
         expect(AppState.currentHoleShots).toEqual([tee]);
     });
 
+    it('keeps the deletion revision when the peer missed both the shot and its Undo', () => {
+        const before = snapshot();
+        AppState.currentHoleShots = [shot('tee', 1)];
+        const stale = snapshot();
+        AppState.currentHoleShots = [];
+        const afterUndo = snapshot();
+        // Resume a tab from before the shot, then deliver the two disk writes out of order.
+        publish(before, false);
+        loadRoundState();
+        publish(afterUndo);
+        document.querySelector('.putt-plus').click();
+        publish(stale);
+        expect(snapshot().currentHoleShots).toEqual([]);
+        expect(AppState.currentHoleShots).toEqual([]);
+    });
+
     it('separates two holes on a racing write and restores both after reload', () => {
         const peer = snapshot();
         const drive = shot('first', 1);

@@ -3,24 +3,27 @@
 // Concurrent writes can both read the same base. In a tie the value actually
 // in storage wins. A newer independent edit missing from disk needs repair.
 export function reconcileScores(base, current, disk, uid, changingHole) {
-    const revisions = { ...base.scoreRevisions };
+    const revisions = { ...disk.scoreRevisions };
     const notices = [];
     let repair = false;
 
+    // A deleted field can be absent from both copies. Its revision must
+    // survive the next unrelated edit or an older snapshot can bring it back.
+    for (const [key, revision] of Object.entries(base.scoreRevisions || {})) {
+        if (revision > (revisions[key] || 0)) {
+            revisions[key] = revision;
+            repair = true;
+        }
+    }
+
     function choose(key, before, local, remote) {
-        const ours = revisions[key] || 0;
-        const theirs = disk.scoreRevisions?.[key] || 0;
-        if (before !== local) {
-            revisions[key] = Math.max(ours, theirs) + 1;
+        const latest = revisions[key] || 0;
+        if (before !== local && JSON.stringify(before) !== JSON.stringify(local)) {
+            revisions[key] = latest + 1;
             repair = true;
             return local;
         }
-        if (ours > theirs) {
-            repair = true;
-            return local;
-        }
-        if (theirs) revisions[key] = theirs;
-        return remote;
+        return latest > (disk.scoreRevisions?.[key] || 0) ? local : remote;
     }
 
     const pars = [...current.currentCoursePars];
@@ -92,9 +95,8 @@ function reconcileShots(base, current, disk, uid, changingHole, choose) {
     }
     const shots = [];
     for (const id of new Set([...prior.keys(), ...local.keys(), ...remote.keys()])) {
-        const ours = JSON.stringify(local.get(id));
-        const value = choose(`shot/${id}`, JSON.stringify(prior.get(id)), ours, JSON.stringify(remote.get(id)));
-        if (value !== undefined) shots.push(value === ours ? local.get(id) : remote.get(id));
+        const value = choose(`shot/${id}`, prior.get(id), local.get(id), remote.get(id));
+        if (value) shots.push(value);
     }
     return shots.sort((a, b) => a.hole - b.hole || a.shotNumber - b.shotNumber || a.id.localeCompare(b.id));
 }
