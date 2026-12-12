@@ -31,7 +31,8 @@ const initialState = {
     currentRoundHoles: 9,
     currentRoundCourseName: '',
     currentRoundTee: null,
-    currentSideGame: null, // '' | 'skins' | 'matchplay' | 'nassau' — derived-view side game
+    currentSideGame: null, // null | 'skins' | 'matchplay' | 'nassau' | 'bbb'
+    bbbAwards: undefined, // BBB only: course hole → { bingo, bango, bongo } winner UIDs
     // {rating, slope, par, counting} resolved ONCE at Start Round and persisted
     // with the round — previously the save re-read the tee <select>, which
     // resets on reload, so resumed rounds saved with NaN ratings (BL-UX-08).
