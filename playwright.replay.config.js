@@ -8,7 +8,7 @@ export default {
         ...server, gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     })),
     projects: base.projects.filter(p => p.name === 'phone'),
-    testMatch: '**/replay/rounds.bench.js',
+    testMatch: '**/replay/*.bench.js',
     timeout: 900_000, // repeated renderer crashes incur Firestore lease recovery
     use: { ...base.use, trace: 'off' }, // attach the event log instead of hundreds of screenshots
     fullyParallel: true, // fresh account and context per replay

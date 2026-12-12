@@ -29,6 +29,7 @@ import { updateLiveLeaderboard, renderDetailedReview, renderBagButtons, renderHo
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
 import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { scoreChangeNote } from './score-versions.js';
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
@@ -158,6 +159,7 @@ export function closeMoreSheet() {
  * @returns {void}
  */
 export function endRoundCleanup() {
+    stopScoreWatches();
     closeBigNumbersView();
     updateBigNumbersView({});
     stopAudioTimer();
@@ -1862,11 +1864,37 @@ export function resolveRoundRatings(courseName, teeName) {
     return { rating, slope, par, ratable: false, counting };
 }
 
+// Acknowledgement only tells us this save landed. Another device's
+// deferred write may replace it while the golfer is still in the locker.
+const scoreWatches = [];
+function stopScoreWatches() {
+    for (const stop of scoreWatches.splice(0)) stop();
+    document.getElementById('locker-score-changes')?.replaceChildren();
+}
+
+function watchSavedScore({ ref, name, writeId }) {
+    const container = document.getElementById('locker-score-changes');
+    if (!container) return;
+    const note = document.createElement('p');
+    container.appendChild(note);
+    const unavailable = () => { note.textContent = `Check the scoring record for later changes to ${name}.`; };
+    try {
+        scoreWatches.push(onSnapshot(ref, { includeMetadataChanges: true }, snapshot => {
+            if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return;
+            const changes = scoreChangeNote(snapshot.data() || {}, writeId);
+            note.textContent = changes ? `${name} · ${changes}` : '';
+        }, unavailable));
+    } catch { unavailable(); }
+}
+
 // An offline write remains pending until Firestore acknowledges it. Keep each
 // promise attached to its own round, including after the next round starts.
-async function submitRoundWrite(save, { label, submit }) {
+async function submitRoundWrite(save, { label, submit, card }) {
     try {
         await submit();
+        if (card && AppState.activeRoundId === save.roundId && AppState.activeTab === 'oc-locker-room') {
+            watchSavedScore(card);
+        }
     } catch (err) {
         console.error(`Cloud Save Fail (${label}):`, err);
         save.refusals.push(label);
@@ -2184,8 +2212,10 @@ async function saveRoundToDatabase() {
                 // version into the map so the other scores remain reviewable.
                 payload.lastScoreWrite = crypto.randomUUID?.() ?? doc(collection(db, "whs_rounds")).id;
                 payload.scoreVersions = { [payload.lastScoreWrite]: holeScores };
-                writes.push({ label, submit: () => trackWrite(isSelf ? 'round' : 'round-other',
-                    setDoc(doc(db, "whs_rounds", docId), payload, { merge: true })) });
+                const ref = doc(db, "whs_rounds", docId);
+                const card = { ref, name: p.name || label, writeId: payload.lastScoreWrite };
+                writes.push({ label, card, submit: () => trackWrite(isSelf ? 'round' : 'round-other',
+                    setDoc(ref, payload, { merge: true })) });
             } else {
                 // A registered player who is not you. Only they may write their
                 // own handicap record — so the card is PROPOSED to them and
@@ -2250,6 +2280,7 @@ async function saveRoundToDatabase() {
 
     // Prepare the whole group before submitting anything. From this point a
     // retry could duplicate a competition result, even if the backup fails.
+    stopScoreWatches();
     save.pending = writes.length;
     for (const write of writes) void submitRoundWrite(save, write);
     markRoundSaved(save.roundId);
