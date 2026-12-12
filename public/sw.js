@@ -96,7 +96,15 @@ async function prepareOfflineShell() {
 self.addEventListener('install', (event) => {
     event.waitUntil(
         prepareOfflineShell()
-            .then(() => self.skipWaiting())
+            .then(() => {
+                // A fetch can restart the outgoing worker while Chromium is
+                // stopping it, leaving this install waiting indefinitely.
+                // Re-request handoff once, only for our validated candidate.
+                setTimeout(() => {
+                    if (self.registration?.waiting && self.registration.waiting.scriptURL === self.location.href) self.skipWaiting();
+                }, 2000);
+                return self.skipWaiting();
+            })
     );
 });
 

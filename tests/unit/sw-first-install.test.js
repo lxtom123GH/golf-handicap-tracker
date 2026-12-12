@@ -114,3 +114,22 @@ describe('first installation prepares the actual offline boot', () => {
         expect(w.fetch).not.toHaveBeenCalled();
     });
 });
+
+describe('controller handoff while the old worker restarts', () => {
+    it.each(['waiting', 'active', 'superseded', 'failed'])('only re-requests activation for this validated waiting worker (%s)', async state => {
+        vi.useFakeTimers();
+        try {
+            const w = worker({ fallback: state === 'failed' ? assets[0] : null });
+            w.self.location.href = 'https://golf.example/sw.js?replay=1';
+            w.self.registration = { waiting: null };
+            if (state === 'failed') await expect(w.install()).rejects.toThrow();
+            else await w.install();
+            expect(w.self.skipWaiting).toHaveBeenCalledTimes(state === 'failed' ? 0 : 1);
+            if (state !== 'active') w.self.registration.waiting = {
+                scriptURL: state === 'superseded' ? 'https://golf.example/sw.js?replay=2' : w.self.location.href,
+            };
+            await vi.runAllTimersAsync();
+            expect(w.self.skipWaiting).toHaveBeenCalledTimes(state === 'failed' ? 0 : state === 'waiting' ? 2 : 1);
+        } finally { vi.useRealTimers(); }
+    });
+});
