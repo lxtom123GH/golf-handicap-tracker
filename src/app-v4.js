@@ -81,6 +81,7 @@ import { initializeAppRouting } from './persistence.js';
 import { initWakeLock } from './wakelock.js';
 import { announcePendingUpdate, startUpdateWatch, bindCheckForUpdates } from './update-watch.js';
 import { initTermHints } from './term-hints.js';
+import { incompleteNine } from './finish-holes.js';
 import { bootFlightRecorder } from './diagnostics/boot.js';
 
 import { db } from './firebase-config.js';
@@ -598,10 +599,15 @@ export function bindWHSForm() {
             const ratingReason = isPlausibleRating(rating, slope, parseFloat(parInput.value))
                 ? null
                 : `Course rating / slope don't look right for a ${holesPlayed}-hole round`;
-            const notCounting = !document.getElementById('is-counting').checked || !!ratingReason;
+            const holeScores = holesPlayed === 9 && document.querySelector('input[name="entry-mode"]:checked')?.value === 'hole-by-hole'
+                ? [...document.querySelectorAll('.hole-score-input')]
+                    .map(input => ({ h: Number(input.dataset.idx) + 1, gross: Number(input.value) }))
+                    .filter(s => s.gross > 0) : null;
+            const partial = incompleteNine({ holesPlayed, holeScores });
+            const notCounting = !document.getElementById('is-counting').checked || !!ratingReason || !!partial;
 
             const success = await addRound(course, rating, slope, score, stats, notCounting,
-                { holesPlayed, datePlayed, notCountingReason: ratingReason });
+                { holesPlayed, datePlayed, notCountingReason: partial || ratingReason, holeScores: partial ? holeScores : null });
 
             if (!success) {
                 alert("Failed to log round. Ensure fields are filled.");
@@ -617,9 +623,9 @@ export function bindWHSForm() {
                 document.querySelector('input[value="hole-by-hole"]').click(); // Reset to default mode
                 UI.addRoundContainer.classList.add('hidden'); // close the modal after a successful save
                 previousRoundEntryPlayerId = null;
-                showRoundSaveToast(ratingReason
+                showRoundSaveToast(partial || (ratingReason
                     ? `Round saved, but not counted: ${ratingReason}.`
-                    : 'Round saved to your WHS record.');
+                    : 'Round saved to your WHS record.'));
             }
 
             btn.disabled = false;

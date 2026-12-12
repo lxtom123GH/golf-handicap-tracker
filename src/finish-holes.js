@@ -42,6 +42,21 @@ export function nineOnEighteenReason(holesPlayed, teePar) {
     return 'Nine holes off an 18-hole tee: there is no nine-hole Course Rating for it, so this round is saved but not counted in your index.';
 }
 
+// Interim app policy. Don't estimate unplayed holes for a partial nine.
+export function incompleteNineReason(holesPlayed, count) {
+    if (Number(holesPlayed) !== 9 || count >= 9) return null;
+    return `Incomplete nine (${count} of 9 holes scored). You can keep this card, but it won't pair or count towards your index.`;
+}
+
+/** Older live cards can have nine selected at Finish with fewer scores.
+ * Totals-only entries have no hole detail, so never infer a missing hole. */
+export function incompleteNine(round) {
+    if (round?.holesPlayed !== 9 || !Array.isArray(round.holeScores)) return null;
+    const scored = new Set(round.holeScores.filter(s => Number.isInteger(s?.h) && s.h > 0 && s.gross > 0)
+        .map(s => s.h));
+    return incompleteNineReason(9, scored.size);
+}
+
 /** WHS: an 18-hole score needs at least 14 holes played. */
 export const MIN_HOLES_FOR_EIGHTEEN = 14;
 

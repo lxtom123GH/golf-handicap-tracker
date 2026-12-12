@@ -117,6 +117,19 @@ describe('Log a past round: nine-hole cards', () => {
         expect(writes.last?.adjustedGross).toBeGreaterThan(100);
     });
 
+    it('keeps a partial hole-by-hole nine out of pairing even with counting checked', async () => {
+        await boot();
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        document.querySelector('.hole-score-input').value = '5';
+        await submit();
+        expect(writes.last).toMatchObject({ holesPlayed: 9, notCounting: true });
+        expect(writes.last.notCountingReason).toContain('1 of 9');
+        expect(writes.last).toMatchObject({ totalGross: 5, holeScores: [{ h: 1, gross: 5 }] });
+        expect($('round-save-toast').textContent).toContain("won't pair");
+    });
+
     it('a rated Keperra nine passes the browser limits and saves as a counting nine', async () => {
         await boot();
         pick('Keperra – Old Course (9 holes)|Blue (Men)');

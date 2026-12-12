@@ -188,6 +188,22 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(String(lastSetDoc.data.notCountingReason)).toMatch(/stroke index/i);
     });
 
+    it.each([0, 1, 8])('keeps a rated nine with %i scores out of automatic pairing', async count => {
+        const state = await playNine({ course: 'Keperra - Old Course (9 holes)' });
+        const scores = Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, 5]));
+        state.liveRoundGroups = [{ ...state.liveRoundGroups[0], scores: { ...scores, 9: 0 } }];
+        const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        loadHole();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+        const saved = lastSetDoc.data;
+        expect(saved).toMatchObject({ holesPlayed: 9, totalGross: count * 5, notCounting: true });
+        expect(saved.holeScores).toHaveLength(count);
+        expect(saved.notCountingReason).toContain(`${count} of 9`);
+        expect(document.getElementById('locker-room-note').textContent).toContain("won't pair");
+    });
+
     it('still scores a tee that DOES publish a stroke index', async () => {
         await playNine({ course: 'Keperra - Old Course (9 holes)' });
         const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');

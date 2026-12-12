@@ -771,7 +771,7 @@ export function syncStartingIndexButton(calculatedIndex, shownIndex = null, esta
  * @param {string} [opts.datePlayed] - The YYYY-MM-DD day from the form's Date Played.
  * @returns {Promise<boolean>} Success status.
  */
-export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null } = {}) {
+export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null, holeScores = null } = {}) {
     try {
         // PRODUCT SWEEP 2026-09-10 F-8: the "Log a past round" form has a
         // REQUIRED Date Played that nothing read, and this wrote the moment of
@@ -807,6 +807,11 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
         // Same field the On Course save writes: why the app, not the golfer,
         // kept this round out of the index.
         if (notCountingReason) roundData.notCountingReason = notCountingReason;
+        // Keep the actual holes of an incomplete manual nine, just as on course.
+        if (holeScores) {
+            roundData.holeScores = holeScores;
+            roundData.totalGross = holeScores.reduce((sum, s) => sum + s.gross, 0);
+        }
         // PRODUCT SWEEP 2026-09-10 SECOND PASS F-9: this used to `await addDoc`.
         // Under persistentLocalCache an offline write promise NEVER settles —
         // it does not resolve and it does not reject — so the caller in

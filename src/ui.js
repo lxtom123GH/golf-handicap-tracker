@@ -1,5 +1,6 @@
 import { playerHandicapCategory, setPlayerHandicapCategory } from './handicap-category.js';
 import { gaScoreRecord, nineHoleStatus } from './ga-score-record.js';
+import { incompleteNine } from './finish-holes.js';
 // ==========================================
 // Centralized DOM Element Caching & UI Helpers
 // ==========================================
@@ -358,7 +359,10 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
     } else {
         if (UI.emptyState) UI.emptyState.classList.add('hidden');
         const gaRecord = gaScoreRecord(rounds);
-        rounds.forEach(round => {
+        rounds.forEach(source => {
+            const round = incompleteNine(source)
+                ? { ...source, notCounting: true, adjustedGross: source.totalGross ?? source.adjustedGross }
+                : source;
             const tr = document.createElement('tr');
 
             // Faded and struck through cell by cell, not on the row: the ⋯

@@ -18,6 +18,15 @@ describe('derived Australian pairing record',()=>{
   const r=gaScoreRecord([n('b',48,{rating:36,slope:113}),n('a',46,{rating:36,slope:113})]);
   expect(r.completed[0].diff).toBe(22);
  });
+ it.each([0, 1, 8])('ignores old nine-hole cards with %i positive scores even without an exclusion flag', count => {
+    const holeScores = Array.from({length: 9}, (_, i) => ({ h: i + 1, gross: i < count ? 5 : 0 }));
+    const partial = n('partial', 4, { holeScores });
+    const full = n('full', 4, { holeScores: holeScores.map(s => ({ ...s, gross: 5 })) });
+    const record = gaScoreRecord([partial, full]);
+    expect(record).toEqual({ completed: [], pending: ['full'], expired: [] });
+    expect(nineHoleStatus(partial, record)).toMatch(/incomplete nine.*not paired/i);
+    expect(gaScoreRecord([n('manual'), partial, full]).completed[0].ids).toEqual(['full', 'manual']);
+ });
  it('rounds each component to a tenth before combining',()=>{
   expect(gaScoreRecord([n('b',5.35),n('a',5.35)]).completed[0].diff).toBe(10.8);
  });
