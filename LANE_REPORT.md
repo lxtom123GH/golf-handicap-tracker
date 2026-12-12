@@ -1,3 +1,71 @@
+# Final review · 13 December 2026
+
+**PROVEN** · All twelve findings are **FIXED** in this pass, including the three MEDIUM ratings. This section supersedes the older stale-tab, per-field and golden conclusions. The older hide/reload checks missed submission before delivery of a close event, and the previous merge treated each hole's stats as one field. The two UI additions are on this branch after `39e8395` (`git log --oneline 39e8395..HEAD`). See [merge readiness and exact commands](MERGE_READINESS.md).
+
+**PROVEN** · Compared the lane start `1876882` with `65bdf6b`. File lines below refer to the latter. Local evidence lives in `G="$HOME/.cache/golf-final-1212"`. Each row cites the failing check and the passing run. Focused pass counts include neighboring tests.
+
+**PROVEN** · With the same three final regression files on both revisions, **25 of 91 failed before, all 91 passed after** (`final-1876882.log:1870–1871`, `final-65bdf6b.log:11–12`). To repeat, use `files=$(git diff --name-only 1876882..65bdf6b -- tests/unit)` and `node_modules/.bin/vitest run $files --maxWorkers=2 --testTimeout=120000 --hookTimeout=120000` on each installed checkout. In a disposable clone checked out at `1876882`, first bring over just the tests with `git restore --source=65bdf6b -- $files` (`unit-contrast.sh:1–13`).
+
+| Review | PROVEN change | PROVEN regression evidence |
+| --- | --- | --- |
+| A1, B1 · closed Save | `028aedc` checks the explicit close before hydration and submission. A stale tab retires its in-memory card and stops before any WHS, competition, partner or backup write. A missing key alone still allows Save (`src/round-storage.js:1–10`, `src/persistence.js:173–175,277,425–438`, `src/oncourse.js:1991–1993`). | Repeated taps with either an empty key or a replacement card, lost-key control and stale hydration in `tests/unit/rejected-save.test.js:424–462`, `tests/unit/round-persistence.test.js:214–229`. Two failures → 68 passed (`red-close.log:366`, `green-close2.log:14`). |
+| A2, B2 · same-hole stats | `9efef94` advances each statistic and competition rule separately, including zero, false and deleted flags (`src/round-tabs.js:19–27,39–74`). | Fairway, putts and GIR in different orders, competing writes and two rules in `tests/unit/round-persistence.test.js:292–323`. Four failures → 64 passed (`red-stats.log:252`, `green-stats.log:12`). |
+| A3, B4 · pars | `a8186a5` merges pars by hole and carries them through Save, backup and locker exit (`src/round-tabs.js:29–37`, `src/persistence.js:198–227`, `src/oncourse.js:2300,2319–2334`). | Pars 3 and 5, two golfers, independent holes and changes before and after submission in `tests/unit/round-persistence.test.js:270–282`, `tests/unit/rejected-save.test.js:498–537`. Four failures → 79 passed (`red-par.log:253`, `green-par2.log:14`). |
+| A3 · shot recovery | `e00b853`, `8d24083`, `65bdf6b` reconcile by shot ID. Moving holes keeps other chains in the recovery snapshot. Undo retains the deletion revision. Home preserves a later plan even on a different hole (`src/round-tabs.js:9–28,78–110`, `src/persistence.js:21–27,198–228,468`, `src/oncourse.js:355–365,2319–2334`). | Putt with and without notification, reload, independent shots, missed add and Undo, plan-only and navigation-only changes in `tests/unit/round-persistence.test.js:350–430`, `tests/unit/rejected-save.test.js:539–563`. Four, one and two failures → 146, 147 and 83 passed (`red-shots.log:311`, `green-shots2.log:22`, `red-tombstone.log:136`, `green-tombstone.log:22`, `red-plan-exit.log:167`, `green-plan-exit.log:12`). |
+| A4 · live guests | `7869359` checks the UID before and after loading the delete handler, including a shared snapshot when Settings opened first. Start in the same tab refuses a guest while deletion is pending (`src/modules/event-binders.js:132–169,755–759`, `src/round-storage.js:12–18`). Ownership rules remain in force (`firestore.rules:42–47,387–388`). | Same name, live, starting, peer and pending cases in `tests/unit/quick-start.test.js:273–321`. Four failures → 71 passed (`red-pending-guest.log:61`, `green-guest.log:14`). “Kai deleted.” → three guest replays passed, including non-admin Save (`red-guest-e2e.log:79`, `green-guest-e2e.log:74`, `tests/e2e/replay/guests.bench.js:6–27`). |
+| A5 MEDIUM, B3 HIGH · wizard | `16411c3` closes the overlay, tears down capture and restores navigation. Plan and Log validate the live shot, including after a pending capture (`src/oncourse.js:162–169`, `src/modules/score-input.js:981–995,1053,1305–1329`). | Real wizard, queued and delivered closure, late Log, Plan and auto-open in `tests/unit/rejected-save.test.js:464–496`. Two failures → 157 passed (`red-wizard.log:348`, `green-wizard.log:26`). |
+| B5 MEDIUM · independent displays | `cab91da` checks storage once, then each tab's rendered Finish total and every hole in Review before navigating (`tests/e2e/replay/concurrency.bench.js:109–130`). | In the temporary control, blocking the scorer's storage event let both old assertions pass while Finish showed 36 instead of 37 (`control/tests/e2e/replay/concurrency.bench.js:95–140`, `red-replay-view2.log:70–80`). Normal delivery passed both tab scenarios (`green-replay-view.log:75`). |
+| A6 MEDIUM, B6 HIGH · golden gate | `c58dd53` updates only the two Home references for Play Golf (`808610c`, `index.html:1710–1720`) and the phone scoring reference for Par (`dfd498c`, `src/oncourse.js:441`). Both controls now have explicit visibility checks on both phones (`tests/golden/journeys.spec.js:149–162`). | Two reproducible failures → 8/8 twice (`baseline-golden-repeat.log:241–244`, `green-golden.log:79`, `after-golden.log:79`). The version check, masks and 0.5% tolerance are intact (`tests/golden/journeys.spec.js:4–6,25–31`, `playwright.golden.config.js:5–8`, `git diff 1876882..65bdf6b -- tests/golden`). |
+
+## Emulator readback and independent checks
+
+**PROVEN** · With storage events held back in Chromium, a peer saving after Abandon created one WHS document before the fix and zero after. A peer putt left zero confirmed shots after reload before and one with its original ID and line after. The stored hole changed from par 4, fairway 0 to par 5, fairway 1, with gross 4 and one putt in both runs (`card.bench.js:6–40,58–86`, `red-card.log:70–81`, `green-card.log:70–79`).
+
+**PROVEN** · Checking only after Log missed the wizard bug in the first probe (`red-card.log:74–75`). Checking before the tap and allowing the write to settle reproduced a visible wizard and a shot containing only UID and timestamp. The fixed tab restored Settings before Log and stored no shot (`wizard.bench.js:28–48`, `red-wizard-view.log:70–77`, `green-wizard-view.log:70–74`). To repeat either local probe in a disposable checkout, run `cp "$G"/{card,wizard}.bench.js tests/e2e/replay/`, then `E2E_PORT_BASE=16630 npm run test:replay -- card.bench.js wizard.bench.js --workers=1`.
+
+**PROVEN** · During the final replay, `EMU_FS_PORT=21680 node "$G/check-guest.mjs"` verified that Kai's owner was a non-admin, the owner UID matched, the nine holes equaled the winning score version and the gross sum was 35 (`check-guest.mjs:1–12`, `after-guest-read.log:1–15`, `after-replay.log:85`).
+
+**PROVEN** · I visually reviewed the three replacement images. Each matched both original captures byte for byte. For each `profile` and `name` in `git diff --name-only 1876882..65bdf6b -- tests/golden/baselines`, I used `cmp "tests/golden/baselines/$profile/$name.png" "$G/$run/journeys-five-stable-synthetic-screens-$profile/$name-actual.png"` with `run=before-golden-results` and `run=baseline-golden-repeat-results` and the name without its extension. The cached Chrome archive matched the CI SHA-256 (`sha256sum ~/.cache/golf-fix-1212/golden-chrome.zip`, `.github/workflows/test.yml:89–99`).
+
+## Full verification
+
+**PROVEN** · The table gives completed runs, with log lines in before/after order. Commands are in [MERGE_READINESS.md](MERGE_READINESS.md) and local `suites.sh`. Separate Git checkouts used private emulator ports. Interrupted baseline jobs and two web server startup failures were rerun on the same revision (`before.status`, `startup-visual.log:5`, `startup-replay.log:9`). The first baseline golden run also timed out on the phone nine. A full rerun passed that case and reproduced only the screenshot failures (`before-golden.log:68–84,261–265`, `baseline-golden-repeat.log:68–77,241–244`).
+
+| Suite | Before | After | PROVEN · local logs |
+| --- | ---: | ---: | --- |
+| Build | passed | passed | `{before,after}-build.log:68` |
+| Unit, 187 files | 1,800 | 1,827 | `{before,after}-unit.log:368–369` |
+| Changed unit files in UTC, 18 files | 278 | 305 | `baseline-utc.log:40–41`, `utc.log:40–41` |
+| Acceptance | 29 | 29 | `{before,after}-acceptance.log:12` |
+| Auth / offline / rules | 14 / 3 / 184 | 14 / 3 / 184 | `{before,after}-auth.log:20`, `{before,after}-offline.log:19`, `before-rules.log:19`, `after-rules.log:20` |
+| Full Playwright matrix | 359 passed, 38 skipped | 359 passed, 38 skipped | `{before,after}-e2e.log:579–580`, including the WebKit round at `after-e2e.log:429` |
+| Four-worker replay | 26 | 27 | `before-replay.log:125`, `after-replay.log:126` |
+| Pinned golden journeys | 5 passed, 3 failed, then 6 passed, 2 failed | 8 passed | baseline logs above, `after-golden.log:79` |
+| UX / GA / copy / visual capture | 10 / 2 / 2 / 2 | 10 / 2 / 2 / 2 | `{before,after}-ux.log:79`, `{before,after}-{ga,copy,visual}.log:73` |
+
+**PROVEN** · Both replays included 18 scripted rounds, 954 events and 848 interruptions (`awk '/passed [0-9]+ events/{e+=$4;i+=$6;n++} END{print n,e,i}' "$G/after-replay.log"`, also run on `before-replay.log`). The same browser tests were skipped on both revisions. Compare the names with `grep '^  - ' "$G/after-e2e.log" | sed -E 's/^ *- +[0-9]+ //' | sort` and the same command for `before-e2e.log`.
+
+**PROVEN** · The optional zero-tolerance comparison `node tests/visual/compare-results.mjs "$G/before-extra/style-evidence" "$G/after-extra/style-evidence" "$G/comparison.json"` returned 1. All 100 computed-style records and 93 screenshots matched (`compare.log:1`). Four Settings captures differed in recorder counts and cloud status. The two phone Admin captures selected different import users. The SE Admin capture showed a different approval checkbox for the other profile's pending user (`comparison.json:136,570,682,724,808,836,1270`, corresponding PNGs, `src/diagnostics/panel.js:26,80`, `src/diagnostics/cloud-upload.js:175–178`, `src/admin.js:155–168`, `tests/visual/style-census.spec.js:167–175`).
+
+**PROVEN** · A fresh pair of captures matched all 100 style records and 97 screenshots. One Settings screen differed again. The fixed build showed axes without the handicap line in two images, although those same screens matched on the first run (`repeat-comparison.json:444,682,1284`, `node "$G/canvas.cjs"`). Reproduce the comparison with `node tests/visual/compare-results.mjs "$G/repeat-before/style-evidence" "$G/repeat-after/style-evidence" "$G/repeat-comparison.json"` (`repeat-compare.log:1`).
+
+**PROVEN** · With other suites stopped, both charts rendered. All 100 styles and 98 screenshots matched. The comparator still returned 1 for the phone Admin import selection in two images. The exact images traded places between revisions compared with the first run (`quiet-comparison.json:724–737,836–849`, `comparison.json:724–737,836–849`). Each new image matched the opposite revision's first capture byte for byte. Commands for the final comparison and cross-check follow.
+
+```bash
+G="$HOME/.cache/golf-final-1212"
+node tests/visual/compare-results.mjs "$G/before/style-evidence" "$G/after/style-evidence" "$G/quiet-comparison.json"
+for name in admin-e-tab-admin admin-pending-before-approval; do
+  cmp "$G/before/style-evidence/phone/$name.png" "$G/after-extra/style-evidence/phone/$name.png"
+  cmp "$G/after/style-evidence/phone/$name.png" "$G/before-extra/style-evidence/phone/$name.png"
+done
+```
+
+**GUESSED · NON-BLOCKING** · The optional captures appear sensitive to fixture order and render timing. The differences changed between runs and the required pinned journeys passed twice. Check chart rendering on a handset before release. The precise cause of the empty chart captures remains unverified.
+
+**PROVEN** · Both `git merge-base HEAD origin/main` and `git rev-parse origin/main` returned `39e83951e29f424cd504600308c2c977b90e4173` locally. `git diff --check 39e8395..65bdf6b` and `git diff --exit-code 1876882..65bdf6b -- docs/frozen public firebase.json firestore.rules storage.rules .github src/course-data.js` passed.
+
+---
+
 # Review fixes · 12 December 2026
 
 **PROVEN** · The nine findings reduce to six issues. Five needed changes. Both stale-tab reports were already covered at `81ff3d6`. The table cites committed tests. Local logs and temporary probes are under `G=~/.cache/golf-fix-1212`. Line references are at `edf109c` unless marked otherwise.
