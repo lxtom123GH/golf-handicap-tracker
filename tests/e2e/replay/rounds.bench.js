@@ -10,19 +10,21 @@ const cards = group => group.map(({ uid, scores, simpleStats }) => ({
     uid, scores,
     putts: Object.fromEntries(Object.entries(simpleStats).filter(([, s]) => s.putts != null).map(([h, s]) => [h, s.putts])),
 }));
-const shots = list => list.map(({ hole, shotNumber, lineFrame }) => ({ hole, shotNumber, physicalHole: lineFrame?.physicalHole }));
+const shots = list => list.map(({ roundId, uid, hole, shotNumber, lineFrame }) => ({
+    roundId, uid, hole, shotNumber, physicalHole: lineFrame?.physicalHole,
+}));
 
 for (const scenario of scenarios) for (const round of rounds) {
     test(`${round.name} ${scenario}`, async ({ page, context }, info) => {
         const log = events(round);
+        const at = Number(process.env.REPLAY_AT || 0);
+        if (process.env.REPLAY_AT && !log.some(e => e.step === at)) throw new Error('Invalid REPLAY_AT');
         await info.attach('events.json', { body: JSON.stringify(log), contentType: 'application/json' });
         await context.setGeolocation({ latitude: -27.4136, longitude: 152.9465, accuracy: 40 });
         await instrument(page, scenario);
         const uids = await setup(page, round);
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
         let id, peer, interrupted = 0;
-        const at = Number(process.env.REPLAY_AT || 0);
-        if (process.env.REPLAY_AT && !log.some(e => e.step === at)) throw new Error('Invalid REPLAY_AT');
         await replay(log, async (input, expected) => {
             const { hole, action } = input;
             const inject = scenario !== 'control' && (!at || at === input.step);
@@ -39,12 +41,16 @@ for (const scenario of scenarios) for (const round of rounds) {
             await play(page, input);
             if (offline && action === 'start') await context.setOffline(true);
             const before = await read(page);
+            expect(before, 'live snapshot before interruption').not.toBeNull();
             if (action === 'start') {
                 id = before.activeRoundId;
                 expect(id).toMatch(/^round_\d+$/);
             }
             const group = expected.players.map((p, i) => ({ ...p, uid: uids[i] }));
-            expect(cards(before.liveRoundGroups)).toEqual(group);
+            const history = expected.shots.map(s => ({ ...s, uid: uids[0], roundId: id }));
+            const chain = history.filter(s => s.hole === hole);
+            expect(cards(before.liveRoundGroups), 'local cards after input').toEqual(group);
+            expect(shots(before.currentHoleShots), 'local shots after input').toEqual(chain);
             const queued = { input, live: before, group, expected };
             if (offline) {
                 expect(await page.evaluate(() => navigator.onLine)).toBe(false);
@@ -61,11 +67,12 @@ for (const scenario of scenarios) for (const round of rounds) {
                 activeRoundId: id, currentRoundCourseName: course, currentRoundTee: tee,
                 currentRoundHoles: 9, currentRoundStartHole: round.start, currentHole: hole,
             });
-            expect(cards(live.liveRoundGroups)).toEqual(group);
-            expect(shots(live.currentHoleShots)).toEqual(expected.shots.filter(s => s.hole === hole));
+            expect(cards(live.liveRoundGroups), 'local cards after recovery').toEqual(group);
+            expect(shots(live.currentHoleShots), 'local shots after recovery').toEqual(chain);
             await checkQueue(page);
             if (action === 'shot') {
-                await expect.poll(async () => shots(await findDocs('shots', 'uid', uids[0]))).toEqual(expected.shots);
+                await expect.poll(async () => shots(await findDocs('shots', 'uid', uids[0])),
+                    { message: 'shots in Firestore emulator' }).toEqual(history);
             }
             if (peer && inject) {
                 await expect(peer.locator('#oc-group-scores .oc-score-value')).toHaveText(group.map(p => String(p.scores[hole] || 0)));
@@ -85,7 +92,7 @@ for (const scenario of scenarios) for (const round of rounds) {
                     await expect.poll(() => findDocs('whs_rounds', 'uid', p.uid))
                         .toMatchObject([{ _id: `${id}_${p.uid}`, uid: p.uid, ...savedCard(p) }]);
                 }
-                expect(shots(await findDocs('shots', 'uid', uids[0]))).toEqual(expected.shots);
+                expect(shots(await findDocs('shots', 'uid', uids[0]))).toEqual(history);
             }
             if (inject) interrupted++;
         });
