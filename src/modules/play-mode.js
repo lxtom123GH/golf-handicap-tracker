@@ -30,6 +30,7 @@
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
 import { COURSE_DATA } from '../course-data.js';
+import { physicalHoleNumber } from '../round-hole-order.js';
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay } from '../hole-overlay.js';
 import { toFrame, distanceM } from '../geo.js';
 import { normaliseShotEntry } from '../shot-entry.js';
@@ -254,8 +255,10 @@ function syncHandle() {
 function syncHoleChip() {
     const chip = el('btn-play-hole');
     if (!chip) return;
-    chip.textContent = `Hole ${AppState.currentHole || 1} ▾`;
-    chip.setAttribute('aria-label', `Jump to hole ${AppState.currentHole || 1}`);
+    const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+    const shown = physicalHoleNumber(tee?.physicalHoles, AppState.currentHole || 1);
+    chip.textContent = `Hole ${shown} ▾`;
+    chip.setAttribute('aria-label', `Jump to hole ${shown}`);
     chip.setAttribute('aria-expanded', String(!el('hole-jumper-container')?.classList.contains('hidden')));
 }
 

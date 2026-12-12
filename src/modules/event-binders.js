@@ -6,6 +6,7 @@ import { UI } from '../ui.js';
 import { escapeHtml } from '../escape.js';
 import { calculateDailyHandicap } from '../whs.js';
 import { COURSE_DATA, holesForPar, holesForCourse } from '../course-data.js';
+import { startHoleOptions } from '../round-hole-order.js';
 import { localToday, isRoundDateInFuture } from '../dates.js';
 // S6 Part 2: the mapper opens course overlays by slug and resolves the
 // round's course name to one.
@@ -403,21 +404,29 @@ export function bindShotWizard() {
     }
 }
 
-export function bindSetupToggles() {
+/**
+ * Fill "Start on hole…". Values stay the round hole (1..9 / 1..18) the round
+ * keys everything by; labels show the tee-sign number when the selected tee
+ * maps to physical holes (Keperra North: "Hole 10".."Hole 18").
+ */
+export function renderStartHoleOptions() {
     const startHole = document.getElementById('oc-start-hole');
-    const renderStartHoleOptions = () => {
-        if (!startHole) return;
-        const old = parseInt(startHole.value, 10) || 1;
-        const total = AppState.currentRoundHoles === 18 ? 18 : 9;
-        startHole.replaceChildren(...Array.from({ length: total }, (_, index) => {
-            const hole = index + 1;
-            const option = document.createElement('option');
-            option.value = String(hole);
-            option.textContent = `Hole ${hole}`;
-            return option;
-        }));
-        startHole.value = String(Math.min(old, total));
-    };
+    if (!startHole) return;
+    const old = parseInt(startHole.value, 10) || 1;
+    const total = AppState.currentRoundHoles === 18 ? 18 : 9;
+    const courseName = document.getElementById('oc-course-select')?.value;
+    const teeName = document.getElementById('oc-tee-select')?.value;
+    const physicalHoles = COURSE_DATA[courseName]?.[teeName]?.physicalHoles;
+    startHole.replaceChildren(...startHoleOptions(total, physicalHoles).map(({ value, label }) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        return option;
+    }));
+    startHole.value = String(Math.min(old, total));
+}
+
+export function bindSetupToggles() {
 
     if (UI.btnModeSimple && UI.btnModeDetailed) {
         UI.btnModeSimple.addEventListener('click', () => {
@@ -648,6 +657,7 @@ export function bindCourseSelect() {
 
     if (UI.ocTeeSelect) {
         UI.ocTeeSelect.addEventListener('change', async () => {
+            renderStartHoleOptions();
             const courseName = UI.ocCourseSelect.value;
             if (courseName === 'Custom Course') return;
             const teeName = UI.ocTeeSelect.value;
