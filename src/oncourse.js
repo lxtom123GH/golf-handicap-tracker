@@ -1780,9 +1780,18 @@ export function bindHoleNav() {
         parSelect = document.getElementById('oc-par-select');
         parSelect.addEventListener('change', (e) => {
             const val = parseInt(e.target.value) || 4;
-            const holeIdx = AppState.currentHole - 1;
+            const h = AppState.currentHole;
             if (AppState.currentCoursePars) {
-                mutateList('currentCoursePars', pars => { pars[holeIdx] = val; });
+                mutateList('currentCoursePars', pars => { pars[h - 1] = val; });
+                // Par applies to the whole group. Only recalculate automatic GIRs.
+                mutateList('liveRoundGroups', players => {
+                    players.forEach((player, i) => {
+                        const stats = player.simpleStats?.[h];
+                        if (!stats?.girAuto) return;
+                        players[i] = { ...player, simpleStats: { ...player.simpleStats, [h]: { ...stats } } };
+                        syncDerivedGir(players[i]);
+                    });
+                });
                 loadHole(); // Refresh each golfer's Par button, points and stats.
             }
         });
@@ -2638,22 +2647,24 @@ function bindReviewModal() {
 
             UI.reviewContent.innerHTML = '';
 
+            const reviewHoles = AppState.currentRoundHoles || 9;
+            const reviewSI = getStrokeIndex(teeData, reviewHoles);
+            const reviewPar = parForHolesPlayed(par, reviewHoles);
             AppState.liveRoundGroups.forEach(p => {
                 let totalGross = 0;
                 let totalStableford = 0;
                 const holeRows = [];
                 const pShots = allRoundShots.filter(s => s.uid === p.uid);
 
-                const reviewHoles = AppState.currentRoundHoles || 9;
+                const canScore = teeData.pars && reviewSI && !scoringUnavailableReason(reviewSI, p.dailyHandicap);
                 for (let h = 1; h <= reviewHoles; h++) {
                     const gross = p.scores[h] || 0;
                     totalGross += gross;
 
                     const holeIdx = h - 1;
-                    const hPar = (teeData.pars && teeData.pars[holeIdx]) || AppState.currentCoursePars[holeIdx] || 4;
+                    const hPar = AppState.currentCoursePars?.[holeIdx] || teeData.pars?.[holeIdx] || 4;
                     let hPts = null;
-                    const reviewSI = getStrokeIndex(teeData, reviewHoles);
-                    if (teeData.pars && reviewSI && !scoringUnavailableReason(reviewSI, p.dailyHandicap)) {
+                    if (canScore) {
                         const hSI = reviewSI[holeIdx];
                         if (hPar && hSI && gross > 0) {
                             hPts = calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, reviewHoles);
@@ -2672,7 +2683,9 @@ function bindReviewModal() {
                         </tr>`);
                 }
 
-                const ags = convertStablefordToAGS(totalStableford, p.dailyHandicap, par, reviewHoles);
+                const ags = canScore
+                    ? convertStablefordToAGS(totalStableford, p.dailyHandicap, reviewPar, reviewHoles)
+                    : totalGross;
 
                 const playerCard = document.createElement('div');
                 playerCard.className = 'card';
@@ -2700,7 +2713,7 @@ function bindReviewModal() {
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pts</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${totalStableford}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${canScore ? totalStableford : '—'}</div>
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">AGS</div>

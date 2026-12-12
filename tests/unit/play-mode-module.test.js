@@ -4,6 +4,7 @@
 // group, club strip, Track, Routine) work. Owner 2026-10-06, Layout A.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { loadCourseOverlay } from '../../src/hole-overlay.js';
+import { QUICK_ADJUST_MS } from '../../src/quick-log.js';
 
 const h = vi.hoisted(() => ({
     AppState: {},
@@ -15,6 +16,7 @@ const h = vi.hoisted(() => ({
     } },
     fixListeners: [],
     quickLogShot: vi.fn(async () => null),
+    quickNudgeShot: vi.fn(),
     // A tiny bag with made-up carries; the mocked ranking picks the club
     // nearest the distance (the real one is card-render's orderClubsFor).
     carry: { Driver: 210, '5 Iron': 170, '7 Iron': 146, PW: 105, Putter: null },
@@ -48,6 +50,7 @@ vi.mock('../../src/oncourse.js', () => ({
 }));
 vi.mock('../../src/modules/score-input.js', () => ({
     quickLogShot: h.quickLogShot,
+    quickNudgeShot: h.quickNudgeShot,
     showToast: vi.fn(),
 }));
 vi.mock('../../src/modules/card-render.js', () => ({
@@ -137,6 +140,7 @@ beforeEach(() => {
     h.gpsOn = false;
     h.lastFix = null;
     h.quickLogShot.mockClear();
+    h.quickNudgeShot.mockClear();
     localStorage.clear();
     // These cover the classic play map (shot entry 'both'). Map first adds
     // one-tap logging on the map (body.play-quick: one-club strip, start
@@ -148,6 +152,46 @@ beforeEach(() => {
 });
 
 describe('play mode module', () => {
+    it('expires GPS adjustment while the wizard owns the map, so a drag after cancel only pans', async () => {
+        const m = await on({ shotEntry: 'map' });
+        h.gpsOn = true;
+        h.lastFix = { lat: 0.001, lon: 0, accuracyM: 3, at: Date.now() };
+        await m.syncPlayMode();
+        h.quickLogShot.mockImplementationOnce(async ({ actual }) => {
+            const lineActual = actual.map(([x, y]) => ({ x, y }));
+            h.AppState.currentHoleShots = [{ id: 's1', hole: 1, shotNumber: 1, lineActual }];
+            return { shotId: 's1', shotNumber: 1 };
+        });
+        vi.useFakeTimers();
+        try {
+            const canvas = $('oc-play-map').querySelector('canvas');
+            $('btn-quick-actual').click();
+            await vi.dynamicImportSettled();
+            expect(canvas.dataset.quick).toBe('adjust');
+            const previous = h.mounts.at(-1);
+            document.body.classList.add('active-wizard-mode');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(previous.destroy).toHaveBeenCalled();
+            previous.opts.onChange({ points: [[0, 0], [0, 110]] });
+            await vi.dynamicImportSettled();
+            expect(h.quickNudgeShot).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(QUICK_ADJUST_MS);
+            document.body.classList.remove('active-wizard-mode');
+            await vi.advanceTimersByTimeAsync(0);
+
+            const current = h.mounts.at(-1);
+            expect(current).not.toBe(previous);
+            expect(current.opts.focus.startXY).toEqual(h.quickLogShot.mock.calls[0][0].actual.at(-1));
+            current.opts.onChange({ points: [[0, 0], [0, 120]] });
+            await vi.dynamicImportSettled();
+            expect(h.quickNudgeShot).not.toHaveBeenCalled();
+            expect(current.setReadOnly).toHaveBeenLastCalledWith(true);
+            expect(canvas.dataset.quick).toBe('idle');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('retires the West 1 map immediately during a slow retry and only logs on West 2', async () => {
         const m = await on({ shotEntry: 'map' });
         const old = h.mounts.at(-1);
@@ -295,6 +339,23 @@ describe('play mode module', () => {
         expect(btn.getAttribute('aria-expanded')).toBe('true');
         btn.click();
         expect(document.body.classList.contains('play-sheet-open')).toBe(false);
+    });
+
+    it('keeps the group sheet open across holes and closes it at round end', async () => {
+        await on({ currentTrackingMode: 'simple' });
+        const button = $('btn-oc-score-sheet');
+        button.click();
+        h.AppState.currentHole = 2;
+        document.dispatchEvent(new CustomEvent('oc-hole-loaded'));
+        await settle();
+        expect(h.mounts.at(-1).hole).toBe(h.overlay.holes[20]);
+        expect(document.body.classList.contains('play-sheet-open')).toBe(true);
+        expect(button.getAttribute('aria-expanded')).toBe('true');
+
+        document.body.classList.remove('round-active');
+        await settle();
+        expect(document.body.classList.contains('play-sheet-open')).toBe(false);
+        expect(button.getAttribute('aria-expanded')).toBe('false');
     });
 
     it('Start GPS uses the round GPS toggle; fixes put you on the map', async () => {

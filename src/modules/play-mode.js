@@ -221,14 +221,15 @@ function bindPlaySettings() {
     });
 }
 
-function teardown() {
+function teardown({ keepGroupSheet = false } = {}) {
     _run++;
     if (_ctl) { try { _ctl.destroy(); } catch { /* already gone */ } _ctl = null; }
     _mountKey = null;
     _mounted = null;
     _lastFix = null; // Codex P2: never carry a position into the next round
     _frame = { key: null, frame: null };
-    document.body.classList.remove('play-mode', 'play-sheet-open', 'play-detailed', 'play-simple', 'play-par3', 'play-quick');
+    document.body.classList.remove('play-mode', 'play-detailed', 'play-simple', 'play-par3', 'play-quick');
+    if (!keepGroupSheet) document.body.classList.remove('play-sheet-open');
     _quickOn = false;
     _holdStart = null;
     clearTimeout(_adjustTimer);
@@ -302,10 +303,11 @@ export async function syncPlayMode() {
 
     // A retry after an offline fallback can take seconds. Retire the old
     // canvas and its quick controls before yielding, even on a repeated nine.
-    const holeKey = `${AppState.activeRoundId}|${AppState.currentHole}`;
+    const roundId = AppState.activeRoundId;
+    const holeKey = `${roundId}|${AppState.currentHole}`;
     const physical = roundPhysicalHole(AppState);
     if (_mounted && (_mounted.holeKey !== holeKey || _mounted.slug !== slug || _mounted.physical !== physical)) {
-        teardown();
+        teardown({ keepGroupSheet: _mounted.roundId === roundId && _mounted.slug === slug });
     }
     const run = ++_run;
     const course = await loadCourseOverlay(slug);
@@ -361,7 +363,7 @@ export async function syncPlayMode() {
     if (_ctl) { try { _ctl.destroy(); } catch { /* gone */ } _ctl = null; }
     _mountKey = key;
     _ballXY = ball;
-    const mount = { slug, physical, holeKey };
+    const mount = { roundId, slug, physical, holeKey };
     _ctl = mountHoleOverlay(canvas, hole, {
         readOnly: true,
         fill: true,
@@ -630,15 +632,18 @@ function syncQuickChips() {
 }
 
 function dispatchQuick(action) {
-    if (!_quickOn || !_ctl) return;
+    // Expiry only clears local state. The wizard can own the map when it fires.
+    const attached = _quickOn && !!_ctl;
+    if (!attached && action.type !== 'adjust-end') return;
     const { state, effect } = quickReduce(_quick, action);
     _quick = state;
-    if (effect) runQuickEffect(effect);
+    if (attached && effect) runQuickEffect(effect);
     // The nudge window is over: the view moves on to the next shot's start.
     if (_holdStart && _quick.armed !== 'adjust' && !_quickBusy) {
         _holdStart = null;
-        syncPlayMode();
+        if (attached) syncPlayMode();
     }
+    if (!attached) return;
     applyQuick();
     if (detailed() && AppState.activeRoundId) writeNextShot();
 }

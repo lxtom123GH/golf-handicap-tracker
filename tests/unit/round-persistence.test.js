@@ -118,6 +118,34 @@ describe('F-13 score taps reach localStorage', () => {
         expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: 5 });
     });
 
+    it('updates each automatic GIR on a par edit and leaves manual calls and other holes alone', () => {
+        AppState.liveRoundGroups = [...AppState.liveRoundGroups,
+            { uid: 'u2', name: 'Sam', scores: { 1: 4, 2: 4 }, simpleStats: {
+                1: { putts: 2, gir: true, girAuto: true }, 2: { putts: 2, gir: true, girAuto: true },
+            } },
+            { uid: 'u3', name: 'Pat', scores: { 1: 4 }, simpleStats: { 1: { gir: true } } }];
+        bindHoleNav();
+        loadHole();
+        document.querySelector('.btn-grid-par').click();
+        document.querySelector('.putt-plus').click();
+        document.querySelector('.putt-plus').click();
+        const before = AppState.liveRoundGroups;
+        expect(before[0].simpleStats[1]).toEqual({ putts: 2, gir: true, girAuto: true });
+
+        const select = document.getElementById('oc-par-select');
+        select.value = '3';
+        select.dispatchEvent(new Event('change'));
+        const saved = snapshot().liveRoundGroups;
+        for (const i of [0, 1]) {
+            expect(saved[i].simpleStats[1]).toEqual({ putts: 2, gir: false, girAuto: true });
+            expect(before[i].simpleStats[1].gir).toBe(true);
+        }
+        expect(saved[1].simpleStats[2]).toEqual({ putts: 2, gir: true, girAuto: true });
+        expect(saved[2].simpleStats[1]).toEqual({ gir: true });
+        expect(document.querySelector('.oc-card-gir').textContent).toBe('no GIR');
+        expect(document.querySelector('.compact-score-card [role="status"]')).toBeNull();
+    });
+
     it('persists a stroke added with the + button', () => {
         loadHole();
         document.querySelector('.btn-grid-plus').click();

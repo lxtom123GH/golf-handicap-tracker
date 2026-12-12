@@ -548,3 +548,36 @@ describe('Codex P2 (pass 5): a restored hole shows the GIR that counts, not a st
         expect(btn.classList.contains('active-gir')).toBe(false);
     });
 });
+
+it('uses the edited par for Review Card, including the points and adjusted gross', async () => {
+    document.body.insertAdjacentHTML('beforeend', `
+        <button id="btn-oc-review-round"></button>
+        <div id="review-round-modal" class="hidden"><div id="review-content"></div></div>
+    `);
+    document.getElementById('oc-par-select').innerHTML = '<option>4</option><option>5</option>';
+    const { initOnCourse, loadHole } = await import('../../src/oncourse.js');
+    initOnCourse();
+    await vi.dynamicImportSettled();
+    const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
+    state.liveRoundGroups = [...state.liveRoundGroups,
+        { uid: 'guest_1', name: 'Sam', dailyHandicap: null, scores: { 1: 5 }, simpleStats: {} }];
+    loadHole();
+    const select = document.getElementById('oc-par-select');
+    expect(select.value).toBe('4');
+    select.value = '5';
+    select.dispatchEvent(new Event('change'));
+    document.querySelector('.btn-grid-par').click();
+    expect(document.querySelector('.oc-card-total').textContent).toContain('Gross: 5 · Pts: 2');
+
+    document.getElementById('btn-oc-review-round').click();
+    const review = document.getElementById('review-content');
+    await vi.waitFor(() => expect(review.querySelector('tbody')).toBeTruthy());
+    const [scored, grossOnly] = review.querySelectorAll('.card');
+    const firstRow = card => [...card.querySelectorAll('tbody tr:first-child td')].map(c => c.textContent);
+    expect(firstRow(scored)).toEqual(['1', '5', '5', 'E', '2', '']);
+    // Par on the edited first hole, bogey on the other eight. The nine now plays to 37.
+    expect(scored.textContent).toMatch(/Pts\s+10\s+AGS\s+45/);
+    expect(firstRow(grossOnly)).toEqual(['1', '5', '5', 'E', '', '']);
+    expect(grossOnly.textContent).toMatch(/Pts\s+—\s+AGS\s+5\b/);
+    expect(PARS[0]).toBe(4);
+});
