@@ -159,7 +159,7 @@ export function markRoundBackupUnsynced(key) {
 /**
  * Save current round state to localStorage
  */
-export function saveRoundState() {
+export function saveRoundState({ onHide = false } = {}) {
     if (!AppState.activeRoundId) {
         // If no round is active, we might want to clear it? 
         // User says "Clear ONLY when End Round / Save Options is clicked"
@@ -179,6 +179,13 @@ export function saveRoundState() {
     // silently stopped being saved with no error and no UI change. Prune the
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
+    if (onHide) {
+        // A second renderer can still read its old copy while a newer tap is
+        // propagating. Never republish an unchanged card on hide. F-13 still
+        // rescues missing snapshots and retries unsaved changes after quota.
+        const current = localStorage.getItem(GOLF_APP_STATE_KEY);
+        if (current !== null && (current !== lastSnapshot || current === payload)) return;
+    }
     try {
         writeSnapshot(payload);
     } catch (e) {
@@ -338,12 +345,7 @@ export function presentRestoredRound(uid) {
 // pagehide/visibilitychange and nothing else — no unload, no stateChange. A
 // localStorage write is synchronous, so it completes inside the handler.
 function saveOnHide() {
-    if (!AppState.activeRoundId) return;
-    // A passive tab must not undo another tab's taps. Preserve the F-13
-    // fallback if the local copy is missing or the last write hit quota.
-    const current = localStorage.getItem(GOLF_APP_STATE_KEY);
-    if (current !== null && current !== lastSnapshot) return;
-    saveRoundState();
+    if (AppState.activeRoundId) saveRoundState({ onHide: true });
 }
 window.addEventListener('pagehide', saveOnHide);
 document.addEventListener('visibilitychange', () => {

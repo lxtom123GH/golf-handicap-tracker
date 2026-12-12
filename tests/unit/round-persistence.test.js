@@ -222,6 +222,15 @@ describe('F-13 score taps reach localStorage', () => {
         } finally { spy.mockRestore(); }
     });
 
+    it('never republishes an unchanged snapshot even if this tab still reads its old value', () => {
+        loadHole();
+        const spy = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+        try {
+            window.dispatchEvent(new Event('pagehide'));
+            expect(spy).not.toHaveBeenCalled();
+        } finally { spy.mockRestore(); }
+    });
+
     it('saves when the tab goes hidden', () => {
         loadHole();
         localStorage.removeItem(KEY);

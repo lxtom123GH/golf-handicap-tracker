@@ -75,11 +75,15 @@ export async function interrupt(page, scenario, peer, input) {
         // Cold start retries timeouts, permission denial stops the watch.
         expect(remaining).toBe(code === 1 ? 0 : 1);
     } else if (scenario === 'quota') {
-        const hits = await page.evaluate(() => {
-            // Finish opens a modal without writing. Exercise the hide fallback.
-            if (!window.quotaFault.hits) window.dispatchEvent(new Event('pagehide'));
+        const hits = await page.evaluate(action => {
+            // Finish only opens a modal. Exercise F-13's missing-key recovery
+            // with the same first-write quota failure as the score inputs.
+            if (action === 'finish') {
+                localStorage.removeItem('golf_round_state');
+                window.dispatchEvent(new Event('pagehide'));
+            }
             return window.quotaFault.hits;
-        });
+        }, input.action);
         expect(hits).toBeGreaterThan(0);
         if (input.action === 'save') {
             await expect(page.locator('#locker-room-err')).toContainText('Local backup unavailable');
