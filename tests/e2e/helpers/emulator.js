@@ -327,7 +327,7 @@ export async function patchDocFields(docPath, fields) {
 }
 
 /** Firestore REST value -> plain JS (strings, numbers, booleans, arrays, maps). */
-function decodeValue(v) {
+export function decodeValue(v) {
     if ('stringValue' in v) return v.stringValue;
     if ('integerValue' in v) return Number(v.integerValue);
     if ('doubleValue' in v) return v.doubleValue;

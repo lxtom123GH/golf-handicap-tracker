@@ -1,13 +1,14 @@
 import { expect } from '@playwright/test';
 
-export const scenarios = ['control', 'reload', 'kill', 'two-tabs'];
+export const scenarios = ['control', 'reload', 'kill', 'two-tabs', 'offline'];
 
 // One session per fault, typically repeated at every boundary. Keep a peer
 // alive across the next input so that pagehide has a stale snapshot to write.
 export async function interrupt(page, scenario, peer) {
     const context = page.context();
-    if (scenario === 'reload') {
-        await page.reload();
+    if (scenario === 'reload' || scenario === 'offline') {
+        const response = await page.reload();
+        if (scenario === 'offline') expect(response.fromServiceWorker()).toBe(true);
     } else if (scenario === 'kill') {
         const cdp = await context.newCDPSession(page);
         const crash = page.waitForEvent('crash');
@@ -26,7 +27,7 @@ export async function interrupt(page, scenario, peer) {
         }
         await expect(peer.locator('#oncourse-hub')).toBeVisible();
     }
-    if (scenario === 'reload' || scenario === 'kill') {
+    if (['reload', 'kill', 'offline'].includes(scenario)) {
         await expect(page.locator('#oncourse-hub')).toBeVisible();
     }
     return { page, peer };
