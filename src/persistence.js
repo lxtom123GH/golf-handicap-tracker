@@ -16,6 +16,15 @@ function writeSnapshot(payload) {
     lastSnapshot = payload;
 }
 
+// Locker exit compares the reconciled card, independent of which hole
+// either tab has open. A plan or nudge can change without adding a stroke.
+export function snapshotShots() {
+    const card = lastSnapshot && JSON.parse(lastSnapshot);
+    if (!card || card.activeRoundId !== AppState.activeRoundId) return AppState.currentHoleShots;
+    return [...(card.currentHoleShots || []), ...(card.otherHoleShots || [])]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+}
+
 // Fields we want to persist (Round specific)
 const PERSIST_FIELDS = [
     'currentTrackingMode',

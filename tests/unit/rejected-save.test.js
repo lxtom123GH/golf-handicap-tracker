@@ -495,7 +495,7 @@ describe('shot wizard on a closed card', () => {
     });
 });
 
-describe('peer par corrections', () => {
+describe('peer corrections at Save and locker exit', () => {
     beforeEach(() => {
         AppState.activeRoundId = null;
         localStorage.clear();
@@ -534,5 +534,30 @@ describe('peer par corrections', () => {
         document.getElementById('btn-post-home').click();
         expect(alert).toHaveBeenCalledWith(expect.stringContaining('Another tab changed'));
         expect(JSON.parse(localStorage.golf_round_state).currentCoursePars[0]).toBe(par);
+    });
+
+    it.each([1, 2])('keeps a plan saved on hole %i by a peer after submission', async hole => {
+        const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        await save();
+        const peer = JSON.parse(localStorage.golf_round_state);
+        const plan = { id: 'plan', hole, roundId, uid: 'u1', shotNumber: 1, planned: true };
+        localStorage.setItem('golf_round_state', JSON.stringify({ ...peer, currentHole: hole, currentHoleShots: [plan] }));
+        document.getElementById('btn-post-home').click();
+        expect(alert).toHaveBeenCalledWith(expect.stringContaining('Another tab changed'));
+        expect(JSON.parse(localStorage.golf_round_state).currentHoleShots).toEqual([plan]);
+    });
+
+    it('still closes if a peer only changes holes after Save', async () => {
+        const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        const drive = { id: 'drive', hole: 1, roundId, uid: 'u1', shotNumber: 1 };
+        AppState.currentHoleShots = [drive];
+        await save();
+        const peer = JSON.parse(localStorage.golf_round_state);
+        localStorage.setItem('golf_round_state', JSON.stringify({
+            ...peer, currentHole: 2, currentHoleShots: [], otherHoleShots: [drive],
+        }));
+        document.getElementById('btn-post-home').click();
+        expect(alert).not.toHaveBeenCalled();
+        expect(localStorage.getItem('golf_round_state')).toBeNull();
     });
 });
