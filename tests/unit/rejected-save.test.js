@@ -494,3 +494,45 @@ describe('shot wizard on a closed card', () => {
         expect(document.body.classList.contains('active-wizard-mode')).toBe(false);
     });
 });
+
+describe('peer par corrections', () => {
+    beforeEach(() => {
+        AppState.activeRoundId = null;
+        localStorage.clear();
+        roundDom();
+        document.querySelector('#hole-jumper-container').remove();
+        document.body.insertAdjacentHTML('beforeend', '<button id="btn-post-home"></button>');
+        startRound([self(), guest()]);
+        bindHoleNav();
+        setDoc.mockClear();
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    function editPar(par, notify) {
+        const key = 'golf_round_state';
+        const peer = JSON.parse(localStorage.getItem(key));
+        peer.currentCoursePars[0] = par;
+        const newValue = JSON.stringify(peer);
+        localStorage.setItem(key, newValue);
+        if (notify) window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+    }
+
+    it.each([[5, false], [3, true]])('submits par %i on both cards (notified %s)', async (par, notify) => {
+        editPar(par, notify);
+        if (notify) AppState.currentHole = 2;
+        await save();
+        expect(whsWrites().map(([, data]) => data.holeScores[0].par)).toEqual([par, par]);
+        const key = Object.keys(localStorage).find(k => k.startsWith('round_backup_'));
+        expect(JSON.parse(localStorage.getItem(key)).currentCoursePars[0]).toBe(par);
+        expect(JSON.parse(localStorage.golf_round_state).currentCoursePars[0]).toBe(par);
+    });
+
+    it.each([[3, false], [5, true]])('keeps a par-only change to %i after Save (notified %s)', async (par, notify) => {
+        const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        await save();
+        editPar(par, notify);
+        document.getElementById('btn-post-home').click();
+        expect(alert).toHaveBeenCalledWith(expect.stringContaining('Another tab changed'));
+        expect(JSON.parse(localStorage.golf_round_state).currentCoursePars[0]).toBe(par);
+    });
+});

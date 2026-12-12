@@ -187,11 +187,13 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
             && players.every((p, i) => p.uid === card.liveRoundGroups[i]?.uid);
         if (sameCard(previous) && players.some(p => p.uid === AppState.currentUser?.uid)) {
             if (disk && !sameCard(disk)) return;
-            const { merged, revisions, repair, notices } = reconcileScores(previous, players, disk || previous);
+            const { merged, pars, revisions, repair, notices } = reconcileScores(previous, stateToSave, disk || previous);
             if (Object.keys(revisions).length) stateToSave.scoreRevisions = revisions;
             if (notices.length) {
                 hydrating = true;
                 try {
+                    mutateList('currentCoursePars', list => list.splice(0, list.length, ...pars));
+                    stateToSave.currentCoursePars = AppState.currentCoursePars;
                     mutateList('liveRoundGroups', list => list.splice(0, list.length, ...merged));
                     stateToSave.liveRoundGroups = AppState.liveRoundGroups;
                     showPeerChanges(notices);
@@ -202,7 +204,9 @@ export function saveRoundState({ onHide = false, fromPeer = false } = {}) {
                 lastSnapshot = JSON.stringify(stateToSave);
                 return;
             }
-            if (fromPeer) Object.assign(stateToSave, disk, { liveRoundGroups: merged, scoreRevisions: revisions });
+            if (fromPeer) Object.assign(stateToSave, disk, {
+                liveRoundGroups: merged, scoreRevisions: revisions, currentCoursePars: pars,
+            });
         } else if (fromPeer) return;
     }
 

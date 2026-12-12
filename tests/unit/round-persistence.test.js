@@ -267,6 +267,19 @@ describe('two live scorers', () => {
         expect(AppState.liveRoundGroups[0].scores).toEqual({ 1: 5 });
     });
 
+    it('repairs concurrent corrections to different pars without changing either cursor', () => {
+        const peer = snapshot();
+        AppState.currentCoursePars = [3, ...AppState.currentCoursePars.slice(1)];
+        peer.currentCoursePars[1] = 5;
+        peer.currentHole = 2;
+        localStorage.setItem(KEY, JSON.stringify(peer));
+        window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify(peer) }));
+        expect(AppState.currentCoursePars.slice(0, 2)).toEqual([3, 5]);
+        expect(snapshot().currentCoursePars.slice(0, 2)).toEqual([3, 5]);
+        expect(AppState.currentHole).toBe(1);
+        expect(snapshot().currentHole).toBe(2);
+    });
+
     it('repairs simultaneous writes on different holes even if neither read the other', () => {
         const peer = snapshot();
         document.querySelector('.btn-grid-par').click();

@@ -2297,6 +2297,7 @@ async function saveRoundToDatabase() {
         roundId: save.roundId,
         date: new Date().toISOString(),
         course: AppState.currentRoundCourseName,
+        currentCoursePars: AppState.currentCoursePars,
         players: safeSerialize(AppState.liveRoundGroups),
         // The legacy backup flag is optimistic. A refusal corrects this copy.
         synced: navigator.onLine !== false && !save.refusals.length
@@ -2315,8 +2316,8 @@ async function saveRoundToDatabase() {
 function showLockerRoom(scoringNote = null, partnersNotSaved = [], partnersProposed = []) {
     // Home retires the submitted card. A correction made in another tab
     // after Save still belongs to that scorer, even if its event is queued.
-    const scores = () => JSON.stringify(AppState.liveRoundGroups.map(
-        ({ uid, scores, simpleStats, compStats }) => [uid, scores, simpleStats, compStats]));
+    const scores = () => JSON.stringify([AppState.currentCoursePars, AppState.liveRoundGroups.map(
+        ({ uid, scores, simpleStats, compStats }) => [uid, scores, simpleStats, compStats])]);
     const submitted = scores();
     const btnPostHome = document.getElementById('btn-post-home');
     if (btnPostHome) btnPostHome.onclick = () => {

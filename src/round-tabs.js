@@ -2,7 +2,7 @@
 // player, hole and field so a stale tab can distinguish an edit from a copy.
 // Concurrent writes can both read the same base. In a tie the value actually
 // in storage wins. A newer independent edit missing from disk needs repair.
-export function reconcileScores(base, players, disk) {
+export function reconcileScores(base, current, disk) {
     const revisions = { ...base.scoreRevisions };
     const notices = [];
     let repair = false;
@@ -23,7 +23,17 @@ export function reconcileScores(base, players, disk) {
         return remote;
     }
 
-    const merged = players.map((player, i) => {
+    const pars = [...current.currentCoursePars];
+    const remotePars = disk.currentCoursePars ?? base.currentCoursePars ?? [];
+    for (let i = 0; i < Math.max(pars.length, remotePars.length); i++) {
+        const par = choose(`par/${i + 1}`, base.currentCoursePars?.[i], pars[i], remotePars[i]);
+        if (par !== pars[i]) {
+            pars[i] = par;
+            notices.push(`Hole ${i + 1} par changed to ${par}`);
+        }
+    }
+
+    const merged = current.liveRoundGroups.map((player, i) => {
         const before = base.liveRoundGroups[i];
         const other = disk.liveRoundGroups[i];
         const result = { ...player };
@@ -58,5 +68,5 @@ export function reconcileScores(base, players, disk) {
         }
         return result;
     });
-    return { merged, revisions, repair, notices };
+    return { merged, pars, revisions, repair, notices };
 }
