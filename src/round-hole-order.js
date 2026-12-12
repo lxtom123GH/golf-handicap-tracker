@@ -22,3 +22,21 @@ export function previousHole(currentHole, totalHoles, startHole = 1) {
     const position = order.indexOf(Number(currentHole));
     return position > 0 ? order[position - 1] : null;
 }
+
+/** The number on the tee sign for a round hole (1-based course-record index).
+ * Falls back to the round hole when the tee has no usable physicalHoles. */
+export function physicalHoleNumber(physicalHoles, hole) {
+    const n = Array.isArray(physicalHoles) ? Number(physicalHoles[Number(hole) - 1]) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : Number(hole);
+}
+
+/** "Start on hole…" options: value = round hole, label = tee-sign number.
+ * If the round's physical numbers repeat (a nine played twice) the labels
+ * would be ambiguous, so they stay on the round hole number. */
+export function startHoleOptions(totalHoles, physicalHoles) {
+    const total = Number(totalHoles) === 18 ? 18 : 9;
+    const holes = Array.from({ length: total }, (_, i) => i + 1);
+    const physical = holes.map(h => physicalHoleNumber(physicalHoles, h));
+    const unique = new Set(physical).size === total;
+    return holes.map((h, i) => ({ value: String(h), label: `Hole ${unique ? physical[i] : h}` }));
+}

@@ -34,7 +34,7 @@ import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday, parseLocalDate } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
-import { holeOrder, holePosition, nextHole, previousHole } from './round-hole-order.js';
+import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
 
 /**
@@ -333,7 +333,9 @@ export function loadHole() {
         const parSelect = document.getElementById('oc-par-select');
         if (parSelect) parSelect.value = parForHole;
 
-        if (fh) fh.textContent = `Hole ${AppState.currentHole}`;
+        // The tee-sign number (Keperra North round hole 5 = "Hole 14"); the
+        // round itself stays keyed by the round hole.
+        if (fh) fh.textContent = `Hole ${currentPhysicalHole()}`;
         if (ph) ph.textContent = parForHole > 0 ? `Par ${parForHole}` : `Par ?`;
         syncHoleNavLabels();
 
@@ -1633,6 +1635,12 @@ async function uploadRecordedDiary() {
  * the swipe's synthetic click).
  * @returns {void}
  */
+/** Tee-sign number of the current round hole (round hole if unmapped). */
+export function currentPhysicalHole() {
+    const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+    return physicalHoleNumber(tee?.physicalHoles, AppState.currentHole);
+}
+
 export function syncHoleNavLabels() {
     const prev = document.getElementById('btn-oc-prev-hole');
     const next = document.getElementById('btn-oc-next-hole');
