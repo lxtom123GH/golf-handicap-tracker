@@ -56,6 +56,8 @@ export async function play(page, { action, player }) {
         await page.mouse.move(width / 2 + 10, height * 0.45, { steps: 10 });
         await page.mouse.up();
         await expect(page.locator('#oc-play-map canvas')).toHaveAttribute('data-quick', 'idle');
+        // Disarming the drawing tool precedes the app's save confirmation.
+        await expect(page.getByRole('status').filter({ hasText: /Shot \d+ logged/ }).first()).toBeVisible();
     } else {
         const button = { par: '.btn-grid-par', '+': '.btn-grid-plus', '-': '.btn-grid-minus', putt: '.putt-plus' };
         await page.locator('#oc-group-scores .compact-score-card').nth(player).locator(button[action]).click();

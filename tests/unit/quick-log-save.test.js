@@ -17,6 +17,7 @@ vi.mock('firebase/firestore', () => ({
     collection: vi.fn(() => ({})), query: vi.fn(), where: vi.fn(), limit: vi.fn(),
     doc: vi.fn((_db, col, id) => ({ id: id || `new_${++h.n}` })),
     getDoc: vi.fn(async () => ({ exists: () => false })),
+    getDocFromCache: vi.fn(async () => ({ exists: () => true })),
     getDocs: vi.fn(() => new Promise(() => { })),
     setDoc: vi.fn((ref, payload) => { h.sets.push([ref.id, payload]); return new Promise(() => { }); }),
     updateDoc: vi.fn((ref, patch) => { h.updates.push([ref.id, patch]); return new Promise(() => { }); }),
@@ -43,6 +44,7 @@ vi.mock('../../src/hole-overlay.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
+import { getDocFromCache } from 'firebase/firestore';
 import { quickLogShot, quickNudgeShot, quickUndo, quickLogWanted, quickLogReady, setWizardActive } from '../../src/modules/score-input.js';
 import { loadCourseOverlay } from '../../src/hole-overlay.js';
 
@@ -74,6 +76,29 @@ afterEach(() => { AppState.shotEntry = 'both'; setWizardActive(false); });
 const base = { frame: FRAME, slug: 'keperra', physical: 10, startXY: [0, 0], greenXY: [0, 360] };
 
 describe('quickLogShot: logs a real shot without opening the wizard', () => {
+    it('counts immediately but confirms only after the local write, without a server ack', async () => {
+        let commit;
+        const local = new Promise(resolve => { commit = resolve; });
+        getDocFromCache.mockReturnValueOnce(local);
+        const done = vi.fn();
+        const save = quickLogShot({ ...base, actual: line(150) }).then(done);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(me().scores).toEqual({ 1: 1 });
+        expect(done).not.toHaveBeenCalled();
+        commit({ exists: () => true });
+        await save;
+        expect(getDocFromCache).toHaveBeenCalledWith(expect.objectContaining({ id: h.sets[0][0] }));
+        expect(done).toHaveBeenCalledWith(expect.objectContaining({ shotId: h.sets[0][0] }));
+    });
+
+    it('keeps the score and Undo but flags missing local confirmation', async () => {
+        getDocFromCache.mockRejectedValueOnce(new Error('cache unavailable'));
+        const shot = await quickLogShot({ ...base, actual: line(150) });
+        expect(shot.cacheConfirmed).toBe(false);
+        expect(me().scores).toEqual({ 1: 1 });
+        expect(shot.undo.shotId).toBe(shot.shotId);
+    });
+
     it('refuses a stale map before scoring or writing and saves West 2 as club hole 20', async () => {
         AppState.currentRoundCourseName = 'Keperra – West Course (9 holes)';
         AppState.currentHole = 2;

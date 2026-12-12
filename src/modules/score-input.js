@@ -6,7 +6,7 @@ import { UI } from '../ui.js';
 import { renderBagButtons, shortClubLabel } from './card-render.js';
 import { showUndoCard, dismissUndoCard } from './undo-card.js';
 import { db } from "../firebase-config.js";
-import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, query, where, limit } from "firebase/firestore";
+import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, getDocFromCache, query, where, limit } from "firebase/firestore";
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay, curveCarryM } from "../hole-overlay.js";
 import { loadHole, getLastGpsFix, onGpsFix, isGpsWatchActive, collectGpsBiasSample } from "../oncourse.js";
 import { appendImageryNotice } from "../imagery-notice.js";
@@ -1657,7 +1657,18 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
     applyDerivedShape(d);
     resetCurveUndo();
     AppState.currentShotData = d;
-    return saveShotData({ quiet: true });
+    const saved = await saveShotData({ quiet: true });
+    if (!saved?.shotId) return saved;
+    // setDoc schedules its local transaction. A crash after "logged" could
+    // lose the shot before that transaction ran. Queue a cache-only read
+    // behind it before confirming, never wait for a server ack (F-11).
+    try {
+        const cached = await getDocFromCache(doc(db, 'shots', saved.shotId));
+        if (cached.exists()) return saved;
+    } catch (error) {
+        console.warn('Shot cache confirmation unavailable', error);
+    }
+    return { ...saved, cacheConfirmed: false };
 }
 
 /** Write a patch to a logged shot (local first, then Firestore, never awaited). */

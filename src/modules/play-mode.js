@@ -718,8 +718,12 @@ async function logQuickShot(effect) {
             club, startXY: start, greenXY, finishFix,
         });
         if (!res?.shotId) { _holdStart = null; quickToast('Shot not logged — try again'); return; }
+        // The cache read can finish after navigation or Undo. Don't attach
+        // the previous hole's undo/nudge controls to a different shot.
+        if (!_quickOn || uid !== AppState.currentUser?.uid || !holeShots().some(s => s.id === res.shotId)) return;
         const clubLbl = club ? ` · ${shortClubLabel(club)}` : '';
-        quickToast(`✓ Shot ${res.shotNumber} logged${clubLbl} · ${Math.round(lineLen(actual))} m`);
+        quickToast(res.cacheConfirmed === false ? 'Stroke counted. Shot backup unconfirmed.'
+            : `✓ Shot ${res.shotNumber} logged${clubLbl} · ${Math.round(lineLen(actual))} m`);
         dispatchQuick({
             type: 'logged', shotId: res.shotId, intended: intendedUsed,
             // A logged wizard plan has no exact record (null): its Undo
