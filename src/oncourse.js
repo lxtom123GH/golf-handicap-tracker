@@ -5,7 +5,7 @@
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, updateDoc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { AppState, mutateList } from './state.js';
-import { UI } from './ui.js';
+import { UI, switchTab } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
 import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
@@ -1702,6 +1702,11 @@ export function bindHoleNav() {
         });
     }
     const more = document.getElementById('btn-oc-more');
+    const home = document.getElementById('btn-oc-home');
+    if (home) home.onclick = () => {
+        closeMoreSheet();
+        switchTab('tab-whs');
+    };
     const sheet = document.getElementById('oc-more-sheet');
     if (more && sheet) {
         more.replaceWith(more.cloneNode(true));

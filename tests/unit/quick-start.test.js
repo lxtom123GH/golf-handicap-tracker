@@ -120,6 +120,31 @@ const remember = (over = {}) => recordSetup(localStorage, 'me', {
 }, 1000);
 
 describe('Play again card', () => {
+    it('Home rechecks the account, hides a pending restore and counts only available maps', async () => {
+        document.body.insertAdjacentHTML('beforeend', `<section id="home-play">
+            <div id="home-course"></div><div id="home-details"></div><div id="home-hole"></div><div id="home-players"></div>
+            <div id="home-maps"></div><div id="home-handicap"></div>
+            <button id="btn-home-play"></button><button id="btn-home-setup"></button></section>`);
+        remember({ course: WEST9, holes: 9, startHole: 10 });
+        h.AppState.viewingPlayerId = 'me';
+        h.UI.ocPlayerSelect.dataset.ready = '1';
+        const m = await freshModule();
+        m.initQuickStart();
+        await settle();
+        const card = document.getElementById('home-play');
+        expect(card.textContent).toContain('Start hole 1 (club hole 19)');
+        expect(card.textContent).toContain('1 of 9 maps available');
+        h.AppState.currentUser = { uid: 'other' };
+        document.getElementById('btn-home-play').click();
+        expect(h.start).not.toHaveBeenCalled();
+        m.refreshQuickStart();
+        expect(card.classList.contains('hidden')).toBe(true);
+        h.AppState.viewingPlayerId = 'other';
+        h.AppState.activeRoundId = 'unconfirmed';
+        m.refreshQuickStart();
+        expect(card.classList.contains('hidden')).toBe(true);
+    });
+
     it('shows the last setup in plain words once the player list is ready', async () => {
         remember();
         const m = await freshModule();

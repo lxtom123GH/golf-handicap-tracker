@@ -2955,6 +2955,10 @@ body.active-wizard-mode #oncourse-wizard {
     margin: -6px 0 18px;
 }
 
+#home-play {
+    margin-top: var(--space-10);
+}
+
 .oc-quick-start-head {
     display: flex;
     justify-content: space-between;

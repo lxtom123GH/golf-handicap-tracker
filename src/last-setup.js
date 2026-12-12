@@ -16,6 +16,7 @@
 // out again from the handicap index every round.
 
 import { distanceM } from './geo.js';
+import { holeOrder } from './round-hole-order.js';
 
 const MAX_SETUPS = 6;
 const MAX_PLAYERS = 8;
@@ -30,7 +31,7 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
 /**
  * Clean a stored or about-to-be-stored setup, or null if it is unusable.
- * @returns {{course:string, tee:string, holes:9|18, mode:'simple'|'detailed',
+ * @returns {{course:string, tee:string, holes:9|18, startHole:number, mode:'simple'|'detailed',
  *   players:Array<{uid:string,name:string,isGuest:boolean}>, selfIncluded:boolean,
  *   savedAt:number}|null}
  */
@@ -55,7 +56,8 @@ export function normaliseSetup(raw) {
     const selfIncluded = raw.selfIncluded !== false;
     if (!selfIncluded && players.length === 0) return null;
     const savedAt = Number.isFinite(raw.savedAt) ? raw.savedAt : 0;
-    return { course, tee, holes, mode, players, selfIncluded, savedAt };
+    const [startHole] = holeOrder(holes, raw.startHole);
+    return { course, tee, holes, startHole, mode, players, selfIncluded, savedAt };
 }
 
 /** The user's remembered setups, newest first. Never throws. */
@@ -119,7 +121,7 @@ export function validateSetup(setup, ctx) {
         });
     }
     if (!s.selfIncluded && players.length === 0) return null;
-    return { ...s, holes, players };
+    return { ...s, holes, startHole: holeOrder(holes, s.startHole)[0], players };
 }
 
 /** Plain-English lines for the Play again card. */

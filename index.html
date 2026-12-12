@@ -603,6 +603,7 @@
                         GPS: OFF</button>
                     <button type="button" id="btn-voice-rules" class="btn btn-secondary btn-sm">🎤
                         Rules AI</button>
+                    <button type="button" id="btn-oc-home" class="btn btn-secondary btn-sm">Home</button>
                 </div>
                 <div class="oc-more-row">
                     <button type="button" id="btn-oc-review-round" class="btn btn-secondary btn-sm">📋 Review
@@ -1704,6 +1705,17 @@
         <!-- WHS HANDICAP TAB                           -->
         <!-- ========================================== -->
         <div id="tab-whs" class="tab-content">
+            <section id="home-play" class="oc-quick-start hidden" aria-labelledby="home-play-title">
+                <h2 id="home-play-title" class="oc-quick-start-title">PLAY GOLF</h2>
+                <div id="home-course" class="oc-quick-start-course"></div>
+                <div id="home-details" class="oc-quick-start-line"></div>
+                <div id="home-hole" class="oc-quick-start-line"></div>
+                <div id="home-players" class="oc-quick-start-line"></div>
+                <div id="home-maps" class="oc-quick-start-line"></div>
+                <div id="home-handicap" class="oc-quick-start-line"></div>
+                <button type="button" id="btn-home-play" class="btn btn-primary oc-quick-start-btn"></button>
+                <button type="button" id="btn-home-setup" class="btn btn-secondary oc-quick-start-btn">Set up a different round</button>
+            </section>
 
             <!-- Cards somebody else marked for you, waiting to be signed. Hidden
                  until there is one, so it never takes space from the dashboard. -->

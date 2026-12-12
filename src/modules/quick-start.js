@@ -22,11 +22,12 @@
 // The pure parts live in src/last-setup.js (unit-tested).
 
 import { AppState } from '../state.js';
-import { UI } from '../ui.js';
+import { UI, switchTab } from '../ui.js';
 import { COURSE_DATA, holesForCourse, isRatableTee } from '../course-data.js';
 import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
 import { physicalHoleFor } from '../play-mode.js';
 import { localToday } from '../dates.js';
+import { categoryForRating } from '../handicap-category.js';
 import {
     readSetups, validateSetup, describeSetup, overlayPoints, teePoint,
     nearestCourse, pickCourseOption, pickSetupForSlug,
@@ -102,6 +103,65 @@ function renderCard(setup) {
     card.classList.remove('hidden');
 }
 
+// Home shows the last eligible setup even when GPS suggests a different club
+// on the setup screen. Never expose a hydrated round before presentation.
+let homeVersion = 0;
+function renderHome() {
+    const card = el('home-play');
+    if (!card) return;
+    const version = ++homeVersion;
+    const me = uid();
+    const live = !!AppState.activeRoundId && document.body.classList.contains('round-active');
+    const visible = me && (live || (!roundActive() && AppState.viewingPlayerId === me));
+    card.classList.toggle('hidden', !visible);
+    el('btn-whs-welcome-start')?.classList.toggle('hidden', !!visible);
+    if (!visible) return;
+    const setup = live ? {
+        course: AppState.currentRoundCourseName, tee: AppState.currentRoundTee,
+        holes: AppState.currentRoundHoles, startHole: AppState.currentRoundStartHole,
+        mode: AppState.currentTrackingMode,
+        players: AppState.liveRoundGroups.filter(p => p.uid !== me),
+        selfIncluded: AppState.liveRoundGroups.some(p => p.uid === me),
+    } : playersReady() && validSetups()[0];
+    const button = el('btn-home-play');
+    button.textContent = live ? 'Resume round' : setup ? 'Start round' : 'Set up a round';
+    el('btn-home-setup').classList.toggle('hidden', live || !setup);
+    const d = setup && describeSetup(setup, courseLabel(setup.course));
+    const tee = setup && COURSE_DATA[setup.course]?.[setup.tee];
+    const hole = live ? AppState.currentHole : setup?.startHole;
+    const clubHole = physicalHoleFor(tee, hole);
+    el('home-course').textContent = d ? d.title.replace(/ \((9|18) holes\)$/, '') : 'Choose your course, tee and players';
+    el('home-details').textContent = d ? d.details : '';
+    el('home-hole').textContent = d
+        ? `${live ? 'Hole' : 'Start hole'} ${hole}` + (clubHole !== hole ? ` (club hole ${clubHole})` : '') : '';
+    el('home-players').textContent = d ? d.players : '';
+    const gross = setup?.selfIncluded && !live && !categoryForRating(el('oc-handicap-category')?.value, setup.tee);
+    el('home-handicap').textContent = gross ? 'Gross scoring only. For a Daily Handicap, use setup.' : '';
+    const maps = el('home-maps');
+    maps.textContent = '';
+    button.onclick = () => {
+        if (!me || me !== uid() || version !== homeVersion) return;
+        if (live && !document.body.classList.contains('round-active')) return;
+        if (!live && (roundActive() || AppState.viewingPlayerId !== me)) return;
+        switchTab('tab-oncourse');
+        if (!live && setup && playersReady()) {
+            const current = validSetups()[0];
+            if (JSON.stringify(current) === JSON.stringify(setup)) playAgain(current);
+        }
+    };
+    if (!setup) return;
+    const slug = courseSlugFor(setup.course);
+    loadCourseOverlay(slug).then(course => {
+        if (version !== homeVersion) return;
+        let count = 0;
+        for (let h = 1; h <= setup.holes; h++) {
+            if (course?.holes?.[physicalHoleFor(tee, h)]) count++;
+        }
+        maps.textContent = count === setup.holes ? `All ${count} maps ✓`
+            : count ? `${count} of ${setup.holes} maps available` : 'Scoring available without maps';
+    });
+}
+
 // ---- driving the form (programmatic taps never count as the player's) ----
 function setMode(mode) {
     (mode === 'detailed' ? UI.btnModeDetailed : UI.btnModeSimple)?.click();
@@ -130,6 +190,8 @@ function applyToForm(setup) {
         setMode(setup.mode);
         setHoles(setup.holes);
         setCourseAndTee(setup.course, setup.tee);
+        const start = el('oc-start-hole');
+        if (start) start.value = String(setup.startHole);
     });
 }
 
@@ -142,6 +204,7 @@ function showGpsNote(name) {
 
 /** Re-draw the card and (when asked) put the remembered choices in the form. */
 export function refreshQuickStart({ applyDefaults = false } = {}) {
+    renderHome();
     if (!uid() || roundActive()) { renderCard(null); return; }
     const setup = chooseSetup();
     renderCard(playersReady() ? setup : null);
@@ -202,15 +265,15 @@ export async function gpsPickCourse() {
     showGpsNote(_gps.name);
 }
 
-async function playAgain() {
-    const setup = _cardSetup;
+async function playAgain(setup = _cardSetup) {
+    const owner = uid();
     const btn = el('btn-oc-play-again');
-    if (!setup || roundActive() || !UI.btnOcStart || btn?.disabled) return;
+    if (!owner || !setup || roundActive() || !UI.btnOcStart || btn?.disabled) return;
     // Codex P2: if a Start Round is already resolving, leave the form and the
     // group alone — that start has captured its course and would finish with
     // a mixed roster.
     const binders = await import('./event-binders.js');
-    if (binders.isStartRoundInFlight?.()) return;
+    if (binders.isStartRoundInFlight?.() || roundActive() || owner !== uid() || btn?.disabled) return;
     if (btn) btn.disabled = true;
     try {
         applyToForm(setup);
@@ -275,7 +338,7 @@ export function initQuickStart() {
     setup?.addEventListener('click', (e) => {
         if (e.isTrusted && e.target.closest?.('button') && !e.target.closest('#oc-quick-start')) _userChose = true;
     }, true);
-    for (const sel of [UI.ocCourseSelect, UI.ocTeeSelect]) {
+    for (const sel of [UI.ocCourseSelect, UI.ocTeeSelect, el('oc-start-hole')]) {
         sel?.addEventListener('change', () => {
             if (_applying) return;
             _userChose = true;
@@ -283,6 +346,11 @@ export function initQuickStart() {
         });
     }
     el('btn-oc-play-again')?.addEventListener('click', () => { playAgain(); });
+    el('btn-home-setup')?.addEventListener('click', () => switchTab('tab-oncourse'));
+    window.addEventListener('stateChange', ({ detail }) => {
+        if (detail.property === 'viewingPlayerId' || detail.property === 'currentUser'
+            || (detail.property === 'activeTab' && detail.newValue === 'tab-whs')) renderHome();
+    });
     // Codex P2: a setup that needs the player list to validate (e.g. you sat
     // out and only friends played) can only reach the form once it's loaded.
     document.addEventListener('oc-players-ready', () => refreshQuickStart({ applyDefaults: !_defaultsApplied }));

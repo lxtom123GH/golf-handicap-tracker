@@ -692,6 +692,7 @@ export function rememberRoundSetup(course, tee, holes) {
         const group = AppState.liveRoundGroups || [];
         recordSetup(localStorage, uid, {
             course, tee, holes,
+            startHole: AppState.currentRoundStartHole,
             mode: AppState.currentTrackingMode,
             players: group.filter(p => p.uid !== uid).map(p => ({
                 uid: p.uid, name: p.name, isGuest: p.isGuest === true || isGuestId(p.uid) === true,
