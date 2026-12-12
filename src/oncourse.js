@@ -25,7 +25,7 @@ import { makeFrame, toFrame, fromFrame } from './geo.js';
 import { greenTargetsFromPlayer } from './green-targets.js';
 import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from './big-numbers.js';
 
-import { updateLiveLeaderboard, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
+import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
 import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
@@ -178,6 +178,7 @@ export function endRoundCleanup() {
     if (exitBar) exitBar.classList.add('hidden');
     const subNav = document.getElementById('oc-sub-nav');
     if (subNav) subNav.classList.add('hidden');
+    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-leaderboard')?.classList.add('hidden');
     const locker = document.getElementById('oc-locker-room');
     if (locker) {
         locker.classList.add('hidden');
@@ -217,6 +218,7 @@ export function endRoundCleanup() {
     AppState.currentRoundTee = null;
     AppState.currentRoundRatings = null;
     AppState.currentSideGame = null;
+    AppState.bbbAwards = undefined;
     AppState.currentRoundHoles = 9;
     AppState.currentTrackingMode = 'simple';
     AppState.currentShotData = {};
@@ -538,6 +540,7 @@ export function loadHole() {
             scoresContainer.appendChild(pDiv);
         });
 
+        if (AppState.currentSideGame === 'bbb') renderBbbChips(scoresContainer);
         renderCompPanel();
         updateLiveLeaderboard();
         // Play mode follows the hole (src/modules/play-mode.js).
@@ -1978,6 +1981,9 @@ async function saveRoundToDatabase() {
     };
 
     const save = { roundId: AppState.activeRoundId, pending: 0, refusals: [], backupKey: null };
+    // Awards can precede a stroke or be the only entry on a hole.
+    const sideGameData = AppState.currentSideGame === 'bbb'
+        ? { sideGame: 'bbb', bbbAwards: AppState.bbbAwards || {} } : {};
     const writes = [];
     // F-5: whs_rounds allows a create only for your OWN uid
     // (firestore.rules:315-318), and this loop writes one document per player
@@ -2089,6 +2095,7 @@ async function saveRoundToDatabase() {
             const payload = safeSerialize({
                 uid: p.uid,
                 holeScores,
+                ...sideGameData,
                 course: AppState.currentRoundCourseName + ` (${pHoles}H)`,
                 courseName: AppState.currentRoundCourseName,
                 rating: cr,
@@ -2239,6 +2246,7 @@ async function saveRoundToDatabase() {
         date: new Date().toISOString(),
         course: AppState.currentRoundCourseName,
         players: safeSerialize(AppState.liveRoundGroups),
+        ...sideGameData,
         // The legacy backup flag is optimistic. A refusal corrects this copy.
         synced: navigator.onLine !== false && !save.refusals.length
     });

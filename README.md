@@ -29,6 +29,9 @@ Stores official round data for handicap calculation.
 - `adjustedGross`: The AGS used for WHS calculations.
 - `rating / slope`: Course difficulty metrics.
 - `stats`: Optional nested object containing `putts`, `gir`, and `fwy` hit percentages.
+- Bingo Bango Bongo rounds also store `sideGame` as `bbb` and `bbbAwards` by hole number.
+  Each hole maps `bingo`, `bango` and `bongo` to winner UIDs. Missing or null awards
+  earn no points. These awards are independent of strokes and handicaps.
 
 ### `/shots` Collection
 Stores granular tracking data for live rounds.

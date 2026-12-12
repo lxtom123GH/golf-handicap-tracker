@@ -770,11 +770,13 @@ export function bindStartRound() {
                 return;
             }
 
-            // Side game (derived view; persists with the round). The 2-player
-            // games are validated here so the round doesn't start with a game
-            // that can never resolve.
+            // Validate the group before starting a game it can't settle.
             const sideGameSel = document.getElementById('oc-side-game');
             const sideGame = sideGameSel ? sideGameSel.value : '';
+            if (sideGame === 'bbb' && AppState.liveRoundGroups.length < 2) {
+                alert("Bingo Bango Bongo needs at least 2 players in the group.");
+                return;
+            }
             if ((sideGame === 'matchplay' || sideGame === 'nassau') && AppState.liveRoundGroups.length !== 2) {
                 alert("Match Play and Nassau need exactly 2 players in the group.");
                 return;
@@ -814,6 +816,7 @@ export function bindStartRound() {
             AppState.currentRoundTee = teeName;
             AppState.currentRoundRatings = { rating, slope, par: totalPar, counting };
             AppState.currentSideGame = sideGame || null;
+            AppState.bbbAwards = sideGame === 'bbb' ? {} : undefined;
 
             const compId = UI.ocLinkComp ? UI.ocLinkComp.value : null;
             if (compId) {
@@ -1030,7 +1033,16 @@ export function bindOcSubNav() {
             document.getElementById('oc-leaderboard').classList.toggle('hidden', target !== 'leaderboard');
 
             if (target === 'leaderboard') {
-                 import('./card-render.js').then(m => m.updateLiveLeaderboard());
+                import('./card-render.js').then(m => m.updateLiveLeaderboard());
+            }
+            if (AppState.currentSideGame === 'bbb') {
+                // The four player cards can put the standings several screens below More.
+                import('../oncourse.js').then(({ closeMoreSheet }) => {
+                    closeMoreSheet();
+                    if (target === 'leaderboard') {
+                        document.getElementById('oc-side-game-panel')?.scrollIntoView?.({ block: 'start' });
+                    }
+                });
             }
         });
     });
