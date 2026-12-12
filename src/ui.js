@@ -1,5 +1,6 @@
 import { playerHandicapCategory, setPlayerHandicapCategory } from './handicap-category.js';
 import { gaScoreRecord, nineHoleStatus } from './ga-score-record.js';
+import { scoreChangeNote } from './score-versions.js';
 import { incompleteNine } from './finish-holes.js';
 // ==========================================
 // Centralized DOM Element Caching & UI Helpers
@@ -378,6 +379,7 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                 diffSpan = `<span class="asterisk-highlight">${dif} *</span>`;
             }
 
+            const changes = scoreChangeNote(round);
             const status = nineHoleStatus(round, gaRecord);
             if (status) diffSpan += `<small class="round-nine-status">${escapeHtml(status)}</small>`;
 
@@ -402,7 +404,7 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
             // 8-column header, and the phone rule hid the Diff cell.
             tr.innerHTML = `
                 <td>${dateStr}</td>
-                <td>${escapeHtml(round.course)}</td>
+                <td>${escapeHtml(round.course)}${changes ? `<small class="round-score-changes">${escapeHtml(changes)}</small>` : ''}</td>
                 <td><strong>${escapeHtml(round.adjustedGross)}</strong>${round.notCounting ? ' <span class="round-excluded-tag">excluded</span>' : ''}</td>
                 <td>${diffSpan}</td>
                 <td class="col-action">${hasActions ? `

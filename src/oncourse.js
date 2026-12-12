@@ -2179,8 +2179,13 @@ async function saveRoundToDatabase() {
 
             if (isSelf || isMyGuest || canWriteForOthers) {
                 const label = isSelf ? 'your round' : `${p.name || (isMyGuest ? 'your guest' : 'a playing partner')}'s round`;
+                // One atomic write per golfer. A later (even offline) commit
+                // replaces the scoring fields together, but merges its own
+                // version into the map so the other scores remain reviewable.
+                payload.lastScoreWrite = crypto.randomUUID?.() ?? doc(collection(db, "whs_rounds")).id;
+                payload.scoreVersions = { [payload.lastScoreWrite]: holeScores };
                 writes.push({ label, submit: () => trackWrite(isSelf ? 'round' : 'round-other',
-                    setDoc(doc(db, "whs_rounds", docId), payload)) });
+                    setDoc(doc(db, "whs_rounds", docId), payload, { merge: true })) });
             } else {
                 // A registered player who is not you. Only they may write their
                 // own handicap record — so the card is PROPOSED to them and

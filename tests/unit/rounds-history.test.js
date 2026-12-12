@@ -222,3 +222,23 @@ describe('Scoring record: four aligned columns', () => {
         for (const sel of hides) expect(sel).toContain(':not(.whs-record-table)');
     });
 });
+
+it('shows changed holes beside the last saved score, including putts and removed scores', async () => {
+    const last = [{ h: 1, gross: 5, putts: 1 }, { h: 2, gross: 3, putts: 1 }];
+    const first = [{ h: 1, gross: 4, putts: 1 }, { h: 2, gross: 3, putts: 2 }, { h: 3, gross: 5 }];
+    await renderWith([round('r1', {
+        holeScores: last, lastScoreWrite: 'b', scoreVersions: { a: first, b: last, c: last },
+    })]);
+    const text = document.querySelector('#history-tbody').textContent;
+    expect(text).toContain('Hole 1 now 5, previously 4');
+    expect(text).toContain('Hole 2 putts now 1, previously 2');
+    expect(text).toContain('Hole 3 now unplayed, previously 5');
+});
+
+it('keeps identical saves and legacy cards quiet', async () => {
+    const same = [{ h: 1, gross: 4, putts: 1 }];
+    await renderWith([round('r1'), round('r2', {
+        holeScores: same, lastScoreWrite: 'b', scoreVersions: { a: same, b: same },
+    })]);
+    expect(document.querySelector('#history-tbody').textContent).not.toContain('previously');
+});

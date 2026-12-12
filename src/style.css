@@ -3838,3 +3838,12 @@ body.play-mode.round-active #footer-version { visibility: hidden; }
 .imagery-notice { display: inline; }
 .imagery-notice summary { display: inline; cursor: pointer; text-decoration: underline; }
 .imagery-notice[open] .imagery-notice-text { display: block; margin-top: 2px; }
+
+/* Keep the score comparison legible on excluded (struck-through) rows. */
+.round-score-changes {
+    display: inline-block;
+    max-width: 18rem;
+    font-size: 0.85rem;
+    white-space: normal;
+    color: #92400e;
+}

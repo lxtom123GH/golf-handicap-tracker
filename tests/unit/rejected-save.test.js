@@ -392,3 +392,19 @@ describe('F-5 a guest IS written, because they are a golfer you own', () => {
         expect(proposeMock).not.toHaveBeenCalled();
     });
 });
+
+it('merges a unique score version into the same WHS document for each live card', async () => {
+    setDoc.mockClear();
+    roundDom();
+    startRound([self(), guest()]);
+    bindHoleNav();
+    await save();
+    const writes = whsWrites();
+    expect(writes).toHaveLength(2);
+    for (const [ref, data, options] of writes) {
+        expect(ref.id).toBe(`${roundId}_${data.uid}`);
+        expect(options).toEqual({ merge: true });
+        expect(data.lastScoreWrite).toBeTruthy();
+        expect(data.scoreVersions).toEqual({ [data.lastScoreWrite]: data.holeScores });
+    }
+});
