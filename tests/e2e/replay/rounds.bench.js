@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { findDocs } from '../helpers/emulator.js';
 import { course, tee, events, rounds, replay, savedCard } from './rounds.js';
-import { interrupt, scenarios } from './interrupt.js';
+import { instrument, interrupt, scenarios } from './interrupt.js';
 import { setup, play } from './driver.js';
 import { checkQueue } from './queue.js';
 
@@ -12,11 +12,12 @@ const cards = group => group.map(({ uid, scores, simpleStats }) => ({
 }));
 const shots = list => list.map(({ hole, shotNumber, lineFrame }) => ({ hole, shotNumber, physicalHole: lineFrame?.physicalHole }));
 
-for (const round of rounds) for (const scenario of scenarios) {
+for (const scenario of scenarios) for (const round of rounds) {
     test(`${round.name} ${scenario}`, async ({ page, context }, info) => {
         const log = events(round);
         await info.attach('events.json', { body: JSON.stringify(log), contentType: 'application/json' });
         await context.setGeolocation({ latitude: -27.4136, longitude: 152.9465, accuracy: 40 });
+        await instrument(page, scenario);
         const uids = await setup(page, round);
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
         let id, peer, interrupted = 0;
@@ -26,7 +27,11 @@ for (const round of rounds) for (const scenario of scenarios) {
             const { hole, action } = input;
             const inject = scenario !== 'control' && (!at || at === input.step);
             const offline = inject && (scenario === 'offline'
-                || (action === 'save' && ['kill', 'reload'].includes(scenario)));
+                || (action === 'save' && ['kill', 'reload', 'quota'].includes(scenario)));
+            const quota = inject && scenario === 'quota';
+            if (quota) {
+                await page.evaluate(backup => { window.quotaFault = { hits: 0, backup }; }, action === 'save');
+            }
             if (inject && scenario === 'two-tabs' && !peer && input.step > 1) {
                 ({ peer } = await interrupt(page, scenario));
             }
@@ -45,7 +50,7 @@ for (const round of rounds) for (const scenario of scenarios) {
                 expect(await page.evaluate(() => navigator.onLine)).toBe(false);
                 await checkQueue(page, queued);
             }
-            if (inject) ({ page, peer } = await interrupt(page, scenario, peer));
+            if (inject) ({ page, peer } = await interrupt(page, scenario, peer, input));
             if (offline) {
                 await checkQueue(page, queued);
                 await context.setOffline(false);
@@ -71,8 +76,11 @@ for (const round of rounds) for (const scenario of scenarios) {
             } else {
                 const backups = await page.evaluate(() => Object.keys(localStorage)
                     .filter(k => k.startsWith('round_backup_')).map(k => JSON.parse(localStorage[k])));
-                expect(backups).toMatchObject([{ roundId: id, course, synced: !offline }]);
-                expect(cards(backups[0].players)).toEqual(group);
+                if (quota) expect(backups).toEqual([]);
+                else {
+                    expect(backups).toMatchObject([{ roundId: id, course, synced: !offline }]);
+                    expect(cards(backups[0].players)).toEqual(group);
+                }
                 for (const p of group) {
                     await expect.poll(() => findDocs('whs_rounds', 'uid', p.uid))
                         .toMatchObject([{ _id: `${id}_${p.uid}`, uid: p.uid, ...savedCard(p) }]);
