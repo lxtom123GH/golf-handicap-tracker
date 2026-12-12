@@ -27,8 +27,8 @@ import { InputMessage, userErrorMessage } from './user-messages.js';
 import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
 import {
-    collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
-    query, where, serverTimestamp
+    collection, doc, addDoc, updateDoc, deleteDoc, getDocs, getDocsFromServer,
+    documentId, query, where, runTransaction, serverTimestamp
 } from "firebase/firestore";
 
 export const PENDING = 'pending';
@@ -86,36 +86,80 @@ const SCORECARD_FIELDS = [
     'liveRoundsMode', 'holesPlayed', 'stats', 'totalPutts', 'date',
 ];
 
-/**
- * Accept a card: write it to YOUR handicap record, then mark the proposal.
- *
- * The uid on the written round is taken from the signed-in user and never from
- * the proposal, so a doctored pending document cannot place a round on somebody
- * else's record. That is the one line that makes the whole flow safe, and it is
- * why the round is rebuilt here rather than copied wholesale.
- */
+// Separate Firestore reads return distinct maps, arrays and Timestamps.
+function sameValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+    if (a instanceof Date) return a.getTime() === b.getTime();
+    if (typeof a.isEqual === 'function') return a.isEqual(b);
+    if (!Array.isArray(a) && Object.getPrototypeOf(a) !== Object.prototype) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length
+        && keys.every(k => Object.hasOwn(b, k) && sameValue(a[k], b[k]));
+}
+
+const sameScores = (a, b) => SCORECARD_FIELDS.every(key => sameValue(a[key], b[key]));
+
+// Older clients wrote the round first and could leave the proposal pending.
+// Their marker-supplied roundId (or embedded id) is ONLY a lookup hint. Scope
+// the query by owner because a direct get of a missing round is denied.
+async function alreadyRecorded(tx, card, { uid, pendingId, roundId }) {
+    const ids = [roundId];
+    const legacyId = `${card.roundId || card.id || pendingId}_${uid}`;
+    if (!legacyId.includes('/') && legacyId !== roundId) ids.push(legacyId);
+    const matches = await getDocsFromServer(query(collection(db, 'whs_rounds'),
+        where('uid', '==', uid), where(documentId(), 'in', ids)));
+
+    let recorded = false;
+    for (const match of matches.docs) {
+        // Re-read inside the transaction so a concurrent edit/delete invalidates
+        // reconciliation. Rules reject a competing create at the destination.
+        const prior = (await tx.get(match.ref)).data();
+        if (match.id !== roundId && prior && !('attestedBy' in prior)) continue; // live round
+        if (!prior?.approvedAt || prior.uid !== uid || prior.attestedBy !== card.markerUid
+            || ('pendingId' in prior && prior.pendingId !== pendingId)
+            || !sameValue(prior.attestedByName, card.markerName || null) || !sameScores(prior, card)
+            || (card.proposedAt && prior.approvedAt < card.proposedAt)) {
+            throw new InputMessage('A different round already uses this card. Ask the marker to send a new card.');
+        }
+        recorded = true;
+    }
+    return recorded;
+}
+
+/** Sign the reviewed card and save it under the signed-in player's uid atomically. */
 export async function approve(pending) {
     const uid = auth.currentUser?.uid;
     if (!uid) throw new InputMessage('Sign in to approve a card.');
     if (!pending?.id) throw new InputMessage('No card is selected. Choose a card, then try again.');
     if (pending.playerUid !== uid) throw new InputMessage('That card belongs to another player. Choose a card addressed to you.');
 
-    const { id, markerUid, markerName } = pending;
-    const roundFields = Object.fromEntries(SCORECARD_FIELDS
-        .filter(key => Object.hasOwn(pending, key))
-        .map(key => [key, pending[key]]));
+    const pendingRef = doc(db, 'pending_rounds', pending.id);
+    const roundRef = doc(db, 'whs_rounds', `attested_${uid}_${pending.id}`);
+    return runTransaction(db, async tx => {
+        const card = (await tx.get(pendingRef)).data();
+        if (card?.playerUid !== uid || card.status !== PENDING || !sameScores(card, pending)
+            || !['markerUid', 'markerName', 'proposedAt', 'roundId'].every(k => sameValue(card[k], pending[k]))) {
+            throw new InputMessage('That card has changed. Refresh your cards and review it again.');
+        }
 
-    // A stable, separate ID keeps retries idempotent and protects live cards.
-    await setDoc(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
-        ...roundFields,
-        visibility: 'private',
-        uid,                                   // ALWAYS the approver
-        attestedBy: markerUid || null,         // provenance: who marked it
-        attestedByName: markerName || null,
-        approvedAt: serverTimestamp(),
+        const recorded = await alreadyRecorded(tx, card, { uid, pendingId: pendingRef.id, roundId: roundRef.id });
+        if (!recorded) {
+            const roundFields = Object.fromEntries(SCORECARD_FIELDS
+                .filter(key => Object.hasOwn(card, key))
+                .map(key => [key, card[key]]));
+            tx.set(roundRef, {
+                ...roundFields, uid, visibility: 'private',
+                pendingId: pendingRef.id,
+                attestedBy: card.markerUid,
+                attestedByName: card.markerName || null,
+                approvedAt: serverTimestamp(),
+            });
+        }
+        tx.update(pendingRef, { status: APPROVED });
+        return true;
     });
-    await updateDoc(doc(db, 'pending_rounds', id), { status: APPROVED });
-    return true;
 }
 
 /** Reject a card. It stays visible to the marker, who can see it was declined. */

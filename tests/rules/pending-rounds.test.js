@@ -14,8 +14,18 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { vi } from 'vitest';
+import { serverTimestamp } from 'firebase/firestore';
+import { approve, listPendingForMe } from '../../src/pending-rounds.js';
+
+// Exercise the app's actual transaction using the player's emulator credentials.
+vi.mock('../../src/firebase-config.js', () => ({
+    get db() { return playerDb; },
+    auth: { currentUser: { get uid() { return PLAYER; } } },
+}));
 
 let testEnv;
+let playerDb;
 
 const MARKER = 'markeruser0000000000000000';
 const PLAYER = 'playeruser0000000000000000';
@@ -107,6 +117,14 @@ describe('Signing a card — who decides', () => {
         );
     });
 
+    it('keeps the score fixed while signing and the decision final', async () => {
+        await seedPending();
+        const ref = db(PLAYER).doc('pending_rounds/p1');
+        await assertFails(ref.update({ status: 'approved', adjustedGross: 91 }));
+        await assertSucceeds(ref.update({ status: 'approved' }));
+        await assertFails(ref.update({ status: 'declined' }));
+    });
+
     it('REFUSES the marker approving their own proposal', async () => {
         // The test this whole design exists for. If a marker can sign the card
         // they wrote, "attestation" is a two-step way of writing into someone
@@ -145,6 +163,61 @@ describe('Signing a card — who decides', () => {
         await assertFails(
             db(PLAYER).collection('pending_rounds').doc('p1').update({ status: 'whatever' })
         );
+    });
+});
+
+describe('Atomic approval and retries', () => {
+    const path = `whs_rounds/attested_${PLAYER}_p1`;
+    beforeEach(() => { playerDb = db(PLAYER); });
+
+    it('requires a matching approval in the same commit, even for the player', async () => {
+        await seedPending();
+        const signed = {
+            uid: PLAYER, adjustedGross: 84, attestedBy: MARKER, approvedAt: serverTimestamp(),
+            pendingId: 'p1', visibility: 'private',
+        };
+        await assertFails(playerDb.doc(path).set(signed));
+        const batch = playerDb.batch();
+        batch.set(playerDb.doc(path), { ...signed, adjustedGross: 91 });
+        batch.update(playerDb.doc('pending_rounds/p1'), { status: 'approved' });
+        await assertFails(batch.commit());
+        expect((await playerDb.doc('pending_rounds/p1').get()).data().status).toBe('pending');
+        expect((await playerDb.collection('whs_rounds').where('uid', '==', PLAYER).get()).empty).toBe(true);
+    });
+
+    it('saves a private card once and protects it when the marker reuses the ID', async () => {
+        const proposal = db(MARKER).doc('pending_rounds/p1');
+        await proposal.set(card({ guestOwnerUid: MARKER, visibility: 'public', date: new Date() }));
+        await approve((await listPendingForMe())[0]);
+        expect((await proposal.get()).data().status).toBe('approved');
+        const ref = playerDb.doc(path);
+        const first = (await ref.get()).data();
+        expect(first).toMatchObject({ uid: PLAYER, adjustedGross: 84, attestedBy: MARKER, visibility: 'private' });
+        expect(first).not.toHaveProperty('guestOwnerUid');
+        await assertFails(db(MARKER).doc(path).get());
+
+        await proposal.delete();
+        await proposal.set(card({ adjustedGross: 91 }));
+        await expect(approve((await listPendingForMe())[0])).rejects.toThrow(/different round/i);
+        await assertFails(ref.set({ ...first, adjustedGross: 91, approvedAt: serverTimestamp() }));
+        await assertFails(ref.update({ adjustedGross: 91 }));
+        expect((await ref.get()).data()).toEqual(first);
+        expect((await proposal.get()).data().status).toBe('pending');
+        await assertSucceeds(ref.update({ notCounting: true }));
+    });
+
+    it('finishes a pre-upgrade partial approval without duplicating or changing the original', async () => {
+        await seedPending();
+        await testEnv.withSecurityRulesDisabled(async ctx => {
+            const { playerUid, playerName, markerUid, markerName, status, ...score } = card();
+            await ctx.firestore().doc(`whs_rounds/p1_${PLAYER}`).set({
+                ...score, attestedBy: markerUid, attestedByName: markerName, approvedAt: new Date(),
+            });
+        });
+        await approve((await listPendingForMe())[0]);
+        const rounds = await playerDb.collection('whs_rounds').where('uid', '==', PLAYER).get();
+        expect(rounds.docs.map(d => d.id)).toEqual([`p1_${PLAYER}`]);
+        expect((await playerDb.doc('pending_rounds/p1').get()).data().status).toBe('approved');
     });
 });
 

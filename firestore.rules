@@ -38,15 +38,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
     }
 
-    // Tie guest rounds to both the caller and an existing guest record they own.
-    function isOwnGuestRound() {
-      return request.resource.data.guestOwnerUid == request.auth.uid
-        && request.resource.data.uid is string
-        && request.resource.data.uid.matches('^guest_.+')
-        && exists(/databases/$(database)/documents/guests/$(request.resource.data.uid))
-        && get(/databases/$(database)/documents/guests/$(request.resource.data.uid)).data.ownerUid == request.auth.uid;
-    }
-
     // Include both current and legacy coach assignments.
     function isCoachOf(studentUid) {
       let studentData = get(/databases/$(database)/documents/users/$(studentUid)).data;
@@ -362,6 +353,8 @@ service cloud.firestore {
         && resource.data.playerUid == request.auth.uid
         && request.resource.data.playerUid == resource.data.playerUid
         && request.resource.data.markerUid == resource.data.markerUid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status in ['approved', 'declined'];
       // Either party may clear it away once it is settled.
       allow delete: if isAuthenticated() && (
@@ -371,37 +364,72 @@ service cloud.firestore {
     }
 
     match /whs_rounds/{roundId} {
-      // Limit shot access to the owner, permitted viewers, and admins.
+      function isAttested(data) {
+        return data.keys().hasAny(['attestedBy', 'attestedByName', 'approvedAt', 'pendingId']);
+      }
+
+      // A marker could supply guestOwnerUid on old cards for registered players.
+      function namesGuestHost(data) {
+        return data.get('guestOwnerUid', null) == request.auth.uid
+          && data.uid is string && data.uid.matches('^guest_.+')
+          && !isAttested(data);
+      }
+
+      function isOwnGuestRound(data) {
+        return namesGuestHost(data)
+          && exists(/databases/$(database)/documents/guests/$(data.uid))
+          && get(/databases/$(database)/documents/guests/$(data.uid)).data.ownerUid == request.auth.uid;
+      }
+
+      // Only create a signed record in the same commit as the player's decision.
+      function validApproval(data) {
+        let cardPath = /databases/$(database)/documents/pending_rounds/$(data.pendingId);
+        let card = get(cardPath).data;
+        return roundId == 'attested_' + request.auth.uid + '_' + data.pendingId
+          && card.playerUid == request.auth.uid && card.status == 'pending'
+          && getAfter(cardPath).data.status == 'approved'
+          && data.uid == request.auth.uid && data.attestedBy == card.markerUid
+          && data.approvedAt == request.time && data.visibility == 'private'
+          && data.adjustedGross == card.adjustedGross;
+      }
+
+      // Legacy signed cards can also carry marker-supplied public visibility.
       allow read: if isAuthenticated() && (
-        resource.data.uid == request.auth.uid || 
-        isCoachOf(resource.data.uid) || 
-        isAdmin() ||
-        // A guest's rounds are readable by the host who owns the guest -
-        // otherwise you could log your brother's card and never see it again.
-        resource.data.guestOwnerUid == request.auth.uid ||
-        (resource.data.visibility == "public") // Fallback for social if implemented
+        resource.data.uid == request.auth.uid ||
+        isOwnGuestRound(resource.data) ||
+        (resource.data.get('visibility', 'private') == 'public' && !isAttested(resource.data)
+          && !('guestOwnerUid' in resource.data)) ||
+        isCoachOf(resource.data.uid) || isAdmin()
       );
       // Plausibility guard (re-tested by tests/rules): every client write path
       // (oncourse save, manual addRound, admin CSV import) sends a numeric
       // adjustedGross; 200 caps an 18-hole AGS.
       allow create: if isAuthenticated()
-        && (request.resource.data.uid == request.auth.uid || isAdmin() || isOwnGuestRound())
+        && ('guestOwnerUid' in request.resource.data
+          ? isOwnGuestRound(request.resource.data)
+          : (request.resource.data.uid == request.auth.uid || isAdmin()))
+        && (!isAttested(request.resource.data) || validApproval(request.resource.data))
         && request.resource.data.adjustedGross is number
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
       allow update: if isAuthenticated()
         && request.resource.data.uid == resource.data.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid'])
+        // A recycled proposal ID must never replace a score or its signature.
+        && ((!isAttested(resource.data) && !isAttested(request.resource.data))
+          || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['notCounting', 'audioUrl', 'aiSummary']))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adjustedGross'])
           || (request.resource.data.adjustedGross is number
               && request.resource.data.adjustedGross > 0
               && request.resource.data.adjustedGross <= 200))
-        && (
-        resource.data.uid == request.auth.uid || isAdmin()
-        || resource.data.guestOwnerUid == request.auth.uid
-      );
+        && (resource.data.uid == request.auth.uid || isAdmin() || isOwnGuestRound(resource.data));
       allow delete: if isAuthenticated() && (
         resource.data.uid == request.auth.uid || isAdmin()
-        || resource.data.guestOwnerUid == request.auth.uid
+        || isOwnGuestRound(resource.data)
+        // deleteGuest keeps old rounds for the original host to remove explicitly.
+        || (namesGuestHost(resource.data)
+          && !exists(/databases/$(database)/documents/guests/$(resource.data.uid)))
       );
     }
 

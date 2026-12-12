@@ -22,6 +22,27 @@ const updateDocMock = vi.fn(async () => { });
 const deleteDocMock = vi.fn(async () => { });
 const getDocsMock = vi.fn(async () => ({ docs: [] }));
 
+// Keep staged writes invisible until the transaction commits.
+const stored = new Map();
+const commit = vi.fn();
+const transact = vi.fn(async (_db, fn) => {
+    const staged = new Map();
+    const result = await fn({
+        get: async ref => ({ data: () => stored.get(ref._path) }),
+        set(ref, data) {
+            setDocMock(ref, data);
+            staged.set(ref._path, data);
+        },
+        update(ref, data) {
+            updateDocMock(ref, data);
+            staged.set(ref._path, { ...stored.get(ref._path), ...data });
+        },
+    });
+    commit();
+    staged.forEach((data, key) => stored.set(key, data));
+    return result;
+});
+
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
     doc: vi.fn((_db, coll, id) => ({ _path: `${coll}/${id}`, id })),
@@ -30,8 +51,17 @@ vi.mock('firebase/firestore', () => ({
     updateDoc: (...a) => updateDocMock(...a),
     deleteDoc: (...a) => deleteDocMock(...a),
     getDocs: (...a) => getDocsMock(...a),
-    query: vi.fn((c) => c),
-    where: vi.fn(),
+    query: vi.fn((c, ...filters) => ({ c, filters })),
+    where: vi.fn((...args) => args),
+    documentId: () => '__name__',
+    getDocsFromServer: async ({ c, filters }) => {
+        expect(c._path).toBe('whs_rounds');
+        expect(filters).toEqual([['uid', '==', ME], ['__name__', 'in', expect.any(Array)]]);
+        const docs = filters[1][2].map(id => ({ id, ref: { _path: `whs_rounds/${id}` } }))
+            .filter(d => stored.get(d.ref._path)?.uid === ME);
+        return { docs };
+    },
+    runTransaction: (...args) => transact(...args),
     serverTimestamp: vi.fn(() => 'SERVER_TS'),
 }));
 
@@ -43,6 +73,7 @@ const ME = 'playeruser0000000000000000';
 const MARKER = 'markeruser0000000000000000';
 
 beforeEach(() => {
+    stored.clear(); commit.mockClear(); transact.mockClear();
     addDocMock.mockClear(); setDocMock.mockClear();
     updateDocMock.mockClear(); deleteDocMock.mockClear(); getDocsMock.mockClear();
 });
@@ -91,11 +122,16 @@ describe('approving a card', () => {
         markerUid: MARKER, markerName: 'Alex', status: PENDING,
         proposedAt: 'SERVER_TS', ...round(), ...extra,
     });
+    const proposal = 'pending_rounds/pending-1';
+    const destination = `whs_rounds/attested_${ME}_pending-1`;
+    beforeEach(() => { stored.set(proposal, pending()); });
 
     it('writes the round under YOUR uid, never the one in the document', async () => {
         // The line the whole design rests on. A pending document was written by
         // somebody else, so nothing in it decides whose record this becomes.
-        await approve(pending({ uid: 'someone-else-entirely' }));
+        const forged = pending({ uid: 'someone-else-entirely' });
+        stored.set(proposal, forged);
+        await approve(forged);
         const [, data] = setDocMock.mock.calls[0];
         expect(data.uid).toBe(ME);
     });
@@ -118,11 +154,12 @@ describe('approving a card', () => {
             }),
         }] });
         const [card] = await listPendingForMe();
+        stored.set('pending_rounds/actual-card', { ...card, id: 'other-card' });
         await approve(card);
         const [ref, data] = setDocMock.mock.calls[0];
         expect(ref.id).toBe(`attested_${ME}_actual-card`);
         expect(updateDocMock.mock.calls[0][0].id).toBe('actual-card');
-        expect(data).toMatchObject({ uid: ME, adjustedGross: 84, date, stats, visibility: 'private' });
+        expect(data).toMatchObject({ uid: ME, adjustedGross: 84, date, stats, visibility: 'private', pendingId: 'actual-card' });
         for (const key of ['guestOwnerUid', 'roundId', 'audioUrl', 'aiSummary']) {
             expect(data).not.toHaveProperty(key);
         }
@@ -142,6 +179,78 @@ describe('approving a card', () => {
         const [ref, data] = updateDocMock.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
         expect(data.status).toBe(APPROVED);
+    });
+
+    it('commits both writes together and can retry after a failed commit', async () => {
+        commit.mockImplementationOnce(() => { throw new Error('interrupted'); });
+        await expect(approve(pending())).rejects.toThrow('interrupted');
+        expect(stored.has(destination)).toBe(false);
+        expect(stored.get(proposal).status).toBe(PENDING);
+        await expect(approve(pending())).resolves.toBe(true);
+        expect(transact).toHaveBeenCalledTimes(2);
+        expect(stored.get(destination)).toMatchObject({ uid: ME, adjustedGross: 84, approvedAt: 'SERVER_TS' });
+        expect(stored.get(proposal).status).toBe(APPROVED);
+    });
+
+    it.each([
+        [`whs_rounds/round_123_${ME}`, 'round_123'],
+        [`whs_rounds/pending-1_${ME}`, undefined],
+        [`whs_rounds/123_${ME}`, 123],
+        [destination, 'round_123'],
+    ])('finishes a partial approval at %s without writing a second score', async (path, roundId) => {
+        const card = pending({ roundId, holeScores: [{ h: 1, gross: 4 }], date: new Date(123) });
+        stored.set(proposal, card);
+        const saved = {
+            ...round({ roundId }), uid: ME, attestedBy: MARKER, attestedByName: 'Alex',
+            approvedAt: 'SERVER_TS', holeScores: [{ gross: 4, h: 1 }], date: new Date(123),
+        };
+        stored.set(path, saved);
+        await approve(card);
+        expect(setDocMock).not.toHaveBeenCalled();
+        expect(stored.size).toBe(2);
+        expect(stored.get(path)).toBe(saved);
+        expect(stored.get(proposal).status).toBe(APPROVED);
+    });
+
+    it('leaves an unrelated live round at the legacy path alone', async () => {
+        const live = { uid: ME, adjustedGross: 72 };
+        stored.set(`whs_rounds/round_123_${ME}`, live);
+        await approve(pending());
+        expect(stored.get(`whs_rounds/round_123_${ME}`)).toBe(live);
+        expect(stored.get(destination).adjustedGross).toBe(84);
+    });
+
+    it('does not treat a newer proposal with identical scores as an interrupted signature', async () => {
+        const replacement = pending({ proposedAt: new Date(200) });
+        stored.set(proposal, replacement);
+        stored.set(destination, {
+            ...round(), uid: ME, attestedBy: MARKER, attestedByName: 'Alex', approvedAt: new Date(100),
+        });
+        await expect(approve(replacement)).rejects.toThrow(/different round/i);
+        expect(setDocMock).not.toHaveBeenCalled();
+        expect(updateDocMock).not.toHaveBeenCalled();
+    });
+
+    it.each([{ adjustedGross: 91 }, { markerUid: 'different' }, { course: 'Another course' }])(
+        'refuses to replace a signed round after the marker reuses the proposal ID (%j)', async change => {
+            await approve(pending());
+            const first = stored.get(destination);
+            stored.delete(proposal);
+            const replacement = pending(change);
+            stored.set(proposal, replacement);
+            await expect(approve(replacement)).rejects.toThrow(/different round/i);
+            expect(stored.get(destination)).toBe(first);
+            expect(first.adjustedGross).toBe(84);
+            expect(stored.get(proposal).status).toBe(PENDING);
+            expect(setDocMock).toHaveBeenCalledTimes(1);
+        });
+
+    it.each([{ status: DECLINED }, { status: APPROVED }, { playerUid: MARKER },
+        { proposedAt: 'NEW' }, { adjustedGross: 91 }])('rejects a stale card (%j)', async change => {
+        stored.set(proposal, pending(change));
+        await expect(approve(pending())).rejects.toThrow(/card has changed/i);
+        expect(setDocMock).not.toHaveBeenCalled();
+        expect(updateDocMock).not.toHaveBeenCalled();
     });
 
     it('refuses a card that is not yours, without writing anything', async () => {
