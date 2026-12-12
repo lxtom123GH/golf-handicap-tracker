@@ -1634,6 +1634,23 @@ export async function quickLogReady() {
 
 const r1 = (v) => Math.round(v * 10) / 10;
 
+// A plan update reuses the document id. Confirm the actual stroke, including
+// its hole frame and every bend, even if the server hasn't acknowledged it.
+function matchesQuickShot(cached, shot) {
+    const frame = cached?.lineFrame;
+    const expected = shot.lineFrame;
+    const points = cached?.lineActual;
+    return cached?.uid === shot.uid && cached.roundId === shot.roundId
+        && cached.hole === shot.hole && cached.shotNumber === shot.shotNumber
+        && cached.planned === shot.planned
+        && frame?.courseSlug === expected.courseSlug && frame.physicalHole === expected.physicalHole
+        && frame.bearing === expected.bearing && frame.origin?.lat === expected.origin.lat
+        && frame.origin.lon === expected.origin.lon
+        && Array.isArray(points) && points.length === shot.lineActual.length
+        && points.every((point, i) => Number.isFinite(point?.x) && Number.isFinite(point.y)
+            && point.x === shot.lineActual[i].x && point.y === shot.lineActual[i].y);
+}
+
 /**
  * Log the next shot from the play map. actual/intended are [x, y] pairs in
  * the hole frame; `finishFix` (a GPS fix) marks a one-tap Actual: the fix is
@@ -1672,6 +1689,9 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
     }
     applyDerivedShape(d);
     resetCurveUndo();
+    // Capture the expected result before the wizard or navigation can
+    // replace currentShotData. Logging an existing plan must clear its flag.
+    const expected = { ...d, uid: AppState.currentUser.uid, planned: pending ? false : undefined };
     AppState.currentShotData = d;
     const saved = await saveShotData({ quiet: true });
     if (!saved?.shotId) return saved;
@@ -1680,7 +1700,7 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
     // behind it before confirming, never wait for a server ack (F-11).
     try {
         const cached = await getDocFromCache(doc(db, 'shots', saved.shotId));
-        if (cached.exists()) return saved;
+        if (cached.exists() && matchesQuickShot(cached.data(), expected)) return saved;
     } catch (error) {
         console.warn('Shot cache confirmation unavailable', error);
     }

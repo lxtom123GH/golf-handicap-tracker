@@ -17,7 +17,10 @@ vi.mock('firebase/firestore', () => ({
     collection: vi.fn(() => ({})), query: vi.fn(), where: vi.fn(), limit: vi.fn(),
     doc: vi.fn((_db, col, id) => ({ id: id || `new_${++h.n}` })),
     getDoc: vi.fn(async () => ({ exists: () => false })),
-    getDocFromCache: vi.fn(async () => ({ exists: () => true })),
+    getDocFromCache: vi.fn(async ref => ({
+        exists: () => true,
+        data: () => [...h.sets, ...h.updates].findLast(([id]) => id === ref.id)?.[1],
+    })),
     getDocs: vi.fn(() => new Promise(() => { })),
     setDoc: vi.fn((ref, payload) => { h.sets.push([ref.id, payload]); return new Promise(() => { }); }),
     updateDoc: vi.fn((ref, patch) => { h.updates.push([ref.id, patch]); return new Promise(() => { }); }),
@@ -44,7 +47,7 @@ vi.mock('../../src/hole-overlay.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { getDocFromCache } from 'firebase/firestore';
+import { getDocFromCache, updateDoc } from 'firebase/firestore';
 import { quickLogShot, quickNudgeShot, quickUndo, quickLogWanted, quickLogReady, setWizardActive } from '../../src/modules/score-input.js';
 import { loadCourseOverlay } from '../../src/hole-overlay.js';
 
@@ -85,10 +88,11 @@ describe('quickLogShot: logs a real shot without opening the wizard', () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(me().scores).toEqual({ 1: 1 });
         expect(done).not.toHaveBeenCalled();
-        commit({ exists: () => true });
+        commit({ exists: () => true, data: () => structuredClone(h.sets[0][1]) });
         await save;
         expect(getDocFromCache).toHaveBeenCalledWith(expect.objectContaining({ id: h.sets[0][0] }));
         expect(done).toHaveBeenCalledWith(expect.objectContaining({ shotId: h.sets[0][0] }));
+        expect(done.mock.calls[0][0].cacheConfirmed).not.toBe(false);
     });
 
     it('keeps the score and Undo but flags missing local confirmation', async () => {
@@ -162,10 +166,36 @@ describe('quickLogShot: logs a real shot without opening the wizard', () => {
         AppState.currentHoleShots = [{ id: 'plan1', uid: 'u1', hole: 1, shotNumber: 1, planned: true, roundId: 'r1', lineIntended: [{ x: 0, y: 0 }, { x: 0, y: 170 }] }];
         const r = await quickLogShot({ ...base, actual: line(150) });
         expect(r.shotId).toBe('plan1');
+        expect(r.cacheConfirmed).not.toBe(false);
         expect(h.sets).toHaveLength(0);
         expect(h.updates[0][0]).toBe('plan1');
         expect(h.updates[0][1]).toMatchObject({ planned: false, lineIntended: [{ x: 0, y: 0 }, { x: 0, y: 170 }] });
         expect(me().scores[1]).toBe(1);
+    });
+
+    it('does not confirm a failed plan update when the original plan is still cached', async () => {
+        const plan = { id: 'plan1', uid: 'u1', hole: 1, shotNumber: 1, planned: true, roundId: 'r1' };
+        AppState.currentHoleShots = [plan];
+        updateDoc.mockRejectedValueOnce(new Error('update rejected'));
+        getDocFromCache.mockResolvedValueOnce({ exists: () => true, data: () => plan });
+        const result = await quickLogShot({ ...base, actual: line(150) });
+        expect(result).toMatchObject({ shotId: 'plan1', cacheConfirmed: false });
+        expect(me().scores[1]).toBe(1);
+        quickUndo({ kind: 'shot', shotId: result.shotId, undo: result.undo });
+        expect(me().scores[1]).toBe(0);
+    });
+
+    it.each([
+        ['still planned', shot => ({ ...shot, planned: true })],
+        ['missing Actual', shot => ({ ...shot, lineActual: null })],
+        ['different bend', shot => ({ ...shot, lineActual: [shot.lineActual[0], { x: 4, y: 75 }, shot.lineActual[2]] })],
+        ['wrong frame', shot => ({ ...shot, lineFrame: { ...shot.lineFrame, physicalHole: 11 } })],
+        ['another round', shot => ({ ...shot, roundId: 'other' })],
+    ])('does not confirm a cached shot with %s', async (_, alter) => {
+        getDocFromCache.mockResolvedValueOnce({ exists: () => true, data: () => alter(h.sets[0][1]) });
+        const result = await quickLogShot({ ...base, actual: line(150) });
+        expect(result.cacheConfirmed).toBe(false);
+        expect(result.undo.shotId).toBe(result.shotId);
     });
 
     it('refuses while the wizard has a shot open (the wizard owns it)', async () => {
