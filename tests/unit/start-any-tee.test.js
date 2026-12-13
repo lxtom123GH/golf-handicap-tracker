@@ -115,6 +115,8 @@ describe('start on any tee', () => {
         expect(btns.map(b => b.textContent)).toEqual(['✓', '✓', '12', '13', '14', '15', '16', '17', '18']);
         expect(btns.map(b => b.getAttribute('aria-label'))).toEqual(
             ['Hole 10 played', 'Hole 11 played', ...[12, 13, 14, 15, 16, 17, 18].map(n => `Go to hole ${n}`)]);
+        btns[3].click(); // "13" on the tee sign is round hole 4
+        expect(AppState.currentHole).toBe(4);
         AppState.currentRoundCourseName = 'Not a course';
         renderHoleJumper();
         expect(document.querySelector('#hole-jumper-container button:last-child').textContent).toBe('9');
