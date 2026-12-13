@@ -30,13 +30,15 @@ export function physicalHoleNumber(physicalHoles, hole) {
     return Number.isInteger(n) && n > 0 ? n : Number(hole);
 }
 
-/** "Start on hole…" options: value = round hole, label = tee-sign number.
- * If the round's physical numbers repeat (a nine played twice) the labels
- * would be ambiguous, so they stay on the round hole number. */
-export function startHoleOptions(totalHoles, physicalHoles) {
-    const total = Number(totalHoles) === 18 ? 18 : 9;
-    const holes = Array.from({ length: total }, (_, i) => i + 1);
+/** Display only. Where two laps share tee signs, use distinct round numbers
+ * throughout, just as in setup. Maps and GPS still use the physical green. */
+export function displayHoleNumbers(totalHoles, physicalHoles) {
+    const holes = holeOrder(totalHoles);
     const physical = holes.map(h => physicalHoleNumber(physicalHoles, h));
-    const unique = new Set(physical).size === total;
-    return holes.map((h, i) => ({ value: String(h), label: `Hole ${unique ? physical[i] : h}` }));
+    return new Set(physical).size === holes.length ? physical : holes;
+}
+
+export function startHoleOptions(totalHoles, physicalHoles) {
+    return displayHoleNumbers(Number(totalHoles) === 18 ? 18 : 9, physicalHoles)
+        .map((n, i) => ({ value: String(i + 1), label: `Hole ${n}` }));
 }
