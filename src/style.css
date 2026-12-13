@@ -3942,8 +3942,9 @@ body.play-mode.round-active #footer-version { visibility: hidden; }
     font-size: 0.85rem;
     cursor: pointer;
 }
-/* Narrow phones: "⚡ Fast" only; yellow (aria-pressed) shows it is on. */
-@media (max-width: 400px) {
+/* Phones up to 430 px (iPhone Pro Max, Pixel 7 at 412): "⚡ Fast" only;
+   yellow (aria-pressed) shows it is on. */
+@media (max-width: 430px) {
     .oc-strip-fast [data-fast-card-state] {
         display: none;
     }
@@ -3990,4 +3991,15 @@ body.fast-card #tab-oncourse .play-only {
 body.fast-card .oc-strip-gps {
     margin-left: auto;
     font-size: 1.3rem;
+}
+/* The big distance must never clip: Fast card drops the ` · ±N` accuracy
+   (its colour still shows fix quality), and the ≈ snap mark below 390 px,
+   where it does not fit beside "Hole 27 · Par 5", ⚡ Fast and ⋯. */
+body.fast-card .oc-strip-gps-acc {
+    display: none;
+}
+@media (max-width: 389px) {
+    body.fast-card .oc-strip-gps-snap {
+        display: none;
+    }
 }

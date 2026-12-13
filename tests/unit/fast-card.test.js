@@ -83,6 +83,22 @@ describe('fast card contracts', () => {
         expect(doc.getElementById('oncourse-hub').contains(doc.getElementById('oc-fast-standings'))).toBe(true);
     });
 
+    it('the play map has the same switch in its ⚙ sheet (the strip one is hidden there)', () => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const sw = doc.getElementById('play-setting-fast-card');
+        expect(sw).not.toBeNull();
+        expect(doc.getElementById('play-settings-sheet').contains(sw)).toBe(true);
+        expect(sw.hasAttribute('data-fast-card-toggle')).toBe(true);
+        expect(sw.querySelector('[data-fast-card-state]')).not.toBeNull();
+    });
+
+    it('drops the accuracy (and ≈ on phones) so the Fast card distance never clips', () => {
+        const block = css.slice(css.indexOf('Fast card (src/fast-card.js)'));
+        expect(block).toMatch(/body\.fast-card \.oc-strip-gps-acc\s*\{\s*display: none;/);
+        expect(block).toMatch(/@media \(max-width: 389px\)\s*\{\s*body\.fast-card \.oc-strip-gps-snap/);
+        expect(block).toMatch(/@media \(max-width: 430px\)\s*\{\s*\.oc-strip-fast \[data-fast-card-state\]/);
+    });
+
     it('hides by CSS class only: no .style.display, no !important', () => {
         expect(src).not.toMatch(/\.style\.display/);
         const block = css.slice(css.indexOf('Fast card (src/fast-card.js)'));
