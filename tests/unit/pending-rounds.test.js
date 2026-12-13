@@ -100,6 +100,11 @@ describe('approving a card', () => {
         expect(data.uid).toBe(ME);
     });
 
+    it('projects an older group proposal onto the approver’s own BBB wins', async () => {
+        await approve(pending({ uid: MARKER, sideGame: 'bbb', bbbAwards: { 10: { bingo: ME, bongo: MARKER } } }));
+        expect(setDocMock.mock.calls[0][1].bbbAwards).toEqual({ 10: { bingo: ME } });
+    });
+
     it('keeps the provenance of who marked it', async () => {
         await approve(pending());
         const [, data] = setDocMock.mock.calls[0];

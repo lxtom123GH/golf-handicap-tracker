@@ -30,8 +30,9 @@ Stores official round data for handicap calculation.
 - `rating / slope`: Course difficulty metrics.
 - `stats`: Optional nested object containing `putts`, `gir`, and `fwy` hit percentages.
 - Bingo Bango Bongo rounds also store `sideGame` as `bbb` and `bbbAwards` by hole number.
-  Each hole maps `bingo`, `bango` and `bongo` to winner UIDs. Missing or null awards
-  earn no points. These awards are independent of strokes and handicaps.
+  Each new card includes only that player's wins, e.g. `{10: {bingo: "myUid"}}`,
+  or `{}` for no wins. Only live state and the local group backup need all winners.
+  Awards are independent of strokes and handicaps.
 
 ### `/shots` Collection
 Stores granular tracking data for live rounds.

@@ -26,6 +26,7 @@ import { InputMessage, userErrorMessage } from './user-messages.js';
 
 import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
+import { cardSideGame } from './side-games.js';
 import {
     collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
     query, where, serverTimestamp
@@ -93,11 +94,12 @@ export async function approve(pending) {
 
     const {
         id, playerUid, playerName, markerUid, markerName, status, proposedAt,
-        ...roundFields
+        sideGame, bbbAwards, ...roundFields
     } = pending;
 
     await setDoc(doc(db, 'whs_rounds', `${roundFields.roundId || id}_${uid}`), {
         ...roundFields,
+        ...cardSideGame(uid, { sideGame, bbbAwards }),
         uid,                                   // ALWAYS the approver
         attestedBy: markerUid || null,         // provenance: who marked it
         attestedByName: markerName || null,

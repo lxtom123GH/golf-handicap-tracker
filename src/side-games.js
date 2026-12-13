@@ -203,6 +203,24 @@ export function computeNassau(p1, p2, totalHoles, strokeIndex, holes = totalHole
 
 export const BBB_AWARDS = ['bingo', 'bango', 'bongo'];
 
+// Coach-readable WHS cards must never carry the group's award map.
+// Use the same projection for new writes, legacy reads and pending approvals.
+export function cardSideGame(uid, { sideGame, bbbAwards }) {
+    if (sideGame !== 'bbb') {
+        return ['skins', 'matchplay', 'nassau'].includes(sideGame) ? { sideGame } : {};
+    }
+    const own = {};
+    if (typeof uid === 'string' && uid && bbbAwards && !Array.isArray(bbbAwards)) {
+        for (let h = 1; h <= 18; h++) {
+            const awards = bbbAwards[h];
+            for (const key of BBB_AWARDS) {
+                if (awards?.[key] === uid) (own[h] ??= {})[key] = uid;
+            }
+        }
+    }
+    return { sideGame, bbbAwards: own };
+}
+
 /**
  * One gross point per recorded award. A missing or unknown winner leaves
  * just that point unclaimed, even if later holes have already been marked.
