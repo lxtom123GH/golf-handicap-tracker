@@ -12,6 +12,7 @@ import { STARTER_BAG, hasSavedBag } from '../bag.js';
 import { girOf, fairwayHit } from '../play-mode.js';
 import { mirrorSideGameStandings } from '../fast-card.js';
 import { BBB_AWARDS, computeBingoBangoBongo, computeSkins, computeMatchPlay, computeNassau, sideGameUnavailableReason } from '../side-games.js';
+import { liveHoleNumber } from '../live-hole-number.js';
 import { holeOrder } from '../round-hole-order.js';
 
 /**
@@ -136,7 +137,7 @@ function bbbStandings(players) {
             <span>${lead ? '<span role="img" aria-label="Leader">★</span> ' : ''}${names.get(uid)}</span>
             <strong>${pts} pt${pts === 1 ? '' : 's'}</strong></div>`;
     }).join('');
-    const breakdown = log.map(entry => `<tr><th scope="row">${entry.hole}</th>
+    const breakdown = log.map(entry => `<tr><th scope="row">${liveHoleNumber(entry.hole)}</th>
         ${BBB_AWARDS.map(key => `<td>${names.get(entry[key]) ?? '—'}</td>`).join('')}</tr>`).join('');
     return `<h3>🎯 Bingo Bango Bongo</h3>${rows}
         <table class="bbb-breakdown" aria-label="Winners by hole">
@@ -235,7 +236,7 @@ export function renderDetailedReview() {
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = `
-            <td><strong>${h}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
+            <td><strong>${liveHoleNumber(h)}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
             <td style="font-weight:bold;">${score || '-'}</td>
             <td>${points ?? '—'}</td>
             <td>${putts}</td>
@@ -507,7 +508,8 @@ export function renderHoleJumper() {
     for (let i = 1; i <= total; i++) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = i;
+        const shown = liveHoleNumber(i);
+        btn.textContent = shown;
         const isCurrent = i === AppState.currentHole;
         const isDone = order.indexOf(i) < activePosition;
         // S12 A4: 56 px snap cells — the strip is a swipe, cells land centred.
@@ -517,18 +519,18 @@ export function renderHoleJumper() {
         } else if (isDone) {
             btn.style.cssText = baseStyle + 'border-color:#10b981; background:#dcfce7; color:#065f46;';
             // Played holes wear a tick.
-            btn.textContent = '✓';
-            btn.setAttribute('aria-label', `Hole ${i} played`);
+            btn.textContent = `${shown} ✓`;
+            btn.setAttribute('aria-label', `Hole ${shown} played`);
         } else {
             btn.style.cssText = baseStyle + 'border-color:#cbd5e1; background:white; color:#475569;';
         }
-        if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', `Go to hole ${i}`);
+        if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', `Go to hole ${shown}`);
         btn.addEventListener('click', () => jumpToHole(i));
         container.appendChild(btn);
     }
     // Auto-center active hole button
     const activeBtn = container.children[AppState.currentHole - 1];
     if (activeBtn) {
-        activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        activeBtn.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
 }

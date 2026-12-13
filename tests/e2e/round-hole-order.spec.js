@@ -34,12 +34,12 @@ async function startNorthNine(page, prefix, startHole = 1) {
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
     await page.evaluate(() => document.querySelector('.firebase-emulator-warning')?.remove());
     await expect(page.locator('body')).toHaveClass(/play-quick/, { timeout: 15_000 });
-    await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${startHole}`);
+    await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${startHole + 9}`);
     await expect(page.locator('#oc-play-map canvas')).toHaveAttribute('data-hole', String(startHole + 9));
     return email;
 }
 
-test('the map hole chip opens the existing 9-hole jumper and jumps to hole 4 without a shot', async ({ page }) => {
+test('the map hole chip opens the existing 9-hole jumper and jumps to tee 13 without a shot', async ({ page }) => {
     await startNorthNine(page, 'hole-chip-jump');
     const holeChip = page.locator('#btn-play-hole');
     await expect(holeChip).toBeVisible();
@@ -60,27 +60,27 @@ test('the map hole chip opens the existing 9-hole jumper and jumps to hole 4 wit
     const jumper = page.locator('#hole-jumper-container');
     await expect(jumper).toBeVisible();
     await expect(jumper.locator('button')).toHaveCount(9);
-    await page.getByRole('button', { name: 'Go to hole 4' }).click();
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 4');
-    await expect(holeChip).toHaveText('Hole 4 ▾');
+    await page.getByRole('button', { name: 'Go to hole 13' }).click();
+    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 13');
+    await expect(holeChip).toHaveText('Hole 13 ▾');
     await expect(page.locator('#oc-play-map canvas')).toHaveAttribute('data-hole', '13');
     await expect(page.locator('#oc-group-scores .oc-score-value').first()).toHaveText('0');
     await expect(page.locator('#btn-quick-undo')).toBeDisabled();
     await expect(page.locator('#play-quick-hint')).toContainText('Shot 1');
 });
 
-test('starting late wraps to hole 1 and keeps scores on course-hole keys', async ({ page }) => {
+test('starting late wraps to tee 10 and keeps scores on course-hole keys', async ({ page }) => {
     test.setTimeout(90_000);
     const email = await startNorthNine(page, 'hole-chip-order', 8);
     const score = page.locator('#oc-group-scores .compact-score-card').first();
     await score.locator('.btn-grid-plus').click();
     await expect(score.locator('.oc-score-value')).toHaveText('1');
     await page.locator('#btn-oc-next-hole').click();
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 9');
+    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 18');
     await expect(page.locator('#oc-play-map canvas')).toHaveAttribute('data-hole', '18');
     await score.locator('.btn-grid-plus').click();
     await page.locator('#btn-oc-next-hole').click();
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 1');
+    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 10');
     await expect(page.locator('#oc-play-map canvas')).toHaveAttribute('data-hole', '10');
     await score.locator('.btn-grid-plus').click();
     await expect(score.locator('.oc-score-value')).toHaveText('1');
@@ -94,15 +94,15 @@ test('starting late wraps to hole 1 and keeps scores on course-hole keys', async
     await expect(page.locator('#main-app')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('body')).toHaveClass(/play-quick/);
     await page.evaluate(() => document.querySelector('.firebase-emulator-warning')?.remove());
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 1');
+    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 10');
     await expect(score.locator('.oc-score-value')).toHaveText('1');
     await page.locator('#btn-oc-prev-hole').click();
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 9');
+    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 18');
     await expect(score.locator('.oc-score-value')).toHaveText('1');
     await page.locator('#btn-oc-next-hole').click();
     for (let hole = 2; hole <= 7; hole++) {
         await page.locator('#btn-oc-next-hole').click();
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${hole}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${hole + 9}`);
         for (let stroke = 0; stroke < hole; stroke++) await score.locator('.btn-grid-plus').click();
     }
     await expect(page.locator('#btn-oc-next-hole')).toHaveText('Finish ✓');

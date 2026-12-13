@@ -34,6 +34,7 @@ import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday, parseLocalDate } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
+import { liveHoleNumber } from './live-hole-number.js';
 import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
 
@@ -47,8 +48,7 @@ export function initOnCourse() {
         if (!isGpsWatchActive()) {
             _gpsWarm = false;
             _gpsGoodFixes = 0;
-            const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
-            updateBigNumbersView({ physicalHole: tee?.physicalHoles?.[AppState.currentHole - 1] ?? AppState.currentHole,
+            updateBigNumbersView({ physicalHole: liveHoleNumber(),
                 par: AppState.currentCoursePars[AppState.currentHole - 1], warm: false });
             toggleGPS();
         }
@@ -335,7 +335,7 @@ export function loadHole() {
 
         // The tee-sign number (Keperra North round hole 5 = "Hole 14"); the
         // round itself stays keyed by the round hole.
-        if (fh) fh.textContent = `Hole ${currentPhysicalHole()}`;
+        if (fh) fh.textContent = `Hole ${liveHoleNumber()}`;
         if (ph) ph.textContent = parForHole > 0 ? `Par ${parForHole}` : `Par ?`;
         syncHoleNavLabels();
 
@@ -776,7 +776,7 @@ export function openHoleEditor(holeNum) {
     // touched the toggle keeps the lie-derived mark (fwyAuto) in place.
     editorState = { score, putts, penalties: 0, fir, firStart: fir, gir };
 
-    document.getElementById('hole-editor-title').textContent = `Hole ${holeNum} Editor`;
+    document.getElementById('hole-editor-title').textContent = `Hole ${liveHoleNumber(holeNum)} Editor`;
     document.getElementById('editor-score-val').textContent = score;
     document.getElementById('editor-putts-val').textContent = putts;
     document.getElementById('editor-pen-val').textContent = 0;
@@ -1218,7 +1218,7 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
                 else stripAcc.classList.add('gps-acc-bad');
             }
         }
-        updateBigNumbersView({ physicalHole, par: AppState.currentCoursePars[holeIdx],
+        updateBigNumbersView({ physicalHole: liveHoleNumber(), par: AppState.currentCoursePars[holeIdx],
             frontM: distFront, middleM: distCenter, backM: distBack,
             accuracyM: accuracy, warm: _gpsWarm, mode: targets.mode });
 
@@ -1234,7 +1234,7 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
             accuracyM: (accuracy != null ? Math.round(accuracy) : null),
             speedMps: (speedMps != null ? speedMps : null),
             at: (fixAt != null ? fixAt : Date.now()) };
-        updateBigNumbersView({ physicalHole, par: AppState.currentCoursePars[holeIdx], warm: false });
+        updateBigNumbersView({ physicalHole: liveHoleNumber(), par: AppState.currentCoursePars[holeIdx], warm: false });
         // Mock fallback if no coordinates found
         if (UI.gpsMiddle) UI.gpsMiddle.textContent = "---m";
         if (UI.gpsFront) UI.gpsFront.textContent = "---m";
@@ -1679,7 +1679,7 @@ export function bindHoleNav() {
             const anyScore = AppState.liveRoundGroups.some(p => (p.scores?.[AppState.currentHole] || 0) > 0);
             const following = nextHole(AppState.currentHole, AppState.currentRoundHoles || 9, AppState.currentRoundStartHole || 1);
             if (!anyScore && AppState.liveRoundGroups.length > 0
-                && !confirm(`No score entered for hole ${AppState.currentHole} — ${following === null ? 'finish' : 'move on'} anyway?`)) {
+                && !confirm(`No score entered for hole ${liveHoleNumber()} — ${following === null ? 'finish' : 'move on'} anyway?`)) {
                 return;
             }
             if (following !== null) {
@@ -2629,7 +2629,7 @@ function bindPenaltyModal() {
 /* MOVED TO MODULE: showToast */
 
 
-function bindReviewModal() {
+export function bindReviewModal() {
     if (UI.btnOcReviewRound) {
         UI.btnOcReviewRound.addEventListener('click', async () => {
             if (!UI.reviewRoundModal || !UI.reviewContent) return;
@@ -2684,7 +2684,7 @@ function bindReviewModal() {
                     const vsPar = gross > 0 ? gross - hPar : null;
                     holeRows.push(`
                         <tr style="${gross === 0 ? 'background:#fef2f2;' : (vsPar <= -1 ? 'background:#f0fdf4;' : (vsPar >= 2 ? 'background:#fff7ed;' : ''))}">
-                            <td>${h}</td><td>${hPar}</td>
+                            <td>${liveHoleNumber(h)}</td><td>${hPar}</td>
                             <td style="font-weight:700;">${gross || '—'}</td>
                             <td>${vsPar === null ? '' : (vsPar === 0 ? 'E' : (vsPar > 0 ? '+' + vsPar : vsPar))}</td>
                             <td>${hPts === null ? '' : hPts}</td>
@@ -2703,7 +2703,7 @@ function bindReviewModal() {
                     shotsHtml = `<details style="margin-top:10px; border-top:1px solid #f1f5f9; padding-top:10px;">
                         <summary style="cursor:pointer; font-size:0.85rem; color:var(--secondary-color); font-weight:600;">View Shot History (${pShots.length})</summary>
                         <div style="font-size:0.8rem; margin-top:8px; color:#475569;">
-                            ${pShots.map(s => `<div>H${s.hole} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
+                            ${pShots.map(s => `<div>H${liveHoleNumber(s.hole)} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
                         </div>
                     </details>`;
                 }
@@ -2760,7 +2760,7 @@ function renderCompPanel() {
     panel.classList.remove('hidden');
 
     const holeLabel = document.getElementById('oc-comp-panel-hole');
-    if (holeLabel) holeLabel.textContent = `(Hole ${AppState.currentHole})`;
+    if (holeLabel) holeLabel.textContent = `(Hole ${liveHoleNumber()})`;
 
     // Collapse toggle — assignment (.onclick), never addEventListener, so it
     // cannot stack across re-renders. Header markup is static.

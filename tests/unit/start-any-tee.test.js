@@ -5,7 +5,10 @@ import { AppState } from '../../src/state.js';
 import { COURSE_DATA, KEPERRA_GPS } from '../../src/course-data.js';
 import { holeOrder, nextHole, physicalHoleNumber, startHoleOptions } from '../../src/round-hole-order.js';
 import { computeBingoBangoBongo } from '../../src/side-games.js';
-import { bindHoleNav, courseGreenFor, loadHole } from '../../src/oncourse.js';
+import { bindHoleNav, bindReviewModal, courseGreenFor, currentPhysicalHole, loadHole } from '../../src/oncourse.js';
+import { UI } from '../../src/ui.js';
+import { renderDetailedReview } from '../../src/modules/card-render.js';
+import { initPlayMode } from '../../src/modules/play-mode.js';
 import { renderStartHoleOptions } from '../../src/modules/event-binders.js';
 import { forgetRoundInMemory, loadRoundState, saveRoundState } from '../../src/persistence.js';
 
@@ -13,6 +16,7 @@ vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { 
 vi.mock('../../src/ui.js', () => ({ UI: {} }));
 vi.mock('firebase/firestore', async importOriginal => ({
     ...await importOriginal(),
+    collection: vi.fn(), query: vi.fn(), getDocs: async () => [],
     doc: (_db, collection, id) => collection + '/' + id,
     setDoc: vi.fn(() => new Promise(() => {})),
 }));
@@ -100,5 +104,58 @@ describe('start on any tee', () => {
         const { perPlayer, log } = computeBingoBangoBongo(players, 9, awards, holeOrder(9, 5));
         expect(log.map(e => e.hole)).toEqual([5, 6, 7, 8, 9, 1, 2, 3, 4]);
         expect(perPlayer).toEqual({ a: 1, b: 3 });
+    });
+
+    it.each([
+        [NORTH, 'White (Men)', 5, 14, 14],
+        ['Sandgate GC (1-18)', "Men's", 10, 10, 1],
+    ])('labels every live view of %s without re-keying the round', async (course, tee, h, shown, green) => {
+        const byId = id => document.getElementById(id);
+        document.body.insertAdjacentHTML('beforeend', `
+            <button id="btn-play-hole"></button><div id="hole-jumper-container"></div>
+            <table><tbody id="oc-leaderboard-tbody"></tbody></table><div id="oc-side-game-panel"></div>
+            <div id="oc-comp-panel"><span id="oc-comp-panel-hole"></span></div>
+            <h3 id="hole-editor-title"></h3><span id="editor-score-val"></span>
+            <span id="editor-putts-val"></span><span id="editor-pen-val"></span>`);
+        UI.ocDetailedTbody = document.createElement('tbody');
+        UI.ocHoleEditorModal = document.createElement('div');
+        UI.btnOcReviewRound = document.createElement('button');
+        UI.reviewRoundModal = document.createElement('div');
+        UI.reviewContent = document.createElement('div');
+        const pars = COURSE_DATA[course][tee].pars;
+        Object.assign(AppState, {
+            currentRoundCourseName: course, currentRoundTee: tee, currentCoursePars: pars,
+            currentRoundHoles: pars.length, currentRoundStartHole: h, currentHole: h,
+            currentSideGame: 'bbb', bbbAwards: { [h]: { bingo: 'me' } },
+            currentLiveCompId: 'comp', currentLiveCompRules: [{ name: 'birdies' }],
+            liveRoundGroups: ['me', 'guest_1'].map(uid => ({ uid, name: uid, scores: { [h]: 4 }, simpleStats: {}, compStats: {} })),
+        });
+        initPlayMode();
+        bindHoleNav();
+        loadHole();
+        expect(currentPhysicalHole()).toBe(green);
+        expect(byId('oc-hole-display').textContent).toBe(`Hole ${shown}`);
+        expect(byId('btn-play-hole').ariaLabel).toBe(`Jump to hole ${shown}`);
+        expect(byId('oc-comp-panel-hole').textContent).toBe(`(Hole ${shown})`);
+        expect(document.querySelector('.bbb-breakdown tbody th').textContent).toBe(String(shown));
+        expect(document.querySelector('.bbb-breakdown tbody td').textContent).toBe('me');
+        const jumper = byId('hole-jumper-container').children;
+        expect(jumper[h].ariaLabel).toBe(`Go to hole ${shown + 1}`);
+        jumper[h].click();
+        expect(AppState.currentHole).toBe(h + 1);
+        expect(jumper[h - 1].ariaLabel).toBe(`Hole ${shown} played`);
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        byId('btn-oc-next-hole').click();
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`No score entered for hole ${shown + 1} `));
+        confirm.mockRestore();
+        renderDetailedReview();
+        const row = UI.ocDetailedTbody.rows[h - 1];
+        expect(row.querySelector('strong').textContent).toBe(String(shown));
+        row.click();
+        expect(byId('hole-editor-title').textContent).toBe(`Hole ${shown} Editor`);
+        expect(byId('editor-score-val').textContent).toBe('4');
+        bindReviewModal();
+        UI.btnOcReviewRound.click();
+        await vi.waitFor(() => expect(UI.reviewContent.querySelector('tbody')?.rows[h - 1].cells[0].textContent).toBe(String(shown)));
     });
 });
