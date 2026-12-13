@@ -1,6 +1,6 @@
 // Starting a round on any tee (owner 2026-12-13): a 9-hole round sent off
 // the 5th, and a Keperra North round sent off the 14th tee sign.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppState } from '../../src/state.js';
 import { COURSE_DATA, KEPERRA_GPS } from '../../src/course-data.js';
 import { holeOrder, nextHole, physicalHoleNumber, startHoleOptions } from '../../src/round-hole-order.js';
@@ -110,6 +110,11 @@ describe('start on any tee', () => {
         [NORTH, 'White (Men)', 5, 14, 14],
         ['Sandgate GC (1-18)', "Men's", 10, 10, 1],
     ])('labels every live view of %s without re-keying the round', async (course, tee, h, shown, green) => {
+        // jsdom lacks the browser scroll API used by the jumper during loadHole.
+        if (!HTMLElement.prototype.scrollIntoView) {
+            HTMLElement.prototype.scrollIntoView = vi.fn();
+            onTestFinished(() => { delete HTMLElement.prototype.scrollIntoView; });
+        }
         const byId = id => document.getElementById(id);
         document.body.insertAdjacentHTML('beforeend', `
             <button id="btn-play-hole"></button><div id="hole-jumper-container"></div>

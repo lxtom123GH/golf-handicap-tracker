@@ -531,6 +531,6 @@ export function renderHoleJumper() {
     // Auto-center active hole button
     const activeBtn = container.children[AppState.currentHole - 1];
     if (activeBtn) {
-        activeBtn.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
 }
