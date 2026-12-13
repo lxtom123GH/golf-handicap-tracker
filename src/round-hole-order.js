@@ -35,8 +35,15 @@ export function physicalHoleNumber(physicalHoles, hole) {
  * would be ambiguous, so they stay on the round hole number. */
 export function startHoleOptions(totalHoles, physicalHoles) {
     const total = Number(totalHoles) === 18 ? 18 : 9;
-    const holes = Array.from({ length: total }, (_, i) => i + 1);
+    return holeLabelNumbers(total, physicalHoles)
+        .map((label, i) => ({ value: String(i + 1), label: `Hole ${label}` }));
+}
+
+/** Number to show for round holes 1..total in a hole picker (start-hole
+ * options, the hole jumper): the tee-sign numbers, unless they repeat (a
+ * nine played twice), when the round hole numbers stay unambiguous. */
+export function holeLabelNumbers(totalHoles, physicalHoles) {
+    const holes = Array.from({ length: Number(totalHoles) }, (_, i) => i + 1);
     const physical = holes.map(h => physicalHoleNumber(physicalHoles, h));
-    const unique = new Set(physical).size === total;
-    return holes.map((h, i) => ({ value: String(h), label: `Hole ${unique ? physical[i] : h}` }));
+    return new Set(physical).size === holes.length ? physical : holes;
 }

@@ -7,6 +7,7 @@ import { holeOrder, nextHole, physicalHoleNumber, startHoleOptions } from '../..
 import { computeBingoBangoBongo } from '../../src/side-games.js';
 import { bindHoleNav, courseGreenFor, loadHole } from '../../src/oncourse.js';
 import { renderStartHoleOptions } from '../../src/modules/event-binders.js';
+import { renderHoleJumper } from '../../src/modules/card-render.js';
 import { forgetRoundInMemory, loadRoundState, saveRoundState } from '../../src/persistence.js';
 
 vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'me' } }, functions: {} }));
@@ -100,5 +101,22 @@ describe('start on any tee', () => {
         const { perPlayer, log } = computeBingoBangoBongo(players, 9, awards, holeOrder(9, 5));
         expect(log.map(e => e.hole)).toEqual([5, 6, 7, 8, 9, 1, 2, 3, 4]);
         expect(perPlayer).toEqual({ a: 1, b: 3 });
+    });
+
+    it('labels the hole jumper with the tee-sign number, jumping still uses the round hole', () => {
+        document.body.insertAdjacentHTML('beforeend', '<div id="hole-jumper-container"></div>');
+        Element.prototype.scrollIntoView = () => {};
+        AppState.currentRoundCourseName = NORTH;
+        AppState.currentRoundTee = 'White (Men)';
+        AppState.currentRoundStartHole = 1;
+        AppState.currentHole = 3;
+        renderHoleJumper();
+        const btns = [...document.querySelectorAll('#hole-jumper-container button')];
+        expect(btns.map(b => b.textContent)).toEqual(['✓', '✓', '12', '13', '14', '15', '16', '17', '18']);
+        expect(btns.map(b => b.getAttribute('aria-label'))).toEqual(
+            ['Hole 10 played', 'Hole 11 played', ...[12, 13, 14, 15, 16, 17, 18].map(n => `Go to hole ${n}`)]);
+        AppState.currentRoundCourseName = 'Not a course';
+        renderHoleJumper();
+        expect(document.querySelector('#hole-jumper-container button:last-child').textContent).toBe('9');
     });
 });
