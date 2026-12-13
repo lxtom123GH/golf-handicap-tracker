@@ -33,7 +33,7 @@ async function playAndSaveNine(page) {
     await page.locator('#btn-oc-start').click();
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
     for (let i = 0; i < SCORES.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 19}`);
         const card = page.locator('#oc-group-scores .compact-score-card').first();
         await expect(card.locator('.btn-grid-plus')).toBeVisible();
         await page.evaluate((count) => {

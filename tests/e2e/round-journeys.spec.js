@@ -52,7 +52,7 @@ async function startSimpleNine(page, course, cupId) {
     if (cupId) await page.locator('#oc-link-comp').selectOption(cupId);
     await page.locator('#btn-oc-start').click();
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 1');
+    await expect(page.locator('#oc-hole-display')).toHaveText(course === WEST_COURSE ? 'Hole 19' : 'Hole 1');
 }
 
 async function scoreHole(page, strokes) {
@@ -93,7 +93,7 @@ test('Simple nine-hole round is saved once and its differential appears in histo
     await startSimpleNine(page, WEST_COURSE);
 
     for (let i = 0; i < WEST_SCORES.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 19}`);
         await scoreHole(page, WEST_SCORES[i]);
         if (i < WEST_SCORES.length - 1) await page.locator('#btn-oc-next-hole').click();
     }
