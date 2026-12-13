@@ -1279,9 +1279,14 @@ body.round-active #tab-oncourse {
     font-size: var(--text-100);
     color: #bae6fd;
     white-space: nowrap;
+    /* Give way (ellipsis) so ⋯ always stays on screen at 375 px. */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .oc-strip-more {
+    flex: 0 0 auto;
     min-width: 44px;
     min-height: 44px;
     border: none;
@@ -1812,7 +1817,8 @@ body.play-mode.round-active #btn-play-settings {
     text-align: right;
 }
 
-.play-setting-toggle[aria-checked="true"] strong {
+.play-setting-toggle[aria-checked="true"] strong,
+.play-setting-toggle[aria-pressed="true"] strong {
     color: #86efac;
 }
 
@@ -1874,6 +1880,12 @@ body.play-mode.round-active .oc-strip-more {
 }
 
 body.play-mode.round-active .oc-strip-course {
+    display: none;
+}
+
+/* The map chip is max 100vw - 164px wide: the Fast switch pushed ⋯ (which
+   holds Finish) out under ⚙ on phones. On the map it lives in ⚙ instead. */
+body.play-mode.round-active .oc-strip-fast {
     display: none;
 }
 
@@ -3929,6 +3941,12 @@ body.play-mode.round-active #footer-version { visibility: hidden; }
     font-weight: 700;
     font-size: 0.85rem;
     cursor: pointer;
+}
+/* Narrow phones: "⚡ Fast" only; yellow (aria-pressed) shows it is on. */
+@media (max-width: 400px) {
+    .oc-strip-fast [data-fast-card-state] {
+        display: none;
+    }
 }
 .oc-strip-fast[aria-pressed="true"] {
     background: #facc15;
