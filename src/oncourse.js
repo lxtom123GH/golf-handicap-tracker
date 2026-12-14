@@ -1208,9 +1208,23 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
         // corrected one with a ≈ prefix — the widget above stays raw.
         const stripAcc = document.getElementById('oc-strip-gps');
         if (stripAcc) {
-            stripAcc.textContent = !_gpsWarm
-                ? 'GPS warming'
-                : `${stripSnapped ? '≈ ' : ''}${Math.round(stripDistM)}m` + (accuracy != null ? ` · ±${Math.round(accuracy)}` : '');
+            // ≈ and ` · ±N` sit in their own spans so Fast card CSS can drop
+            // them on narrow phones and the distance itself is never clipped.
+            // textContent stays `≈ 142m · ±6`.
+            if (!_gpsWarm) {
+                stripAcc.textContent = 'GPS warming';
+            } else {
+                const part = (cls, text) => {
+                    const s = document.createElement('span');
+                    s.className = cls;
+                    s.textContent = text;
+                    return s;
+                };
+                stripAcc.replaceChildren();
+                if (stripSnapped) stripAcc.append(part('oc-strip-gps-snap', '≈ '));
+                stripAcc.append(`${Math.round(stripDistM)}m`);
+                if (accuracy != null) stripAcc.append(part('oc-strip-gps-acc', ` · ±${Math.round(accuracy)}`));
+            }
             stripAcc.classList.remove('gps-acc-good', 'gps-acc-warn', 'gps-acc-bad');
             if (_gpsWarm && accuracy != null) {
                 if (accuracy <= GPS_POLICY.acceptNowM) stripAcc.classList.add('gps-acc-good');

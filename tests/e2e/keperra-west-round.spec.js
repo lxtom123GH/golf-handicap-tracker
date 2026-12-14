@@ -122,7 +122,8 @@ test('Sunday: 9 holes Keperra West (19-27) — mapping, F/M/B, scoring, reload, 
     await page.context().setGeolocation({ latitude: firstTee.lat, longitude: firstTee.lon, accuracy: 4 });
     await page.locator('#btn-oc-start').click();
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 1');
+    // #203: the strip shows the tee-sign number; the round still keys hole 1.
+    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 19');
     const player = await page.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state')).liveRoundGroups[0]);
     expect(player.handicapIndex).toBe(INDEX);
     expect(player.dailyHandicap).toBe(10);
@@ -137,7 +138,7 @@ test('Sunday: 9 holes Keperra West (19-27) — mapping, F/M/B, scoring, reload, 
         const holeNo = i + 1;
         const physical = teeData.physicalHoles[i];
         const par = teeData.pars[i];
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${holeNo}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${physical}`);
         await expect(page.locator('#oc-par-display')).toHaveText(`Par ${par}`);
         // keperra.json supplies geometry; its par/handicap metadata is null.
         // Scoring pars and SI are pinned independently above.
@@ -165,7 +166,7 @@ test('Sunday: 9 holes Keperra West (19-27) — mapping, F/M/B, scoring, reload, 
             await page.reload();
             await expect(page.locator('#main-app')).toBeVisible({ timeout: 20_000 });
             await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
-            await expect(page.locator('#oc-hole-display')).toHaveText('Hole 4');
+            await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${teeData.physicalHoles[3]}`);
             await expect(card().locator('.oc-score-value')).toHaveText(String(score));
             await expect(card()).toContainText('2 P');
         }
@@ -189,7 +190,7 @@ test('Sunday: 9 holes Keperra West (19-27) — mapping, F/M/B, scoring, reload, 
             await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 20_000 });
             expect(await page.evaluate(() => window.__beforeReload === true)).toBe(false);
             expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-            await expect(page.locator('#oc-hole-display')).toHaveText('Hole 7');
+            await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${teeData.physicalHoles[6]}`);
             await expect(card().locator('.oc-score-value')).toHaveText(String(score));
             if (offlineProxy) {
                 await page.context().setOffline(true);

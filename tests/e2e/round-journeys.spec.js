@@ -15,11 +15,15 @@ import {
     verifyEmulatorEmail,
     writeDocFields,
 } from './helpers/emulator.js';
+import { COURSE_DATA } from '../../src/course-data.js';
 
 const PASSWORD = 'e2e-password-1';
 const INDEX = 18;
 const WEST_COURSE = 'Keperra – West Course (9 holes)';
 const WEST_SCORES = [11, 5, 5, 6, 6, 5, 4, 5, 4];
+
+// #203: the strip shows the tee-sign number of round hole i (0-based).
+const signHole = (course, i) => COURSE_DATA[course]['Blue (Men)'].physicalHoles?.[i] ?? i + 1;
 
 async function register(page, { email, name }) {
     await page.goto('/');
@@ -52,7 +56,7 @@ async function startSimpleNine(page, course, cupId) {
     if (cupId) await page.locator('#oc-link-comp').selectOption(cupId);
     await page.locator('#btn-oc-start').click();
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 1');
+    await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${signHole(course, 0)}`);
 }
 
 async function scoreHole(page, strokes) {
@@ -93,7 +97,7 @@ test('Simple nine-hole round is saved once and its differential appears in histo
     await startSimpleNine(page, WEST_COURSE);
 
     for (let i = 0; i < WEST_SCORES.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${signHole(WEST_COURSE, i)}`);
         await scoreHole(page, WEST_SCORES[i]);
         if (i < WEST_SCORES.length - 1) await page.locator('#btn-oc-next-hole').click();
     }
@@ -163,7 +167,7 @@ test('Simple nine-hole round keeps offline strokes and syncs one complete round 
     await startSimpleNine(page, course);
 
     for (let i = 0; i < scores.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${signHole(course, i)}`);
         if (i === 3) await context.setOffline(true);
         await scoreHole(page, scores[i]);
         if (i === 3) {
