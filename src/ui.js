@@ -407,23 +407,23 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                     <div class="round-actions-menu">
                     ${round.audioUrl ? `
                         <button class="btn btn-secondary btn-sm play-audio-btn"
-                                data-url="${round.audioUrl}"
+                                data-url="${escapeHtml(round.audioUrl)}"
                                 title="Listen to Audio Diary">
                             🔊
                         </button>
                         <button class="btn btn-secondary btn-sm briefing-btn"
-                                data-id="${round.id}"
-                                data-url="${round.audioUrl}"
+                                data-id="${escapeHtml(round.id)}"
+                                data-url="${escapeHtml(round.audioUrl)}"
                                 title="AI Caddy Briefing">
                             💡
                         </button>
                     ` : ''}
                     ${(round.notCounting && excludedWhy)
                         ? `<span class="round-excluded-why">Can't count: ${escapeHtml(excludedWhy)}</span>`
-                        : !canEdit ? '' : `<button class="btn btn-secondary btn-sm toggle-count-btn" data-id="${round.id}" title="Toggle Counting Rules">
+                        : !canEdit ? '' : `<button class="btn btn-secondary btn-sm toggle-count-btn" data-id="${escapeHtml(round.id)}" title="Toggle Counting Rules">
                         ${round.notCounting ? 'Include' : 'Exclude'}
                     </button>`}
-                    ${canEdit ? `<button class="btn btn-danger btn-sm del-round-btn" aria-label="Delete Round" data-id="${round.id}">Delete</button>` : ''}
+                    ${canEdit ? `<button class="btn btn-danger btn-sm del-round-btn" aria-label="Delete Round" data-id="${escapeHtml(round.id)}">Delete</button>` : ''}
                     </div>
                   </details>` : ''}
                 </td>
@@ -461,6 +461,12 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
  */
 export async function playHistoricalAudio(url) {
     if (!url) return;
+    // P3-3: audioUrl is attacker-writable Firestore data that coaches and
+    // admins render; only play files from this project's Firebase Storage.
+    if (!/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/golf-handicap-tracker-b677c\.firebasestorage\.app\//.test(String(url))) {
+        console.error('[Audio] Blocked audio diary URL from an unrecognised origin');
+        throw new Error('audio diary origin blocked');
+    }
     try {
         const audio = new Audio(url);
         // Returns a promise that resolves when the audio starts playing

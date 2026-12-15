@@ -13,7 +13,7 @@ import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS
 import { httpsCallable } from "firebase/functions";
 import { functions } from './firebase-config.js';
 import { AudioService } from './services/audioService.js';
-import { escapeHtml } from './escape.js';
+import { escapeHtml, safeNum } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { computeMilestones, computeTiger5, holeStatsSanity, computePuttDiagnostics } from './insights.js';
 import { derivedGir, girOf, fairwayHit } from './play-mode.js';
@@ -1450,7 +1450,7 @@ async function processVoiceQuery(text) {
     UI.rulesResponseContent.textContent = "Consulting Rules AI for: \"" + text + "\"...";
 
     const mockAns = await queryRulesAI(text);
-    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${mockAns}`;
+    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${escapeHtml(mockAns)}`;
 }
 
 /**
@@ -2498,8 +2498,8 @@ export async function runStatAnalysis() {
                 3s: ${payload.par3Avg !== null ? payload.par3Avg.toFixed(1) : 'N/A'} |
                 4s: ${payload.par4Avg !== null ? payload.par4Avg.toFixed(1) : 'N/A'} |
                 5s: ${payload.par5Avg !== null ? payload.par5Avg.toFixed(1) : 'N/A'}</p>
-            <p><strong>Primary Shape:</strong> ${payload.shotShapeTendency || 'None Recorded'}</p>
-            <p><strong>Total Penalties:</strong> ${payload.penalties}</p>
+            <p><strong>Primary Shape:</strong> ${escapeHtml(payload.shotShapeTendency || 'None Recorded')}</p>
+            <p><strong>Total Penalties:</strong> ${safeNum(payload.penalties)}</p>
             ${puttDiag ? `<p><strong>Putting:</strong> ${puttDiag.onLinePct !== null ? puttDiag.onLinePct + '% started on line' : ''}${puttDiag.onLinePct !== null && puttDiag.goodReadPct !== null ? ' · ' : ''}${puttDiag.goodReadPct !== null ? puttDiag.goodReadPct + '% good reads' : ''}${puttDiag.verdict === 'stroke' ? ' → work the stroke, the reads are there' : puttDiag.verdict === 'read' ? ' → work green-reading, the stroke is there' : ''}</p>` : ''}
         </div>
     `;
@@ -2538,9 +2538,11 @@ export async function runStatAnalysis() {
  * Lightweight, zero-dependency Markdown-lite renderer.
  * Converts headers, bold text, and line breaks into safe HTML.
  */
-function renderMarkdownLite(text) {
+export function renderMarkdownLite(text) {
     if (!text) return '';
-    return text
+    // Escape BEFORE the markdown regexes (BL-4.17): the AI answer and any
+    // echoed shot data must never reach innerHTML as raw markup.
+    return escapeHtml(text)
         .replace(/^### (.+)$/gm, '<h3 style="margin:12px 0 4px; color:var(--primary-color);">$1</h3>')
         .replace(/^## (.+)$/gm, '<h2 style="margin:14px 0 4px;">$1</h2>')
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -2703,7 +2705,7 @@ export function bindReviewModal() {
                             <td style="font-weight:700;">${gross || '—'}</td>
                             <td>${vsPar === null ? '' : (vsPar === 0 ? 'E' : (vsPar > 0 ? '+' + vsPar : vsPar))}</td>
                             <td>${hPts === null ? '' : hPts}</td>
-                            <td>${putts || ''}</td>
+                            <td>${safeNum(putts, '')}</td>
                         </tr>`);
                 }
 
@@ -2718,7 +2720,7 @@ export function bindReviewModal() {
                     shotsHtml = `<details style="margin-top:10px; border-top:1px solid #f1f5f9; padding-top:10px;">
                         <summary style="cursor:pointer; font-size:0.85rem; color:var(--secondary-color); font-weight:600;">View Shot History (${pShots.length})</summary>
                         <div style="font-size:0.8rem; margin-top:8px; color:#475569;">
-                            ${pShots.map(s => `<div>H${liveHoleNumber(s.hole)} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
+                            ${pShots.map(s => `<div>H${liveHoleNumber(s.hole)} S${safeNum(s.shotNumber, '?')}: ${escapeHtml(s.club || 'Club')} → ${escapeHtml(s.outcome || 'Result')}</div>`).join('')}
                         </div>
                     </details>`;
                 }
@@ -2726,7 +2728,7 @@ export function bindReviewModal() {
                 playerCard.innerHTML = `
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                         <strong style="font-size:1.15rem; color:var(--primary-color);">${escapeHtml(p.name)}</strong>
-                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${p.dailyHandicap}</span>
+                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${safeNum(p.dailyHandicap, '--')}</span>
                     </div>
                     <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; text-align:center; background:#f8fafc; padding:10px; border-radius:8px;">
                         <div>
