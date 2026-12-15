@@ -236,6 +236,23 @@ describe('Guest golfers — logging their rounds', () => {
         await assertSucceeds(ref.delete());
     });
 
+    it('keeps the historical owner in charge even when the guest id is re-registered', async () => {
+        // Another account re-creates guests/<id> after the removal; the live
+        // guest document must not decide who may still touch the old rounds.
+        await seedGuest();
+        const id = db(HOST).collection('whs_rounds').doc().id;
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('whs_rounds').doc(id)
+                .set(round(GUEST, { guestOwnerUid: HOST }));
+        });
+        await db(HOST).doc(`guests/${GUEST}`).delete();
+        await db(OTHER).doc(`guests/${GUEST}`).set({ ownerUid: OTHER, displayName: 'Reborn' });
+        const orphan = db(HOST).collection('whs_rounds').doc(id);
+        await assertSucceeds(orphan.get());
+        await assertSucceeds(orphan.update({ adjustedGross: 86 }));
+        await assertSucceeds(orphan.delete());
+    });
+
     it('still refuses a removed guest\'s round to any other account', async () => {
         // guestOwnerUid can only ever name the round's creator, so another
         // account - even one that re-registers the freed guest id - cannot

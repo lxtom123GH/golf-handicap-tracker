@@ -50,17 +50,17 @@ service cloud.firestore {
     }
 
     // A removed guest's rounds are deliberately kept (deleteGuest,
-    // src/guests.js), so reads, updates and deletes may not orphan them the
-    // moment the guest document is gone. guestOwnerUid can only ever name the
-    // account that created the round (create requires it == caller via the
-    // strict rule above, and update may not change it), so a deleted guest
-    // document cannot hand an existing round to a different account.
+    // src/guests.js), so reads, updates and deletes must not depend on the
+    // guest document still existing - not even after another account
+    // re-registers the same guest id, which would otherwise orphan the
+    // historical rounds. guestOwnerUid can only ever name the account that
+    // created the round (create requires it == caller via the strict rule
+    // above, and update may not change it), so this check never discloses an
+    // existing round to an account that did not create it.
     function keepsHistoricalGuestAccess(round) {
       return round.get('guestOwnerUid', null) == request.auth.uid
         && round.uid is string
-        && round.uid.matches('^guest_.+')
-        && (!exists(/databases/$(database)/documents/guests/$(round.uid))
-            || get(/databases/$(database)/documents/guests/$(round.uid)).data.ownerUid == request.auth.uid);
+        && round.uid.matches('^guest_.+');
     }
 
     // Include both current and legacy coach assignments.
@@ -420,7 +420,12 @@ service cloud.firestore {
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
       allow update: if isAuthenticated()
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid'])
+        // approvedAt is written only by approve(); a serverTimestamp in an
+        // update always differs from the stored value, so this blocks any
+        // re-attestation OVER an existing record - e.g. a marker who deletes
+        // an approved proposal and re-creates it under the same id - while
+        // leaving score corrections (notCounting, audioUrl) untouched.
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid', 'approvedAt'])
         && request.resource.data.uid == resource.data.uid
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adjustedGross'])
           || (request.resource.data.adjustedGross is number
