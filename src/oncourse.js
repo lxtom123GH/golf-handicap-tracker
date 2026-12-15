@@ -3,7 +3,8 @@
 // Live Round Tracking & Shot UI Engine
 // ==========================================
 import { db, auth } from './firebase-config.js';
-import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, updateDoc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
+import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
+import { saveRoundAudio } from './round-edits.js';
 import { AppState, mutateList } from './state.js';
 import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI } from './ui.js';
@@ -1611,7 +1612,7 @@ async function uploadRecordedDiary() {
             const docId = `${AppState.activeRoundId}_${auth.currentUser.uid}`;
             const roundRef = doc(db, "whs_rounds", docId);
             try {
-                await updateDoc(roundRef, { audioUrl: url });
+                await saveRoundAudio(roundRef, url);
                 console.log("[Data Handshake] audioUrl saved to Firestore:", docId);
             } catch (err) {
                 console.warn("[Data Handshake] Failed to update round doc with audioUrl:", err);
