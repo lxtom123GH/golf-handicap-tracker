@@ -14,7 +14,7 @@ import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS
 import { httpsCallable } from "firebase/functions";
 import { functions } from './firebase-config.js';
 import { AudioService } from './services/audioService.js';
-import { escapeHtml } from './escape.js';
+import { escapeHtml, safeNum } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { computeMilestones, computeTiger5, holeStatsSanity, computePuttDiagnostics } from './insights.js';
 import { derivedGir, girOf, fairwayHit } from './play-mode.js';
@@ -416,7 +416,7 @@ export function loadHole() {
             const girNow = derivedGir({ par: holePar, gross: holeScore, putts: p.simpleStats?.[AppState.currentHole]?.putts });
             nameRow.innerHTML = `
             <span class="oc-card-name">${escapeHtml(p.name)}</span>
-            <span class="oc-card-total">Gross: <span class="oc-card-num">${totalSoFar + holeScore}</span>${siList ? ` · Pts: <span class="oc-card-num">${ptsSoFar}</span>` : ''}</span>
+            <span class="oc-card-total">Gross: <span class="oc-card-num">${escapeHtml(totalSoFar + holeScore)}</span>${siList ? ` · Pts: <span class="oc-card-num">${ptsSoFar}</span>` : ''}</span>
             <span class="oc-card-gir">${girNow === true ? 'GIR ✓' : (girNow === false ? 'no GIR' : '')}</span>
             ${isPrimary && blockedReason ? `<span class="oc-card-grossonly" title="${escapeHtml(blockedReason)}">Gross only</span>` : ''}
         `;
@@ -431,7 +431,7 @@ export function loadHole() {
             <div class="oc-score-label">Strokes</div>
             <div class="oc-score-btns">
                 <button class="btn-grid-minus" aria-label="Decrease Score">−</button>
-                <span class="oc-score-value">${holeScore}</span>
+                <span class="oc-score-value">${escapeHtml(holeScore)}</span>
                 <button class="btn-grid-plus" aria-label="Increase Score">+</button>
             </div>
         `;
@@ -486,7 +486,7 @@ export function loadHole() {
             <button class="mini-stat mini-gir ${girSet === true ? 'active-gir' : (girSet === false ? 'active-miss' : '')}">🟢 GIR</button>
             <div class="oc-putts">
                 <button class="putt-minus" aria-label="Decrease Putts">−</button>
-                <span class="oc-putts-val">⛳ ${putts} P</span>
+                <span class="oc-putts-val">⛳ ${escapeHtml(putts)} P</span>
                 <button class="putt-plus" aria-label="Increase Putts">+</button>
             </div>
         `;
@@ -1451,7 +1451,7 @@ async function processVoiceQuery(text) {
     UI.rulesResponseContent.textContent = "Consulting Rules AI for: \"" + text + "\"...";
 
     const mockAns = await queryRulesAI(text);
-    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${mockAns}`;
+    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${escapeHtml(mockAns)}`;
 }
 
 /**
@@ -2454,8 +2454,8 @@ export async function runStatAnalysis() {
                 3s: ${payload.par3Avg !== null ? payload.par3Avg.toFixed(1) : 'N/A'} |
                 4s: ${payload.par4Avg !== null ? payload.par4Avg.toFixed(1) : 'N/A'} |
                 5s: ${payload.par5Avg !== null ? payload.par5Avg.toFixed(1) : 'N/A'}</p>
-            <p><strong>Primary Shape:</strong> ${payload.shotShapeTendency || 'None Recorded'}</p>
-            <p><strong>Total Penalties:</strong> ${payload.penalties}</p>
+            <p><strong>Primary Shape:</strong> ${escapeHtml(payload.shotShapeTendency || 'None Recorded')}</p>
+            <p><strong>Total Penalties:</strong> ${safeNum(payload.penalties)}</p>
             ${puttDiag ? `<p><strong>Putting:</strong> ${puttDiag.onLinePct !== null ? puttDiag.onLinePct + '% started on line' : ''}${puttDiag.onLinePct !== null && puttDiag.goodReadPct !== null ? ' · ' : ''}${puttDiag.goodReadPct !== null ? puttDiag.goodReadPct + '% good reads' : ''}${puttDiag.verdict === 'stroke' ? ' → work the stroke, the reads are there' : puttDiag.verdict === 'read' ? ' → work green-reading, the stroke is there' : ''}</p>` : ''}
         </div>
     `;
@@ -2494,9 +2494,11 @@ export async function runStatAnalysis() {
  * Lightweight, zero-dependency Markdown-lite renderer.
  * Converts headers, bold text, and line breaks into safe HTML.
  */
-function renderMarkdownLite(text) {
+export function renderMarkdownLite(text) {
     if (!text) return '';
-    return text
+    // Escape BEFORE the markdown regexes (BL-4.17): the AI answer and any
+    // echoed shot data must never reach innerHTML as raw markup.
+    return escapeHtml(text)
         .replace(/^### (.+)$/gm, '<h3 style="margin:12px 0 4px; color:var(--primary-color);">$1</h3>')
         .replace(/^## (.+)$/gm, '<h2 style="margin:14px 0 4px;">$1</h2>')
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -2655,11 +2657,11 @@ export function bindReviewModal() {
                     const vsPar = gross > 0 ? gross - hPar : null;
                     holeRows.push(`
                         <tr style="${gross === 0 ? 'background:#fef2f2;' : (vsPar <= -1 ? 'background:#f0fdf4;' : (vsPar >= 2 ? 'background:#fff7ed;' : ''))}">
-                            <td>${liveHoleNumber(h)}</td><td>${hPar}</td>
-                            <td style="font-weight:700;">${gross || '—'}</td>
+                            <td>${liveHoleNumber(h)}</td><td>${escapeHtml(hPar)}</td>
+                            <td style="font-weight:700;">${gross ? escapeHtml(gross) : '—'}</td>
                             <td>${vsPar === null ? '' : (vsPar === 0 ? 'E' : (vsPar > 0 ? '+' + vsPar : vsPar))}</td>
                             <td>${hPts === null ? '' : hPts}</td>
-                            <td>${putts || ''}</td>
+                            <td>${safeNum(putts || null, '')}</td>
                         </tr>`);
                 }
 
@@ -2674,7 +2676,7 @@ export function bindReviewModal() {
                     shotsHtml = `<details style="margin-top:10px; border-top:1px solid #f1f5f9; padding-top:10px;">
                         <summary style="cursor:pointer; font-size:0.85rem; color:var(--secondary-color); font-weight:600;">View Shot History (${pShots.length})</summary>
                         <div style="font-size:0.8rem; margin-top:8px; color:#475569;">
-                            ${pShots.map(s => `<div>H${liveHoleNumber(s.hole)} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
+                            ${pShots.map(s => `<div>H${safeNum(liveHoleNumber(s.hole), '?')} S${safeNum(s.shotNumber, '?')}: ${escapeHtml(s.club || 'Club')} → ${escapeHtml(s.outcome || 'Result')}</div>`).join('')}
                         </div>
                     </details>`;
                 }
@@ -2682,12 +2684,12 @@ export function bindReviewModal() {
                 playerCard.innerHTML = `
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                         <strong style="font-size:1.15rem; color:var(--primary-color);">${escapeHtml(p.name)}</strong>
-                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${p.dailyHandicap}</span>
+                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${safeNum(p.dailyHandicap, '--')}</span>
                     </div>
                     <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; text-align:center; background:#f8fafc; padding:10px; border-radius:8px;">
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Gross</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:#1e293b;">${totalGross}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:#1e293b;">${escapeHtml(totalGross)}</div>
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pts</div>
@@ -2695,7 +2697,7 @@ export function bindReviewModal() {
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">AGS</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${ags || totalGross}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${escapeHtml(ags || totalGross)}</div>
                         </div>
                     </div>
                     <table class="leaderboard-table" style="width:100%; font-size:0.8rem; margin-top:12px;">
@@ -2758,7 +2760,7 @@ function renderCompPanel() {
             <span class="comp-rule-label" style="font-size:0.9rem; font-weight:600; color:#475569;"></span>
             <div style="display:flex; align-items:center; gap:12px;">
                 <button class="comp-rule-minus" style="width:40px; height:40px; border-radius:10px; border:2px solid #cbd5e1; background:white; font-size:1.3rem; font-weight:bold;">−</button>
-                <span class="comp-rule-count" style="min-width:24px; text-align:center; font-size:1.3rem; font-weight:800; color:#1e293b;">${count}</span>
+                <span class="comp-rule-count" style="min-width:24px; text-align:center; font-size:1.3rem; font-weight:800; color:#1e293b;">${escapeHtml(count)}</span>
                 <button class="comp-rule-plus" style="width:40px; height:40px; border-radius:10px; background:var(--primary-color); color:white; border:none; font-size:1.3rem; font-weight:bold;">+</button>
             </div>
         `;

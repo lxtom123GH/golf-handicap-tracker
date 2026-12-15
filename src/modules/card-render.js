@@ -236,10 +236,10 @@ export function renderDetailedReview() {
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = `
-            <td><strong>${liveHoleNumber(h)}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
-            <td style="font-weight:bold;">${score || '-'}</td>
+            <td><strong>${liveHoleNumber(h)}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${escapeHtml(hPar)})</span></td>
+            <td style="font-weight:bold;">${escapeHtml(score || '-')}</td>
             <td>${points ?? '—'}</td>
-            <td>${putts}</td>
+            <td>${escapeHtml(putts)}</td>
             <td style="font-size:0.75rem;">${statsStr}</td>
         `;
         tr.addEventListener('click', () => openHoleEditor(h));
