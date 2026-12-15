@@ -313,3 +313,40 @@ describe('coach.js dashboard renders student stored stats inertly', () => {
         await new Promise(r => setTimeout(r, 200));
     });
 });
+
+describe('restored scorecards and stored shots', () => {
+    beforeEach(async () => {
+        const { AppState } = await import('../../src/state.js');
+        AppState.currentUser = { uid: 'me' };
+        AppState.currentRoundTee = 'test';
+        AppState.currentRoundHoles = 9;
+        AppState.currentCoursePars = [IMG];
+        AppState.liveRoundGroups = [{ uid: 'me', dailyHandicap: 8, name: 'Me',
+            scores: { 1: IMG }, simpleStats: { 1: { putts: ATTR } } }];
+    });
+
+    it('keeps restored par, score and putts inert in detailed review', async () => {
+        const { UI } = await import('../../src/ui.js');
+        const { renderDetailedReview } = await import('../../src/modules/card-render.js');
+        UI.ocDetailedTbody = document.createElement('tbody');
+        renderDetailedReview();
+        expect(UI.ocDetailedTbody.rows).toHaveLength(9);
+        expect(UI.ocDetailedTbody.querySelector('img, svg')).toBeNull();
+    });
+
+    it('keeps shot history and restored scores inert in round review', async () => {
+        const { UI } = await import('../../src/ui.js');
+        const { bindReviewModal } = await import('../../src/oncourse.js');
+        getDocs.mockResolvedValueOnce({ forEach: fn => fn({ data: () => ({
+            uid: 'me', hole: 1, shotNumber: IMG, club: IMG, outcome: ATTR,
+        }) }) });
+        UI.btnOcReviewRound = document.createElement('button');
+        UI.reviewRoundModal = document.createElement('div');
+        UI.reviewContent = document.createElement('div');
+        bindReviewModal();
+        UI.btnOcReviewRound.click();
+        await vi.waitFor(() => expect(UI.reviewContent.querySelector('details')).toBeTruthy());
+        expect(UI.reviewContent.querySelector('img, svg')).toBeNull();
+        expect(UI.reviewContent.querySelector('details').textContent).toContain(IMG + ' \u2192 ' + ATTR);
+    });
+});
