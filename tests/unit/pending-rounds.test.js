@@ -108,6 +108,31 @@ describe('approving a card', () => {
         expect(setDocMock.mock.calls[0][1].bbbAwards).toEqual({ 10: { bingo: ME } });
     });
 
+    it('keeps side-game results while dropping marker-supplied identity and sharing fields', async () => {
+        // Merged behaviour: the allowlist owns the scoring fields, cardSideGame
+        // owns the side game, and nothing the marker wrote about who may see
+        // the round or where it lands survives approval.
+        await approve(pending({
+            guestOwnerUid: MARKER, visibility: 'public', roundId: 'round_123', extraField: true,
+            sideGame: 'bbb', bbbAwards: { 3: { bingo: ME, bango: MARKER } },
+        }));
+        const [, data] = setDocMock.mock.calls[0];
+        expect(data.sideGame).toBe('bbb');
+        expect(data.bbbAwards).toEqual({ 3: { bingo: ME } });
+        expect(data.visibility).toBe('private');
+        expect(String(setDocMock.mock.calls[0][0].id)).toBe(`pending-1_${ME}`);
+        for (const field of ['guestOwnerUid', 'roundId', 'extraField']) {
+            expect(data).not.toHaveProperty(field);
+        }
+    });
+
+    it('passes a non-BBB side game through by name only', async () => {
+        await approve(pending({ sideGame: 'nassau' }));
+        const [, data] = setDocMock.mock.calls[0];
+        expect(data.sideGame).toBe('nassau');
+        expect(data).not.toHaveProperty('bbbAwards');
+    });
+
     it('approves only the reviewed scoring fields and uses the actual proposal ID', async () => {
         document.body.innerHTML = '<section id="pending-cards"><div id="pending-cards-list"></div></section>';
         getDocsMock.mockResolvedValueOnce({ docs: [{
