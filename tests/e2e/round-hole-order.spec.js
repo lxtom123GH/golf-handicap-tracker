@@ -9,7 +9,7 @@ test.beforeEach(({}, testInfo) => {
     test.skip(!['phone', 'iphone-se'].includes(testInfo.project.name), 'phone layouts only');
 });
 
-async function startNorthNine(page, prefix, startHole = 1) {
+async function openSetup(page, prefix) {
     await page.addInitScript(() => localStorage.setItem('golf.shotEntry', 'map'));
     await page.context().setGeolocation(GPS);
     const email = throwawayEmail(prefix);
@@ -25,6 +25,11 @@ async function startNorthNine(page, prefix, startHole = 1) {
     await page.locator('#btn-check-email').click();
     await expect(page.locator('#main-app')).toBeVisible({ timeout: 20_000 });
     await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
+    return email;
+}
+
+async function startNorthNine(page, prefix, startHole = 1) {
+    const email = await openSetup(page, prefix);
     await page.locator('#btn-mode-detailed').click();
     await page.locator('#btn-round-9').click();
     await page.locator('#oc-course-select').selectOption({ label: 'Keperra – North Course (9 holes)' });
@@ -126,5 +131,72 @@ test('starting late wraps to hole 1 and keeps scores on course-hole keys', async
         [1, 2, 3, 4, 5, 6, 7, 1, 1].map((gross, index) => ({
             h: index + 1, gross, par: round.currentCoursePars[index],
         })),
+    );
+});
+
+test('Sandgate from 10: both laps of a shared green stay distinct through reload and WHS save', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    // Scratch on the larger layout; an awarded stroke on the smaller one.
+    const dailyHandicap = testInfo.project.name === 'phone' ? 0 : 6;
+    const email = await openSetup(page, 'repeat-nine');
+    await page.locator('#btn-mode-simple').click();
+    await page.locator('#btn-round-18').click();
+    // Sandgate's published 18 is in COURSE_DATA, but not yet listed in the
+    // live picker. Supply only the missing option; use the real app thereafter.
+    await page.locator('#oc-course-select').evaluate(sel => sel.add(new Option('Sandgate GC (1-18)', 'Sandgate GC (1-18)')));
+    await page.locator('#oc-course-select').selectOption({ label: 'Sandgate GC (1-18)' });
+    await page.locator('#oc-start-hole').selectOption({ label: 'Hole 10' });
+    await page.getByRole('spinbutton', { name: 'Daily Handicap override' }).fill(String(dailyHandicap));
+    await page.locator('#btn-oc-start').click();
+    await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
+    await page.evaluate(() => document.querySelector('.firebase-emulator-warning')?.remove());
+    const card = page.locator('#oc-group-scores .compact-score-card').first();
+    const score = card.locator('.oc-score-value');
+    const label = page.locator('#oc-hole-display');
+    for (const h of [10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+        await expect(label).toHaveText('Hole ' + h);
+        await expect(score).toHaveText('0');
+        const strokes = h === 1 ? 5 : h === 10 ? 6 : 2;
+        for (let i = 0; i < strokes; i++) await card.locator('.btn-grid-plus').click();
+        await expect(score).toHaveText(String(strokes));
+        if (h === 1) {
+            await page.reload();
+            await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 20_000 });
+            await page.evaluate(() => document.querySelector('.firebase-emulator-warning')?.remove());
+            await expect(label).toHaveText('Hole 1');
+            await expect(score).toHaveText('5');
+            const round = await page.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state')));
+            expect(round.currentRoundStartHole).toBe(10);
+            expect(round.liveRoundGroups[0].scores).toMatchObject({ 1: 5, 10: 6 });
+            await page.locator('#btn-oc-more').click();
+            await page.locator('#btn-oc-review-round').click();
+            const rows = page.locator('#review-round-modal tbody tr');
+            await expect(rows.nth(0).locator('td').first()).toHaveText('1');
+            await expect(rows.nth(9).locator('td').first()).toHaveText('10');
+            // The same green has a different par (5 vs 4) and SI (17 vs 5).
+            await expect(rows.nth(0).locator('td').nth(4)).toHaveText('2');
+            await expect(rows.nth(9).locator('td').nth(2)).toHaveText('6');
+            await expect(rows.nth(9).locator('td').nth(4)).toHaveText(dailyHandicap === 0 ? '0' : '1');
+            await page.locator('#btn-close-review').click();
+        }
+        if (h !== 9) await page.locator('#btn-oc-next-hole').click();
+    }
+    await expect(page.locator('#btn-oc-next-hole')).toContainText('Finish');
+    await page.locator('#btn-oc-more').click();
+    await page.locator('#btn-oc-finish').click();
+    const totalStableford = dailyHandicap === 0 ? 65 : 71;
+    await expect(page.locator('#sum-total-shots')).toHaveText('43');
+    await expect(page.locator('#sum-total-points')).toHaveText(String(totalStableford));
+    await page.locator('#btn-oc-save-whs').click();
+    const [user] = await findDocs('users', 'email', email);
+    let saved;
+    await expect.poll(async () => {
+        [saved] = await findDocs('whs_rounds', 'uid', user._id);
+        return !!saved;
+    }, { timeout: 15_000 }).toBe(true);
+    expect(saved).toMatchObject({ holesPlayed: 18, totalGross: 43, totalStableford, dailyHandicap, notCounting: false });
+    expect(saved.holeScores.map(({ h, gross, par }) => [h, gross, par])).toEqual(
+        [5, 4, 4, 4, 3, 4, 3, 5, 4, 4, 4, 4, 4, 3, 5, 3, 5, 4]
+            .map((par, i) => [i + 1, i === 0 ? 5 : i === 9 ? 6 : 2, par]),
     );
 });

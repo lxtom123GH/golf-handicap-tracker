@@ -1,19 +1,23 @@
 // Starting a round on any tee (owner 2026-12-13): a 9-hole round sent off
 // the 5th, and a Keperra North round sent off the 14th tee sign.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppState } from '../../src/state.js';
 import { COURSE_DATA, KEPERRA_GPS } from '../../src/course-data.js';
 import { holeOrder, nextHole, physicalHoleNumber, startHoleOptions } from '../../src/round-hole-order.js';
 import { computeBingoBangoBongo } from '../../src/side-games.js';
-import { bindHoleNav, courseGreenFor, loadHole } from '../../src/oncourse.js';
+import { bindHoleNav, bindReviewModal, courseGreenFor, currentPhysicalHole, loadHole } from '../../src/oncourse.js';
+import { UI } from '../../src/ui.js';
+import { physicalHoleFor } from '../../src/play-mode.js';
+import { renderDetailedReview, renderHoleJumper } from '../../src/modules/card-render.js';
+import { initPlayMode } from '../../src/modules/play-mode.js';
 import { renderStartHoleOptions } from '../../src/modules/event-binders.js';
-import { renderHoleJumper } from '../../src/modules/card-render.js';
 import { forgetRoundInMemory, loadRoundState, saveRoundState } from '../../src/persistence.js';
 
 vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'me' } }, functions: {} }));
 vi.mock('../../src/ui.js', () => ({ UI: {} }));
 vi.mock('firebase/firestore', async importOriginal => ({
     ...await importOriginal(),
+    collection: vi.fn(), query: vi.fn(), getDocs: async () => [],
     doc: (_db, collection, id) => collection + '/' + id,
     setDoc: vi.fn(() => new Promise(() => {})),
 }));
@@ -24,6 +28,11 @@ const northHoles = COURSE_DATA[NORTH]['White (Men)'].physicalHoles;
 
 describe('start on any tee', () => {
     beforeEach(() => {
+        // jsdom lacks the browser scroll API used by the jumper during loadHole.
+        if (!HTMLElement.prototype.scrollIntoView) {
+            HTMLElement.prototype.scrollIntoView = vi.fn();
+            onTestFinished(() => { delete HTMLElement.prototype.scrollIntoView; });
+        }
         localStorage.clear();
         AppState.activeRoundId = null;
         document.body.innerHTML = `
@@ -105,7 +114,6 @@ describe('start on any tee', () => {
 
     it('labels the hole jumper with the tee-sign number, jumping still uses the round hole', () => {
         document.body.insertAdjacentHTML('beforeend', '<div id="hole-jumper-container"></div>');
-        Element.prototype.scrollIntoView = () => {};
         AppState.currentRoundCourseName = NORTH;
         AppState.currentRoundTee = 'White (Men)';
         AppState.currentRoundStartHole = 1;
@@ -120,5 +128,59 @@ describe('start on any tee', () => {
         AppState.currentRoundCourseName = 'Not a course';
         renderHoleJumper();
         expect(document.querySelector('#hole-jumper-container button:last-child').textContent).toBe('9');
+    });
+
+    it.each([
+        [NORTH, 'White (Men)', 5, 14, 14],
+        ['Sandgate GC (1-18)', "Men's", 10, 10, 1],
+    ])('labels every live view of %s without re-keying the round', async (course, tee, h, shown, green) => {
+        const byId = id => document.getElementById(id);
+        document.body.insertAdjacentHTML('beforeend', `
+            <button id="btn-play-hole"></button><div id="hole-jumper-container"></div>
+            <table><tbody id="oc-leaderboard-tbody"></tbody></table><div id="oc-side-game-panel"></div>
+            <div id="oc-comp-panel"><span id="oc-comp-panel-hole"></span></div>
+            <h3 id="hole-editor-title"></h3><span id="editor-score-val"></span>
+            <span id="editor-putts-val"></span><span id="editor-pen-val"></span>`);
+        UI.ocDetailedTbody = document.createElement('tbody');
+        UI.ocHoleEditorModal = document.createElement('div');
+        UI.btnOcReviewRound = document.createElement('button');
+        UI.reviewRoundModal = document.createElement('div');
+        UI.reviewContent = document.createElement('div');
+        const pars = COURSE_DATA[course][tee].pars;
+        Object.assign(AppState, {
+            currentRoundCourseName: course, currentRoundTee: tee, currentCoursePars: pars,
+            currentRoundHoles: pars.length, currentRoundStartHole: h, currentHole: h,
+            currentSideGame: 'bbb', bbbAwards: { [h]: { bingo: 'me' } },
+            currentLiveCompId: 'comp', currentLiveCompRules: [{ name: 'birdies' }],
+            liveRoundGroups: ['me', 'guest_1'].map(uid => ({ uid, name: uid, scores: { [h]: 4 }, simpleStats: {}, compStats: {} })),
+        });
+        initPlayMode();
+        bindHoleNav();
+        loadHole();
+        expect(currentPhysicalHole()).toBe(green);
+        expect(physicalHoleFor(COURSE_DATA[course][tee], h)).toBe(green);
+        expect(byId('oc-hole-display').textContent).toBe(`Hole ${shown}`);
+        expect(byId('btn-play-hole').ariaLabel).toBe(`Jump to hole ${shown}`);
+        expect(byId('oc-comp-panel-hole').textContent).toBe(`(Hole ${shown})`);
+        expect(document.querySelector('.bbb-breakdown tbody th').textContent).toBe(String(shown));
+        expect(document.querySelector('.bbb-breakdown tbody td').textContent).toBe('me');
+        const jumper = byId('hole-jumper-container').children;
+        expect(jumper[h].ariaLabel).toBe(`Go to hole ${shown + 1}`);
+        jumper[h].click();
+        expect(AppState.currentHole).toBe(h + 1);
+        expect(jumper[h - 1].ariaLabel).toBe(`Hole ${shown} played`);
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        byId('btn-oc-next-hole').click();
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`No score entered for hole ${shown + 1} `));
+        confirm.mockRestore();
+        renderDetailedReview();
+        const row = UI.ocDetailedTbody.rows[h - 1];
+        expect(row.querySelector('strong').textContent).toBe(String(shown));
+        row.click();
+        expect(byId('hole-editor-title').textContent).toBe(`Hole ${shown} Editor`);
+        expect(byId('editor-score-val').textContent).toBe('4');
+        bindReviewModal();
+        UI.btnOcReviewRound.click();
+        await vi.waitFor(() => expect(UI.reviewContent.querySelector('tbody')?.rows[h - 1].cells[0].textContent).toBe(String(shown)));
     });
 });

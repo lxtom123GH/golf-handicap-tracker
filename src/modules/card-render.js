@@ -12,6 +12,7 @@ import { STARTER_BAG, hasSavedBag } from '../bag.js';
 import { girOf, fairwayHit } from '../play-mode.js';
 import { mirrorSideGameStandings } from '../fast-card.js';
 import { BBB_AWARDS, computeBingoBangoBongo, computeSkins, computeMatchPlay, computeNassau, sideGameUnavailableReason } from '../side-games.js';
+import { liveHoleNumber } from '../live-hole-number.js';
 import { holeOrder, holeLabelNumbers } from '../round-hole-order.js';
 
 /**
@@ -136,7 +137,7 @@ function bbbStandings(players) {
             <span>${lead ? '<span role="img" aria-label="Leader">★</span> ' : ''}${names.get(uid)}</span>
             <strong>${pts} pt${pts === 1 ? '' : 's'}</strong></div>`;
     }).join('');
-    const breakdown = log.map(entry => `<tr><th scope="row">${entry.hole}</th>
+    const breakdown = log.map(entry => `<tr><th scope="row">${liveHoleNumber(entry.hole)}</th>
         ${BBB_AWARDS.map(key => `<td>${names.get(entry[key]) ?? '—'}</td>`).join('')}</tr>`).join('');
     return `<h3>🎯 Bingo Bango Bongo</h3>${rows}
         <table class="bbb-breakdown" aria-label="Winners by hole">
@@ -235,7 +236,7 @@ export function renderDetailedReview() {
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = `
-            <td><strong>${h}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
+            <td><strong>${liveHoleNumber(h)}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
             <td style="font-weight:bold;">${score || '-'}</td>
             <td>${points ?? '—'}</td>
             <td>${putts}</td>
