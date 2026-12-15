@@ -1045,15 +1045,13 @@ export function bindOcSubNav() {
             if (target === 'leaderboard') {
                 import('./card-render.js').then(m => m.updateLiveLeaderboard());
             }
-            if (AppState.currentSideGame === 'bbb') {
+            import('../oncourse.js').then(({ closeMoreSheet }) => {
+                closeMoreSheet();
                 // The four player cards can put the standings several screens below More.
-                import('../oncourse.js').then(({ closeMoreSheet }) => {
-                    closeMoreSheet();
-                    if (target === 'leaderboard') {
-                        document.getElementById('oc-side-game-panel')?.scrollIntoView?.({ block: 'start' });
-                    }
-                });
-            }
+                if (target === 'leaderboard' && AppState.currentSideGame === 'bbb') {
+                    document.getElementById('oc-side-game-panel')?.scrollIntoView?.({ block: 'start' });
+                }
+            });
         });
     });
 }

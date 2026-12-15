@@ -5,6 +5,7 @@
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, updateDoc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { AppState, mutateList } from './state.js';
+import { cardSideGame } from './side-games.js';
 import { UI } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
@@ -2119,7 +2120,7 @@ async function saveRoundToDatabase() {
             const payload = safeSerialize({
                 uid: p.uid,
                 holeScores,
-                ...sideGameData,
+                ...cardSideGame(p.uid, sideGameData),
                 course: AppState.currentRoundCourseName + ` (${pHoles}H)`,
                 courseName: AppState.currentRoundCourseName,
                 rating: cr,
