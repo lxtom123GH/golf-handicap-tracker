@@ -338,7 +338,7 @@ describe('restored scorecards and stored shots', () => {
         const { UI } = await import('../../src/ui.js');
         const { bindReviewModal } = await import('../../src/oncourse.js');
         getDocs.mockResolvedValueOnce({ forEach: fn => fn({ data: () => ({
-            uid: 'me', hole: 1, shotNumber: IMG, club: IMG, outcome: ATTR,
+            uid: 'me', hole: IMG, shotNumber: IMG, club: IMG, outcome: ATTR,
         }) }) });
         UI.btnOcReviewRound = document.createElement('button');
         UI.reviewRoundModal = document.createElement('div');
@@ -347,6 +347,6 @@ describe('restored scorecards and stored shots', () => {
         UI.btnOcReviewRound.click();
         await vi.waitFor(() => expect(UI.reviewContent.querySelector('details')).toBeTruthy());
         expect(UI.reviewContent.querySelector('img, svg')).toBeNull();
-        expect(UI.reviewContent.querySelector('details').textContent).toContain(IMG + ' \u2192 ' + ATTR);
+        expect(UI.reviewContent.querySelector('details').textContent).toContain('H? S?: ' + IMG + ' \u2192 ' + ATTR);
     });
 });
