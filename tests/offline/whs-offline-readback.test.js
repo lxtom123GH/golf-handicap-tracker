@@ -81,7 +81,28 @@ async function newSession(name) {
 
 async function createUser({ auth }, email) {
     const cred = await createUserWithEmailAndPassword(auth, email, PASSWORD);
+    await seedApprovedUserDoc(cred.user.uid, email);
     return { uid: cred.user.uid, email };
+}
+
+/**
+ * Content writes need an approved users/{uid} doc once the approved-accounts
+ * gate (#212) is on main. Seed it as the emulator owner (bypasses rules), the
+ * way an admin approval would, so these tests exercise the round write, not
+ * the gate. Harmless before the gate: the doc is simply unused.
+ */
+async function seedApprovedUserDoc(uid, email) {
+    const url = `http://127.0.0.1:${FS_PORT}/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}`;
+    const res = await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+        body: JSON.stringify({ fields: {
+            uid: { stringValue: uid },
+            email: { stringValue: email },
+            isApproved: { booleanValue: true }
+        } })
+    });
+    if (!res.ok) throw new Error(`seed approved user failed: ${res.status} ${await res.text()}`);
 }
 
 /**
