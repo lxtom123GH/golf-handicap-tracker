@@ -7,20 +7,11 @@
 // one place in this repo where the durable offline write queue actually
 // exists — the node offline suite cannot simulate it and says so).
 //
-// Proves:
-//   (a) save a round while OFFLINE -> the UI says saved (the offline alert AND
-//       the "Round saved" toast) -> the server has nothing yet -> reconnect and
-//       tear the session down (page reload = a FRESH session for the same user
-//       on the SAME IndexedDB) -> exactly ONE round lands, with the right
-//       adjustedGross / date / course, and the fresh session's own record
-//       table shows it;
-//   (c) a write the rules reject (adjustedGross 250 > the 200 cap in
-//       firestore.rules) -> the UI says saved anyway -> the only trace is a
-//       console.error -> zero docs ever land.
-//
-// Run: `npm run test:e2e` (runs with the whole e2e suite; emulators + preview
-// are started by playwright.config.js under the offline demo- project).
+// Close the writing page offline, reopen on the same browser storage to
+// sync, then verify the result through an independent, empty browser context.
+// A separate case demonstrates the misleading toast on rules rejection.
 
+import { DENY_EXTERNAL_PROXY } from './helpers/e2e-safety.js';
 import { test, expect } from '@playwright/test';
 import {
     seedPreapprovedEmail,
@@ -56,7 +47,7 @@ async function openRoundForm(page, score) {
     return ymd;
 }
 
-test('(a) offline save says saved; a fresh session reads back exactly ONE correct round', async ({ page }) => {
+test('(a) offline save says saved; a fresh session reads back exactly ONE correct round', async ({ page, browser, context, baseURL }) => {
     const email = await registerFreshUser(page);
     const [user] = await findDocs('users', 'email', email);
     expect(user).toBeTruthy();
@@ -78,10 +69,12 @@ test('(a) offline save says saved; a fresh session reads back exactly ONE correc
     // The server has NOTHING yet — "saved" is the durable queue talking.
     expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(0);
 
-    // Reconnect, then tear the session down. The reload is a FRESH session
-    // for the same user on the same IndexedDB: it replays the durable queue.
-    await page.context().setOffline(false);
-    await page.reload();
+    // Close BEFORE reconnect so the original page cannot flush the write.
+    await page.close();
+    await context.setOffline(false);
+    const reopened = await context.newPage();
+    await reopened.goto('/');
+    await expect(reopened.locator('#main-app')).toBeVisible();
 
     // Exactly ONE round, with the right fields (polled: the sync is async).
     let rounds = [];
@@ -100,10 +93,24 @@ test('(a) offline save says saved; a fresh session reads back exactly ONE correc
     const [y, m, d] = ymd.split('-').map(Number);
     expect(new Date(round.date).getTime()).toBe(new Date(y, m - 1, d).getTime());
 
-    // The FRESH session's own readback: its record table shows the round.
-    await page.locator('.tab-btn[data-target="tab-whs"]').click();
-    await expect(page.locator('#history-tbody tr').first())
-        .toContainText('Keperra', { timeout: 15_000 });
+    // Fresh sign-in with no shared IndexedDB, cookies or local storage.
+    const reader = await browser.newContext({ baseURL, proxy: DENY_EXTERNAL_PROXY });
+    try {
+        const fresh = await reader.newPage();
+        await fresh.goto('/');
+        await fresh.locator('#auth-email').fill(email);
+        await fresh.locator('#auth-password').fill(PASSWORD);
+        await fresh.locator('#btn-login').click();
+        await fresh.locator('.tab-btn[data-target="tab-whs"]').click();
+        const rows = fresh.locator('#history-tbody tr');
+        await expect(rows).toHaveCount(1, { timeout: 15_000 });
+        await expect(rows).toContainText(round.course);
+        await expect(rows.locator('td strong')).toHaveText('88');
+        // Recheck after sign-in so a late duplicate cannot pass the first poll.
+        expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(1);
+    } finally {
+        await reader.close();
+    }
 });
 
 test('(c) a write the rules reject still says saved — and never lands anywhere', async ({ page }) => {
