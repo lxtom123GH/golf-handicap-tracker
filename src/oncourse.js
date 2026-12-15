@@ -5,7 +5,7 @@
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, updateDoc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { AppState, mutateList } from './state.js';
-import { cardSideGame } from './side-games.js';
+import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
@@ -33,7 +33,7 @@ import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSav
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
-import { localToday, parseLocalDate } from './dates.js';
+import { localToday } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
 import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
@@ -1991,20 +1991,6 @@ async function saveRoundToDatabase() {
             : resolveRoundRatings(courseName, teeName);
     const teeData = COURSE_DATA[courseName]?.[teeName] || {};
 
-    // Helper for defensive serialization: deep clone & strip non-serializable objects (DOM/Functions)
-    const safeSerialize = (obj) => {
-        try {
-            return JSON.parse(JSON.stringify(obj, (key, value) => {
-                if (value instanceof HTMLElement || (value && typeof value === 'object' && value.nodeType)) return undefined;
-                if (typeof value === 'undefined') return null;
-                return value;
-            }));
-        } catch (e) {
-            console.warn("Serialization warning:", e);
-            return null;
-        }
-    };
-
     const save = { roundId: AppState.activeRoundId, pending: 0, refusals: [], backupKey: null };
     // Awards can precede a stroke or be the only entry on a hole.
     const sideGameData = AppState.currentSideGame === 'bbb'
@@ -2117,36 +2103,15 @@ async function saveRoundToDatabase() {
                     putts: (p.simpleStats && p.simpleStats[h] && Number(p.simpleStats[h].putts)) || 0
                 }));
 
-            const payload = safeSerialize({
-                uid: p.uid,
-                holeScores,
-                ...cardSideGame(p.uid, sideGameData),
-                course: AppState.currentRoundCourseName + ` (${pHoles}H)`,
+            const myUid = auth.currentUser?.uid || AppState.currentUser?.uid;
+            const payload = buildOnCourseRound({
+                p, myUid, holeScores, sideGameData,
                 courseName: AppState.currentRoundCourseName,
-                rating: cr,
-                slope: sr,
-                par: par,
-                adjustedGross: adjustedGross,
-                notCounting: !counting || !!notCountingReason,
-                notCountingReason: notCountingReason || null,
-                totalGross: totalGross,
-                totalScore: totalGross,
-                totalStableford: blockedReason ? null : totalStableford,
-                dailyHandicap: p.dailyHandicap,
-                isLiveTracked: true,
-                liveRoundsMode: AppState.currentTrackingMode,
-                // 9 or 18 — drives the WHS 9→18 expected-score scaling in
-                // calculateIndex (BL-UX-07). The rating/slope above are true
-                // 9-hole values when a nine was played.
-                holesPlayed: pHoles,
-                stats: { putts: sumPutts, gir: sumGIR, fwy: sumFwy },
-                totalPutts: sumPutts
+                trackingMode: AppState.currentTrackingMode,
+                roundDate: AppState.currentRoundDate,
+                cr, sr, par, pHoles, adjustedGross, counting, notCountingReason,
+                totalGross, totalStableford, blockedReason, sumPutts, sumGIR, sumFwy,
             });
-            // Inject date AFTER serialization to preserve sentinel/Date object.
-            // The picked day becomes LOCAL midnight (F-7): new Date('2026-09-11')
-            // is UTC midnight, which renders back as the previous day west of
-            // Greenwich and as 10am here.
-            payload.date = parseLocalDate(AppState.currentRoundDate) || serverTimestamp();
 
             // Personal-best chips for the Locker Room (self only), computed
             // against the pre-save history so this round can beat its records.
@@ -2182,18 +2147,8 @@ async function saveRoundToDatabase() {
             // v6.15.0: predictable ID format {roundId}_{uid} allows later updates
             // (e.g. audioUrl) and makes the write idempotent across retries.
             const docId = `${AppState.activeRoundId}_${p.uid}`;
-            const myUid = auth.currentUser?.uid || AppState.currentUser?.uid;
             const isSelf = p.uid === myUid;
             const isMyGuest = isGuestId(p.uid);
-
-            if (isMyGuest) {
-                // A guest is a golfer YOU own, so their card counts toward a
-                // handicap the same way yours does. `guestOwnerUid` is what the
-                // security rule checks against the guest document; without it
-                // the write is refused, which is the correct outcome for a guest
-                // somebody else owns.
-                payload.guestOwnerUid = myUid;
-            }
 
             if (isSelf || isMyGuest || canWriteForOthers) {
                 const label = isSelf ? 'your round' : `${p.name || (isMyGuest ? 'your guest' : 'a playing partner')}'s round`;

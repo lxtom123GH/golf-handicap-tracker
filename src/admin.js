@@ -5,7 +5,7 @@
 
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
-import { csvRows } from './csv-rows.js';
+import { csvRows, buildCsvRound } from './csv-rows.js';
 import { escapeHtml } from './escape.js';
 
 window.refreshAdminDashboard = async () => {
@@ -207,11 +207,9 @@ export function bindAdminInvite() {
                 }
 
                 try {
-                    await addDoc(collection(db, 'whs_rounds'), {
-                        uid: targetUid, course: row.course, rating: cr, slope: sr,
-                        adjustedGross: gross, holes, notCounting: row.isCounting === 'false',
-                        date: new Date(row.date), importedAt: serverTimestamp()
-                    });
+                    await addDoc(collection(db, 'whs_rounds'), buildCsvRound(
+                        targetUid, row, { rating: cr, slope: sr, adjustedGross: gross, holes }, serverTimestamp()
+                    ));
                     imported++;
                 } catch (_) { errors++; }
             }
