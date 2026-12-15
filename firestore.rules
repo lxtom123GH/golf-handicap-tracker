@@ -50,13 +50,29 @@ service cloud.firestore {
       return u.get('isApproved', false) == true || u.get('isAdmin', false) == true;
     }
 
-    // Tie guest rounds to both the caller and an existing guest record they own.
+    // Tie guest rounds to both the caller and their guest record. CREATE keeps
+    // the strict check: the guest document must exist and name the caller, so
+    // nobody can invent guest ids and log rounds under them.
     function isOwnGuestRound(round) {
       return round.get('guestOwnerUid', null) == request.auth.uid
         && round.uid is string
         && round.uid.matches('^guest_.+')
         && exists(/databases/$(database)/documents/guests/$(round.uid))
         && get(/databases/$(database)/documents/guests/$(round.uid)).data.ownerUid == request.auth.uid;
+    }
+
+    // A removed guest's rounds are deliberately kept (deleteGuest,
+    // src/guests.js), so reads, updates and deletes must not depend on the
+    // guest document still existing - not even after another account
+    // re-registers the same guest id, which would otherwise orphan the
+    // historical rounds. guestOwnerUid can only ever name the account that
+    // created the round (create requires it == caller via the strict rule
+    // above, and update may not change it), so this check never discloses an
+    // existing round to an account that did not create it.
+    function keepsHistoricalGuestAccess(round) {
+      return round.get('guestOwnerUid', null) == request.auth.uid
+        && round.uid is string
+        && round.uid.matches('^guest_.+');
     }
 
     // Include both current and legacy coach assignments.
@@ -407,7 +423,7 @@ service cloud.firestore {
         isAdmin() ||
         // A guest's rounds are readable by the host who owns the guest -
         // otherwise you could log your brother's card and never see it again.
-        isOwnGuestRound(resource.data) ||
+        keepsHistoricalGuestAccess(resource.data) ||
         (resource.data.visibility == "public") // Fallback for social if implemented
       );
       // Plausibility guard (re-tested by tests/rules): every client write path
@@ -422,7 +438,12 @@ service cloud.firestore {
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
       allow update: if isAuthenticated()
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid'])
+        // approvedAt is written only by approve(); a serverTimestamp in an
+        // update always differs from the stored value, so this blocks any
+        // re-attestation OVER an existing record - e.g. a marker who deletes
+        // an approved proposal and re-creates it under the same id - while
+        // leaving score corrections (notCounting, audioUrl) untouched.
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid', 'approvedAt'])
         && request.resource.data.uid == resource.data.uid
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adjustedGross'])
           || (request.resource.data.adjustedGross is number
@@ -430,11 +451,11 @@ service cloud.firestore {
               && request.resource.data.adjustedGross <= 200))
         && (
         resource.data.uid == request.auth.uid || isAdmin()
-        || isOwnGuestRound(resource.data)
+        || keepsHistoricalGuestAccess(resource.data)
       );
       allow delete: if isAuthenticated() && (
         resource.data.uid == request.auth.uid || isAdmin()
-        || isOwnGuestRound(resource.data)
+        || keepsHistoricalGuestAccess(resource.data)
       );
     }
 

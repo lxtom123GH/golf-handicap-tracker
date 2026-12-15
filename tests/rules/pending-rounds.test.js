@@ -196,6 +196,32 @@ describe('The handicap record itself is untouched by any of this', () => {
             })
         );
     });
+
+    it('refuses re-attesting OVER an existing round when a marker reuses a proposal id', async () => {
+        // A marker may delete an approved proposal and recreate it under the
+        // same document id with different scores. The player approving that
+        // replacement must not overwrite the round they already signed:
+        // approvedAt only ever changes on a create, never an update.
+        const destination = `attested_${PLAYER}_p1`;
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('pending_rounds').doc('p1').set(card());
+            await ctx.firestore().doc(`whs_rounds/${destination}`).set({
+                uid: PLAYER, course: 'Keperra', adjustedGross: 84, rating: 70.5,
+                slope: 124, holesPlayed: 18, visibility: 'private',
+                attestedBy: MARKER, attestedByName: 'Alex',
+                approvedAt: new Date('2026-12-01'),
+            });
+        });
+        const overwrite = db(PLAYER).doc(`whs_rounds/${destination}`);
+        await assertFails(overwrite.set({
+            uid: PLAYER, course: 'Keperra', adjustedGross: 91, rating: 70.5,
+            slope: 124, holesPlayed: 18, visibility: 'private',
+            attestedBy: MARKER, attestedByName: 'Alex', approvedAt: new Date(),
+        }));
+        // Ordinary score corrections keep working (owner update, bounds-checked).
+        await assertSucceeds(overwrite.update({ notCounting: true }));
+        await assertSucceeds(overwrite.update({ adjustedGross: 85 }));
+    });
 });
 
 describe('A settled card stays settled (issue #194, hole a)', () => {
