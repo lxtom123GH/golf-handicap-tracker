@@ -36,7 +36,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 
 import {
-    PENDING, APPROVED, DECLINED, proposeRound, listPendingForMe, approve, decline, dismiss
+    PENDING, APPROVED, DECLINED, proposeRound, listPendingForMe, approve, decline, dismiss, renderPendingCards
 } from '../../src/pending-rounds.js';
 
 const ME = 'playeruser0000000000000000';
@@ -108,6 +108,49 @@ describe('approving a card', () => {
         expect(setDocMock.mock.calls[0][1].bbbAwards).toEqual({ 10: { bingo: ME } });
     });
 
+    it('keeps side-game results while dropping marker-supplied identity and sharing fields', async () => {
+        // Merged behaviour: the allowlist owns the scoring fields, cardSideGame
+        // owns the side game, and nothing the marker wrote about who may see
+        // the round or where it lands survives approval.
+        await approve(pending({
+            guestOwnerUid: MARKER, visibility: 'public', roundId: 'round_123', extraField: true,
+            sideGame: 'bbb', bbbAwards: { 3: { bingo: ME, bango: MARKER } },
+        }));
+        const [, data] = setDocMock.mock.calls[0];
+        expect(data.sideGame).toBe('bbb');
+        expect(data.bbbAwards).toEqual({ 3: { bingo: ME } });
+        expect(data.visibility).toBe('private');
+        expect(String(setDocMock.mock.calls[0][0].id)).toBe(`attested_${ME}_pending-1`);
+        for (const field of ['guestOwnerUid', 'roundId', 'extraField']) {
+            expect(data).not.toHaveProperty(field);
+        }
+    });
+
+    it('passes a non-BBB side game through by name only', async () => {
+        await approve(pending({ sideGame: 'nassau' }));
+        const [, data] = setDocMock.mock.calls[0];
+        expect(data.sideGame).toBe('nassau');
+        expect(data).not.toHaveProperty('bbbAwards');
+    });
+
+    it('approves only the reviewed scoring fields and uses the actual proposal ID', async () => {
+        document.body.innerHTML = '<section id="pending-cards"><div id="pending-cards-list"></div></section>';
+        getDocsMock.mockResolvedValueOnce({ docs: [{
+            id: 'pending-1',
+            data: () => pending({ id: 'embedded-id', guestOwnerUid: 'unused', visibility: 'public',
+                totalGross: 90, extraField: true }),
+        }] });
+        await renderPendingCards();
+        expect.soft(document.querySelector('#pending-cards-list').textContent).toContain('84 adjusted strokes');
+        document.querySelector('#pending-cards-list button').click();
+        await vi.waitFor(() => expect(updateDocMock).toHaveBeenCalled());
+        const [ref, data] = setDocMock.mock.calls[0];
+        expect.soft(ref.id).toBe(`attested_${ME}_pending-1`);
+        expect.soft(data).toMatchObject({ adjustedGross: 84, totalGross: 90, visibility: 'private', course: 'Keperra' });
+        for (const field of ['guestOwnerUid', 'roundId', 'extraField']) expect.soft(data).not.toHaveProperty(field);
+        expect.soft(updateDocMock.mock.calls[0][0].id).toBe('pending-1');
+    });
+
     it('keeps the provenance of who marked it', async () => {
         await approve(pending());
         const [, data] = setDocMock.mock.calls[0];
@@ -128,7 +171,7 @@ describe('approving a card', () => {
         expect(setDocMock).toHaveBeenCalledTimes(1);
         const [ref, data] = updateDocMock.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
-        expect(data.status).toBe(APPROVED);
+        expect(data).toEqual({ status: APPROVED });
     });
 
     it('refuses a card that is not yours, without writing anything', async () => {
@@ -155,7 +198,7 @@ describe('declining and clearing', () => {
     it('declining marks the card without writing a round', async () => {
         await decline('pending-1');
         expect(setDocMock).not.toHaveBeenCalled();
-        expect(updateDocMock.mock.calls[0][1].status).toBe(DECLINED);
+        expect(updateDocMock.mock.calls[0][1]).toEqual({ status: DECLINED });
     });
 
     it('dismissing removes the proposal', async () => {

@@ -5,7 +5,7 @@
 
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
-import { csvRows } from './csv-rows.js';
+import { csvRows, buildCsvRound } from './csv-rows.js';
 import { escapeHtml } from './escape.js';
 
 window.refreshAdminDashboard = async () => {
@@ -106,7 +106,7 @@ async function loadPreapprovedEmails() {
 window.toggleUserApproval = async function (uid, isApproved) {
     if (!window.currentUserIsAdmin) return;
     try {
-        await updateDoc(doc(db, "users", uid), { isApproved });
+        await updateDoc(doc(db, "users", uid), { isApproved, approvalRevoked: !isApproved });
     } catch (e) {
         alert("Could not update account approval. Reopen Admin to check its current status before trying again.");
         console.error(e);
@@ -207,11 +207,9 @@ export function bindAdminInvite() {
                 }
 
                 try {
-                    await addDoc(collection(db, 'whs_rounds'), {
-                        uid: targetUid, course: row.course, rating: cr, slope: sr,
-                        adjustedGross: gross, holes, notCounting: row.isCounting === 'false',
-                        date: new Date(row.date), importedAt: serverTimestamp()
-                    });
+                    await addDoc(collection(db, 'whs_rounds'), buildCsvRound(
+                        targetUid, row, { rating: cr, slope: sr, adjustedGross: gross, holes }, serverTimestamp()
+                    ));
                     imported++;
                 } catch (_) { errors++; }
             }

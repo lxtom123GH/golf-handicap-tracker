@@ -8,6 +8,7 @@ import Chart from 'chart.js/auto';
 import { httpsCallable } from 'firebase/functions';
 import { doc, updateDoc, getDoc, setDoc, increment, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db, functions } from './firebase-config.js';
+import { saveRoundSummary } from './round-edits.js';
 import { escapeHtml } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { roundDifferential } from './differential.js';
@@ -510,7 +511,7 @@ export async function showAiBriefing(round, btn, roundRow) {
             // Persist to Firestore
             if (round.id) {
                 const roundRef = doc(db, "whs_rounds", round.id);
-                await updateDoc(roundRef, { aiSummary: aiSummary });
+                await saveRoundSummary(roundRef, aiSummary);
             }
 
             // Mutate in-memory so repeat clicks skip the API entirely this session
