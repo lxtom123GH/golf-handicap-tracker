@@ -227,8 +227,8 @@ service cloud.firestore {
         // a revoked account indistinguishable from a new password signup.
         (isAdmin() &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isApproved']) ||
-            request.resource.data.isApproved == true ||
-            (request.resource.data.isApproved == false && request.resource.data.approvalRevoked == true)) &&
+            (request.resource.data.isApproved == true && request.resource.data.get('approvalRevoked', false) == false) ||
+            (request.resource.data.isApproved == false && request.resource.data.get('approvalRevoked', false) == true)) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
             || identityIsAccountedFor(request.resource.data.email, request))) ||
         // A coach may remove only their own link from a student's coach list.

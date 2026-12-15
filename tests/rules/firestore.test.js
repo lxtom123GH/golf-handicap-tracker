@@ -1089,6 +1089,7 @@ describe('verified email required for automatic invite approval', () => {
         await assertFails(owner.update({ isApproved: true }));
         await assertFails(owner.update({ approvalRevoked: false }));
         await assertFails(owner.delete());
+        await assertFails(admin.update({ isApproved: true }));
         await assertSucceeds(admin.update({ isApproved: true, approvalRevoked: false }));
         await assertFails(admin.update({ isApproved: false }));
     });

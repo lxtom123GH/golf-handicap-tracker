@@ -165,6 +165,11 @@ describe('Existing content also needs approval', () => {
 });
 
 describe('Member subcollections', () => {
+    it('lets an admin revoke a legacy member without an approvalRevoked field', async () => {
+        await assertSucceeds(db(ADMIN).doc(`users/${APPROVED}`)
+            .update({ isApproved: false, approvalRevoked: true }));
+    });
+
     it('lets a revoked player remove an accepted follower and withdraw social connections', async () => {
         const admin = db(ADMIN).doc(`users/${PENDING}`);
         await assertSucceeds(admin.update({ isApproved: true, approvalRevoked: false }));
