@@ -1279,9 +1279,14 @@ body.round-active #tab-oncourse {
     font-size: var(--text-100);
     color: #bae6fd;
     white-space: nowrap;
+    /* Give way (ellipsis) so ⋯ always stays on screen at 375 px. */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .oc-strip-more {
+    flex: 0 0 auto;
     min-width: 44px;
     min-height: 44px;
     border: none;
@@ -1812,7 +1817,8 @@ body.play-mode.round-active #btn-play-settings {
     text-align: right;
 }
 
-.play-setting-toggle[aria-checked="true"] strong {
+.play-setting-toggle[aria-checked="true"] strong,
+.play-setting-toggle[aria-pressed="true"] strong {
     color: #86efac;
 }
 
@@ -1874,6 +1880,12 @@ body.play-mode.round-active .oc-strip-more {
 }
 
 body.play-mode.round-active .oc-strip-course {
+    display: none;
+}
+
+/* The map chip is max 100vw - 164px wide: the Fast switch pushed ⋯ (which
+   holds Finish) out under ⚙ on phones. On the map it lives in ⚙ instead. */
+body.play-mode.round-active .oc-strip-fast {
     display: none;
 }
 
@@ -3930,6 +3942,13 @@ body.play-mode.round-active #footer-version { visibility: hidden; }
     font-size: 0.85rem;
     cursor: pointer;
 }
+/* Phones up to 430 px (iPhone Pro Max, Pixel 7 at 412): "⚡ Fast" only;
+   yellow (aria-pressed) shows it is on. */
+@media (max-width: 430px) {
+    .oc-strip-fast [data-fast-card-state] {
+        display: none;
+    }
+}
 .oc-strip-fast[aria-pressed="true"] {
     background: #facc15;
     border-color: #facc15;
@@ -3972,4 +3991,15 @@ body.fast-card #tab-oncourse .play-only {
 body.fast-card .oc-strip-gps {
     margin-left: auto;
     font-size: 1.3rem;
+}
+/* The big distance must never clip: Fast card drops the ` · ±N` accuracy
+   (its colour still shows fix quality), and the ≈ snap mark below 390 px,
+   where it does not fit beside "Hole 27 · Par 5", ⚡ Fast and ⋯. */
+body.fast-card .oc-strip-gps-acc {
+    display: none;
+}
+@media (max-width: 389px) {
+    body.fast-card .oc-strip-gps-snap {
+        display: none;
+    }
 }

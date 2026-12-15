@@ -7,7 +7,8 @@ import { holeOrder, nextHole, physicalHoleNumber, startHoleOptions } from '../..
 import { computeBingoBangoBongo } from '../../src/side-games.js';
 import { bindHoleNav, bindReviewModal, courseGreenFor, currentPhysicalHole, loadHole } from '../../src/oncourse.js';
 import { UI } from '../../src/ui.js';
-import { renderDetailedReview } from '../../src/modules/card-render.js';
+import { physicalHoleFor } from '../../src/play-mode.js';
+import { renderDetailedReview, renderHoleJumper } from '../../src/modules/card-render.js';
 import { initPlayMode } from '../../src/modules/play-mode.js';
 import { renderStartHoleOptions } from '../../src/modules/event-binders.js';
 import { forgetRoundInMemory, loadRoundState, saveRoundState } from '../../src/persistence.js';
@@ -27,6 +28,11 @@ const northHoles = COURSE_DATA[NORTH]['White (Men)'].physicalHoles;
 
 describe('start on any tee', () => {
     beforeEach(() => {
+        // jsdom lacks the browser scroll API used by the jumper during loadHole.
+        if (!HTMLElement.prototype.scrollIntoView) {
+            HTMLElement.prototype.scrollIntoView = vi.fn();
+            onTestFinished(() => { delete HTMLElement.prototype.scrollIntoView; });
+        }
         localStorage.clear();
         AppState.activeRoundId = null;
         document.body.innerHTML = `
@@ -106,15 +112,28 @@ describe('start on any tee', () => {
         expect(perPlayer).toEqual({ a: 1, b: 3 });
     });
 
+    it('labels the hole jumper with the tee-sign number, jumping still uses the round hole', () => {
+        document.body.insertAdjacentHTML('beforeend', '<div id="hole-jumper-container"></div>');
+        AppState.currentRoundCourseName = NORTH;
+        AppState.currentRoundTee = 'White (Men)';
+        AppState.currentRoundStartHole = 1;
+        AppState.currentHole = 3;
+        renderHoleJumper();
+        const btns = [...document.querySelectorAll('#hole-jumper-container button')];
+        expect(btns.map(b => b.textContent)).toEqual(['✓', '✓', '12', '13', '14', '15', '16', '17', '18']);
+        expect(btns.map(b => b.getAttribute('aria-label'))).toEqual(
+            ['Hole 10 played', 'Hole 11 played', ...[12, 13, 14, 15, 16, 17, 18].map(n => `Go to hole ${n}`)]);
+        btns[3].click(); // "13" on the tee sign is round hole 4
+        expect(AppState.currentHole).toBe(4);
+        AppState.currentRoundCourseName = 'Not a course';
+        renderHoleJumper();
+        expect(document.querySelector('#hole-jumper-container button:last-child').textContent).toBe('9');
+    });
+
     it.each([
         [NORTH, 'White (Men)', 5, 14, 14],
         ['Sandgate GC (1-18)', "Men's", 10, 10, 1],
     ])('labels every live view of %s without re-keying the round', async (course, tee, h, shown, green) => {
-        // jsdom lacks the browser scroll API used by the jumper during loadHole.
-        if (!HTMLElement.prototype.scrollIntoView) {
-            HTMLElement.prototype.scrollIntoView = vi.fn();
-            onTestFinished(() => { delete HTMLElement.prototype.scrollIntoView; });
-        }
         const byId = id => document.getElementById(id);
         document.body.insertAdjacentHTML('beforeend', `
             <button id="btn-play-hole"></button><div id="hole-jumper-container"></div>
@@ -139,6 +158,7 @@ describe('start on any tee', () => {
         bindHoleNav();
         loadHole();
         expect(currentPhysicalHole()).toBe(green);
+        expect(physicalHoleFor(COURSE_DATA[course][tee], h)).toBe(green);
         expect(byId('oc-hole-display').textContent).toBe(`Hole ${shown}`);
         expect(byId('btn-play-hole').ariaLabel).toBe(`Jump to hole ${shown}`);
         expect(byId('oc-comp-panel-hole').textContent).toBe(`(Hole ${shown})`);

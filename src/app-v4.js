@@ -1,4 +1,4 @@
-import { displayHoleNumbers } from './round-hole-order.js';
+import { holeLabelNumbers } from './round-hole-order.js';
 import { categoryForRating } from './handicap-category.js';
 // ==========================================
 // app.js
@@ -316,7 +316,7 @@ export function bindWHSForm() {
             // Switch hole grid to exactly the number of holes (9 or 18)
             holeGrid.style.gridTemplateColumns = `repeat(${Math.min(9, teeData.pars.length)}, 1fr)`;
 
-            const labels = displayHoleNumbers(teeData.pars.length, teeData.physicalHoles);
+            const labels = holeLabelNumbers(teeData.pars.length, teeData.physicalHoles);
             teeData.pars.forEach((p, i) => {
                 // `[]` is truthy — this printed "Iundefined" on a tee with no
                 // published stroke index (F-9).

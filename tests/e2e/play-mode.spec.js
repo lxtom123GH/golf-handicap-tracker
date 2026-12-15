@@ -140,6 +140,7 @@ test('Play mode: a Simple round is a full-screen map with glass chips; score, sh
 
     // Next hole: the map follows (physical hole 2), the score persisted.
     await page.locator('#btn-oc-next-hole').click();
+    // #203: the strip shows the North nine's tee sign (round hole 2 = Hole 11).
     await expect(page.locator('#oc-hole-display')).toHaveText('Hole 11');
     await expect(canvas).toHaveAttribute('data-hole', '11');
     const st = await page.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state')));

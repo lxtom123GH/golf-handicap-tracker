@@ -34,12 +34,13 @@ async function startNorthNine(page, prefix, startHole = 1) {
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
     await page.evaluate(() => document.querySelector('.firebase-emulator-warning')?.remove());
     await expect(page.locator('body')).toHaveClass(/play-quick/, { timeout: 15_000 });
+    // #203: North nine tee signs read 10-18; round hole N shows as Hole N + 9.
     await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${startHole + 9}`);
     await expect(page.locator('#oc-play-map canvas')).toHaveAttribute('data-hole', String(startHole + 9));
     return email;
 }
 
-test('the map hole chip opens the existing 9-hole jumper and jumps to tee 13 without a shot', async ({ page }) => {
+test('the map hole chip opens the existing 9-hole jumper and jumps to hole 4 without a shot', async ({ page }) => {
     await startNorthNine(page, 'hole-chip-jump');
     const holeChip = page.locator('#btn-play-hole');
     await expect(holeChip).toBeVisible();
@@ -69,7 +70,7 @@ test('the map hole chip opens the existing 9-hole jumper and jumps to tee 13 wit
     await expect(page.locator('#play-quick-hint')).toContainText('Shot 1');
 });
 
-test('starting late wraps to tee 10 and keeps scores on course-hole keys', async ({ page }) => {
+test('starting late wraps to hole 1 and keeps scores on course-hole keys', async ({ page }) => {
     test.setTimeout(90_000);
     const email = await startNorthNine(page, 'hole-chip-order', 8);
     const score = page.locator('#oc-group-scores .compact-score-card').first();

@@ -13,7 +13,7 @@ import { girOf, fairwayHit } from '../play-mode.js';
 import { mirrorSideGameStandings } from '../fast-card.js';
 import { BBB_AWARDS, computeBingoBangoBongo, computeSkins, computeMatchPlay, computeNassau, sideGameUnavailableReason } from '../side-games.js';
 import { liveHoleNumber } from '../live-hole-number.js';
-import { holeOrder } from '../round-hole-order.js';
+import { holeOrder, holeLabelNumbers } from '../round-hole-order.js';
 
 /**
  * Task 3: Live Leaderboard Logic
@@ -504,12 +504,14 @@ export function renderHoleJumper() {
     const total = AppState.currentRoundHoles || 9;
     const order = holeOrder(total, AppState.currentRoundStartHole || 1);
     const activePosition = order.indexOf(AppState.currentHole);
+    // Tee-sign numbers, matching the strip header (#203); i stays the round hole.
+    const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+    const shown = holeLabelNumbers(total, tee?.physicalHoles);
     container.innerHTML = '';
     for (let i = 1; i <= total; i++) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        const shown = liveHoleNumber(i);
-        btn.textContent = shown;
+        btn.textContent = shown[i - 1];
         const isCurrent = i === AppState.currentHole;
         const isDone = order.indexOf(i) < activePosition;
         // S12 A4: 56 px snap cells — the strip is a swipe, cells land centred.
@@ -519,12 +521,12 @@ export function renderHoleJumper() {
         } else if (isDone) {
             btn.style.cssText = baseStyle + 'border-color:#10b981; background:#dcfce7; color:#065f46;';
             // Played holes wear a tick.
-            btn.textContent = `${shown} ✓`;
-            btn.setAttribute('aria-label', `Hole ${shown} played`);
+            btn.textContent = '✓';
+            btn.setAttribute('aria-label', `Hole ${shown[i - 1]} played`);
         } else {
             btn.style.cssText = baseStyle + 'border-color:#cbd5e1; background:white; color:#475569;';
         }
-        if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', `Go to hole ${shown}`);
+        if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', `Go to hole ${shown[i - 1]}`);
         btn.addEventListener('click', () => jumpToHole(i));
         container.appendChild(btn);
     }
