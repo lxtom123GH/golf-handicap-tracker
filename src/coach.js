@@ -96,7 +96,8 @@ async function loadMyCoaches() {
             const li = document.createElement('li');
             li.style.display = 'flex';
             li.style.justifyContent = 'space-between';
-            li.innerHTML = `<span>Coach UID: ${escapeHtml(cid)}</span> <button class="btn btn-danger btn-sm" onclick="removeCoach('${escapeHtml(cid)}')">Remove</button>`;
+            li.innerHTML = `<span>Coach UID: ${escapeHtml(cid)}</span> <button class="btn btn-danger btn-sm">Remove</button>`;
+            li.querySelector('button').addEventListener('click', () => window.removeCoach(cid));
             list.appendChild(li);
         });
     } catch (e) {

@@ -239,38 +239,22 @@ describe('ui.js WHS history table escapes stored audioUrl and round id', () => {
 
 // ----------------------------------------------------------------- coach.js
 describe('coach.js dashboard renders student stored stats inertly', () => {
-    it('adjustedGross and stat cells with stored markup stay text', async () => {
-        window.currentUserIsCoach = true;
-        document.body.innerHTML = `
-            <div id="coach-roster-section"></div>
-            <div id="coach-player-view" class="hidden"></div>
-            <div id="coach-roster-list"></div>
-            <div id="coach-roster-count"></div>
-            <span id="coach-view-name"></span>
-            <span id="coach-view-hi"></span>
-            <span id="coach-plan-name"></span>
-            <div id="coach-plan-root"></div>
-            <table><tbody id="coach-whs-tbody"></tbody></table>
-            <span id="coach-stat-putts"></span><span id="coach-stat-fwy"></span><span id="coach-stat-gir"></span>
-            <div id="coach-intent-card"></div>
-            <div id="coach-student-videos"></div>
-            <table><tbody id="coach-practice-tbody"></tbody></table>
-            <div id="coach-drill-impact"></div>
-            <div id="coach-notes-list"></div>`;
-        const { bindCoachDashboard } = await import('../../src/coach.js');
-        getDocs.mockImplementation(async (args) => (args && args[0]) === 'users'
-            ? { forEach: fn => fn({ id: 'athlete1', data: () => ({ displayName: 'Athlete One', uid: 'athlete1' }) }) }
-            : { empty: true, forEach: () => {} });
-        bindCoachDashboard();
-        await vi.waitFor(() => expect(document.querySelector('.athlete-view-btn')).not.toBeNull());
-        document.querySelector('.athlete-view-btn').click();
-        await vi.waitFor(() => expect(getDocs.mock.calls.some(c => c[0] && String(c[0][0]) === 'whs_rounds')).toBe(true));
-        // Feed a stored round with hostile numeric fields through the render.
-        // query(...) passthrough puts the collection name in args[0][0].
-        const whsCall = getDocs.mock.calls.find(c => c[0] && String(c[0][0]) === 'whs_rounds');
-        expect(whsCall).toBeTruthy();
-        const tbody = document.getElementById('coach-whs-tbody');
-        expect(tbody.querySelector('img, svg')).toBeNull();
+    it('keeps quoted coach IDs out of inline handlers', async () => {
+        const { AppState } = await import('../../src/state.js');
+        const { getDoc } = await import('firebase/firestore');
+        const { bindCoachTools } = await import('../../src/coach.js');
+        AppState.currentUser = { uid: 'me' };
+        const id = "O'Neil" + ATTR;
+        getDoc.mockResolvedValueOnce({ exists: () => true, data: () => ({ coaches: [id] }) });
+        document.body.innerHTML = '<button id="btn-manage-coaches"></button><div id="manage-coaches-container"><ul id="my-coaches-list"></ul></div>';
+        bindCoachTools();
+        document.querySelector('button').click();
+        await vi.waitFor(() => expect(document.querySelector('li button')).toBeTruthy());
+        expect(document.querySelector('svg, [onclick]')).toBeNull();
+        const remove = vi.spyOn(window, 'removeCoach').mockImplementation(() => {});
+        document.querySelector('li button').click();
+        expect(remove).toHaveBeenCalledWith(id);
+        remove.mockRestore();
     });
 
     it('stored hostile stats in the rendered WHS rows never become elements', async () => {
