@@ -558,6 +558,12 @@
                 <button type="button" id="play-setting-rotate" class="play-setting-toggle" role="switch" aria-checked="false">
                     <span>Rotate map<small>Tee at bottom, green at top</small></span><strong>Off</strong>
                 </button>
+                <!-- The strip's Fast switch is hidden on the map (no room beside ⋯ and ⚙); this is the same switch. -->
+                <button type="button" id="play-setting-fast-card" class="play-setting-toggle" data-fast-card-toggle
+                    aria-pressed="false">
+                    <span>Fast card<small>Score, distance and side game only</small></span><strong
+                        data-fast-card-state>Off</strong>
+                </button>
             </section>            <div id="oc-exit-bar" class="oc-strip hidden">
                 <button type="button" id="btn-oc-hole-strip" class="oc-strip-hole" aria-expanded="false"
                     aria-controls="hole-jumper-container" title="Jump to a hole">
