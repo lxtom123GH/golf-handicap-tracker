@@ -133,8 +133,11 @@ test('map layers redraw without shifting the measure or discarding lines', async
 });
 
 test('course already cached: offline reload can still draw terrain', async ({ page, context, offlineProxy }) => {
+    test.setTimeout(90_000);
     await page.goto((offlineProxy?.url || '') + '/?course=gungahlin');
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 30000 }).toBe(true);
+    // checkAppVersion can reload on first boot; wait across the navigation.
+    await expect(page.locator('#app-loading-cloak')).toHaveClass(/cloak-hidden/, { timeout: 20_000 });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, undefined, { timeout: 30_000 });
     await open(page);
     await click(page, 'terrain');
     for (const file of [JSON_PATH, TERRAIN_PATH]) {
