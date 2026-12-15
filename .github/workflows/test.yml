@@ -151,3 +151,11 @@ jobs:
 
     - name: Run Firestore rules suite
       run: npm run test:rules
+
+    # The offline write/readback suite (tests/offline): proves the platform
+    # facts the app's offline saves rest on — an offline write promise never
+    # settles, and a saved round reads back as EXACTLY ONE doc for a fresh
+    # session. Needs the auth emulator too (real sign-in users), hence the
+    # `firestore,auth` in the test:offline script.
+    - name: Run Firestore offline suite (save -> readback)
+      run: npm run test:offline
