@@ -32,6 +32,10 @@ beforeAll(async () => {
             port: Number(process.env.EMU_FIRESTORE_PORT || 8080)
         },
     });
+});
+
+beforeEach(async () => {
+    await testEnv.clearFirestore();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
         await db.doc('users/' + PENDING).set({ isApproved: false, email: 'p@test.local' });
@@ -41,7 +45,6 @@ beforeAll(async () => {
     });
 });
 
-beforeEach(async () => { await testEnv.clearFirestore(); });
 afterAll(async () => { await testEnv.cleanup(); });
 
 const db = (uid) => testEnv.authenticatedContext(uid).firestore();
@@ -49,7 +52,7 @@ const db = (uid) => testEnv.authenticatedContext(uid).firestore();
 // Minimal payloads that satisfy each collection's other create conditions.
 const probes = (uid) => ({
     'whs_rounds': () => ({ uid, course: 'Keperra', adjustedGross: 84, rating: 70.5, slope: 124 }),
-    'pending_rounds': () => ({ markerUid: uid, playerUid: APPROVED, status: 'pending', adjustedGross: 84 }),
+    'pending_rounds': () => ({ markerUid: uid, playerUid: LEGACY, status: 'pending', adjustedGross: 84 }),
     'shots': () => ({ uid, hole: 1 }),
     'practice_rounds': () => ({ uid, course: 'Keperra' }),
     'competitions': () => ({ ownerId: uid, name: 'Cup', visibility: 'private', invitedUIDs: [] }),
@@ -66,7 +69,6 @@ const compSeed = async () => {
 describe('A pending account is denied every content write', () => {
     for (const [coll, payload] of Object.entries(probes(PENDING))) {
         it(`denies ${coll} create`, async () => {
-            if (coll === 'pending_rounds') await compSeed();
             await assertFails(db(PENDING).collection(coll).add(payload()));
         });
     }
@@ -109,7 +111,6 @@ describe('A legacy users doc with NO isApproved field is denied the same writes'
 describe('Approved accounts and admins keep their content writes', () => {
     for (const [coll, payload] of Object.entries(probes(APPROVED))) {
         it(`allows ${coll} create`, async () => {
-            if (coll === 'pending_rounds') await compSeed();
             await assertSucceeds(db(APPROVED).collection(coll).add(payload()));
         });
     }
@@ -124,6 +125,16 @@ describe('Approved accounts and admins keep their content writes', () => {
         await assertSucceeds(db(APPROVED).collection('guests').doc('guest_ok').update({ displayName: 'Renamed' }));
     });
 
+    it('allows an admin without isApproved to create their own content', async () => {
+        const client = db(ADMIN);
+        for (const [coll, payload] of Object.entries(probes(ADMIN))) {
+            await assertSucceeds(client.collection(coll).add(payload()));
+        }
+        await compSeed();
+        await assertSucceeds(client.collection('comp_rounds').add({ uid: ADMIN, compId: 'c1' }));
+        await assertSucceeds(client.doc('guests/guest_admin').set({ ownerUid: ADMIN, displayName: 'Guest' }));
+    });
+
     it('allows an admin to create a round for another user', async () => {
         await assertSucceeds(db(ADMIN).collection('whs_rounds').add({
             uid: APPROVED, course: 'Keperra', adjustedGross: 84, rating: 70.5, slope: 124,
@@ -131,10 +142,51 @@ describe('Approved accounts and admins keep their content writes', () => {
     });
 });
 
+describe('Existing content also needs approval', () => {
+    for (const uid of [PENDING, APPROVED, ADMIN]) {
+        it(`checks edits and deletions for ${uid}`, async () => {
+            const check = uid === PENDING ? assertFails : assertSucceeds;
+            const client = db(uid);
+            const records = {
+                ...probes(uid),
+                pending_rounds: { markerUid: LEGACY, playerUid: uid, status: 'pending' },
+                comp_rounds: { uid, compId: 'c1' },
+                guests: { ownerUid: uid, displayName: 'Old' },
+            };
+            await compSeed();
+            for (const [coll, payload] of Object.entries(records)) {
+                const path = coll + '/guest_existing';
+                await testEnv.withSecurityRulesDisabled(ctx =>
+                    ctx.firestore().doc(path).set(typeof payload === 'function' ? payload() : payload));
+                const changes = {
+                    pending_rounds: { status: 'declined' },
+                    videos: { annotations: [] },
+                    guests: { displayName: 'New' },
+                };
+                await check(client.doc(path).update(changes[coll] ?? { note: 'Edited' }));
+                await check(client.doc(path).delete());
+            }
+        });
+    }
+});
+
+describe('Member subcollections', () => {
+    for (const uid of [PENDING, APPROVED, ADMIN]) {
+        it(`checks plans, private history and social requests for ${uid}`, async () => {
+            const check = uid === PENDING ? assertFails : assertSucceeds;
+            const client = db(uid);
+            await check(client.doc(`users/${uid}/practice_plans/x`).set({ goal: 'Putting' }));
+            await check(client.doc(`users/${uid}/private/handicap`).set({ indexHistory: [] }));
+            await check(client.doc(`users/${uid}/holePlans/x`).set({ authorUid: uid, line: [1, 2], note: '' }));
+            await check(client.doc(`users/${LEGACY}/followRequests/${uid}`).set({ requesterUid: uid }));
+        });
+    }
+});
+
 describe('Registration paths still work', () => {
     it('a new account can create its own pending users doc', async () => {
         const uid = 'brandnew000000000000000000';
-        await assertSucceeds(db(uid).collection('users').doc(uid).set({
+        await assertSucceeds(testEnv.authenticatedContext(uid, { email: 'n@test.local' }).firestore().doc('users/' + uid).set({
             uid, email: 'n@test.local', displayName: 'New', isApproved: false,
             isAdmin: false, isCoach: false, coaches: [], authProvider: 'password',
         }));

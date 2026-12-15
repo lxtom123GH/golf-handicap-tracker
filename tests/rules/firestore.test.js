@@ -731,6 +731,7 @@ describe('Index history is private: users/{uid}/private/handicap', () => {
             await db.collection('users').doc('coach').set({ isApproved: true, isCoach: true });
             await db.collection('users').doc('stranger').set({ isApproved: true });
             await db.collection('users').doc('pending').set({ isApproved: false });
+            await db.doc('users/newbie').set({ isApproved: true });
             await db.doc(PATH).set({ indexHistory: HISTORY });
             await db.doc('users/legacycoachstudent/private/handicap').set({ indexHistory: HISTORY });
             await db.collection('profiles').doc('student').set({
@@ -902,6 +903,7 @@ describe('owner fields are immutable on round and competition result updates', (
         await testEnv.withSecurityRulesDisabled(async (context) => {
             const db = context.firestore();
             await db.collection('users').doc('admin').set({ isAdmin: true });
+            await db.doc('users/alice').set({ isApproved: true });
             await db.collection('whs_rounds').doc('round').set({ uid: 'alice', adjustedGross: 80 });
             await db.collection('shots').doc('shot').set({ uid: 'alice', club: '7 iron' });
             await db.collection('practice_rounds').doc('practice').set({ uid: 'alice', duration: 30 });
