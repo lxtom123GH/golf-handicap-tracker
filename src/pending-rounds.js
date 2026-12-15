@@ -106,7 +106,7 @@ export async function approve(pending) {
         if (Object.hasOwn(pending, field)) roundFields[field] = pending[field];
     }
 
-    await setDoc(doc(db, 'whs_rounds', `${id}_${uid}`), {
+    await setDoc(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
         ...roundFields,
         ...cardSideGame(uid, { sideGame, bbbAwards }),
         visibility: 'private',
