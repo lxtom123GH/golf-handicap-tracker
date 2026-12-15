@@ -4,6 +4,7 @@
 // ==========================================
 
 import { starterBag } from './bag.js';
+import { cardSideGame } from './side-games.js';
 
 const initialState = {
     currentUser: null,
@@ -174,6 +175,7 @@ const objectOrEmpty = (value) =>
  * @returns {Object} Normalised WHS round object.
  */
 export function normalizeRoundDoc(raw = {}) {
+    const { sideGame, bbbAwards, ...fields } = raw;
     const uid = raw.uid ?? raw.userId ?? null;
     const course = raw.course ?? raw.courseName ?? '';
     const adjustedGross = finiteNumberOrNull(raw.adjustedGross);
@@ -182,7 +184,8 @@ export function normalizeRoundDoc(raw = {}) {
         : null;
 
     return {
-        ...raw,
+        ...fields,
+        ...cardSideGame(uid, { sideGame, bbbAwards }),
         uid,
         course,
         rating: finiteNumberOrNull(raw.rating),

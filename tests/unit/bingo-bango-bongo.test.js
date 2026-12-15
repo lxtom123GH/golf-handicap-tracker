@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { setDoc } from 'firebase/firestore';
-import { AppState } from '../../src/state.js';
+import { addDoc, setDoc } from 'firebase/firestore';
+import { AppState, normalizeRoundDoc } from '../../src/state.js';
 import { bindHoleNav, endRoundCleanup, loadHole } from '../../src/oncourse.js';
 import { bindOcSubNav } from '../../src/modules/event-binders.js';
 import { forgetRoundInMemory, loadRoundState, presentRestoredRound } from '../../src/persistence.js';
@@ -11,6 +11,8 @@ vi.mock('../../src/ui.js', () => ({ UI: {} }));
 vi.mock('firebase/firestore', async importOriginal => ({
     ...await importOriginal(),
     doc: (_db, collection, id) => collection + '/' + id,
+    collection: (_db, name) => name,
+    addDoc: vi.fn(async () => ({ id: 'proposal' })),
     setDoc: vi.fn(() => new Promise(() => {})), // Offline writes never acknowledge.
 }));
 
@@ -24,6 +26,7 @@ describe('Bingo Bango Bongo on the group scorecard', () => {
         AppState.activeRoundId = null;
         localStorage.clear();
         setDoc.mockClear();
+        addDoc.mockClear();
         document.body.className = '';
         document.head.innerHTML = '';
         document.body.innerHTML = `
@@ -44,6 +47,7 @@ describe('Bingo Bango Bongo on the group scorecard', () => {
         AppState.currentRoundRatings = { rating: 36, slope: 127, par: 36, counting: true };
         AppState.currentCoursePars = [4, 5, 3, 5, 4, 4, 4, 3, 4];
         AppState.currentRoundHoles = 9;
+        AppState.currentRoundStartHole = 1;
         AppState.currentHole = 1;
         AppState.liveRoundGroups = ['Alex', 'Robert', 'Jon', 'Will'].map((name, i) => ({
             uid: i ? 'guest_' + i : 'me', name, scores: { 1: 4 }, dailyHandicap: null, simpleStats: {}, compStats: {},
@@ -122,19 +126,89 @@ describe('Bingo Bango Bongo on the group scorecard', () => {
         expect(AppState.bbbAwards).toBeUndefined();
     });
 
-    it('includes awards in each queued card and the backup before a server reply', () => {
+    it('queues only each player’s wins while retaining the local group backup', () => {
         bindHoleNav();
         loadHole();
         chip('bingo', 1).click();
+        chip('bango', 0).click();
         document.getElementById('btn-oc-save-whs').click();
-        const expected = { sideGame: 'bbb', bbbAwards: { 1: { bingo: 'guest_1' } } };
+        const expected = { me: { 1: { bango: 'me' } }, guest_1: { 1: { bingo: 'guest_1' } } };
         expect(setDoc).toHaveBeenCalledTimes(4);
         for (const [path, card] of setDoc.mock.calls) {
             expect(path).toBe('whs_rounds/' + AppState.activeRoundId + '_' + card.uid);
-            expect(card).toMatchObject({ ...expected, totalGross: 4, adjustedGross: 4, totalStableford: null });
+            expect(card).toMatchObject({ sideGame: 'bbb', totalGross: 4, adjustedGross: 4, totalStableford: null });
+            expect(card.bbbAwards).toEqual(expected[card.uid] ?? {});
         }
         const key = Object.keys(localStorage).find(k => k.startsWith('round_backup_'));
-        expect(JSON.parse(localStorage.getItem(key))).toMatchObject(expected);
+        const backup = JSON.parse(localStorage.getItem(key));
+        expect(backup.sideGame).toBe('bbb');
+        expect(backup.bbbAwards).toEqual({ 1: { bingo: 'guest_1', bango: 'me' } });
+    });
+
+    it('also limits a registered partner’s proposal to their own awards', () => {
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map((p, i) => i === 1 ? { ...p, uid: 'partner' } : p);
+        bindHoleNav();
+        loadHole();
+        chip('bingo', 0).click();
+        chip('bango', 1).click();
+        chip('bongo', 1).click();
+        document.getElementById('btn-oc-save-whs').click();
+        expect(addDoc).toHaveBeenCalledTimes(1);
+        const [path, proposal] = addDoc.mock.calls[0];
+        expect(path).toBe('pending_rounds');
+        expect(proposal.uid).toBe('partner');
+        expect(proposal.bbbAwards).toEqual({ 1: { bango: 'partner', bongo: 'partner' } });
+    });
+
+    it('keeps awards keyed by course hole through 10..18 then 1..9', () => {
+        AppState.currentRoundCourseName = 'Test eighteen';
+        AppState.currentCoursePars = Array(18).fill(4);
+        AppState.currentRoundRatings = { rating: 72, slope: 127, par: 72, counting: true };
+        AppState.currentRoundHoles = 18;
+        AppState.currentRoundStartHole = AppState.currentHole = 10;
+        const order = [10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({
+            ...p, scores: Object.fromEntries(order.map(h => [h, 4])),
+        }));
+        document.getElementById('oc-finish-holes').innerHTML = '<option>18</option>';
+        document.body.insertAdjacentHTML('beforeend', '<button id="btn-oc-next-hole"></button>');
+        bindHoleNav();
+        loadHole();
+        for (const h of order) {
+            expect(AppState.currentHole).toBe(h);
+            chip('bingo', h > 9 ? 0 : 1).click();
+            if (h !== 9) document.getElementById('btn-oc-next-hole').click();
+        }
+        expect([...document.querySelectorAll('.bbb-breakdown tbody th')].map(th => Number(th.textContent))).toEqual(order);
+        document.getElementById('btn-oc-save-whs').click();
+        const cards = Object.fromEntries(setDoc.mock.calls.map(([, c]) => [c.uid, c]));
+        expect(cards.me.holesPlayed).toBe(18);
+        expect(cards.me.bbbAwards).toEqual(Object.fromEntries(order.slice(0, 9).map(h => [h, { bingo: 'me' }])));
+        expect(cards.guest_1.bbbAwards).toEqual(Object.fromEntries(order.slice(9).map(h => [h, { bingo: 'guest_1' }])));
+    });
+
+    it('normalises legacy group maps without copying foreign, cleared or unknown awards', () => {
+        const raw = { userId: 'me', sideGame: 'bbb', bbbAwards: {
+            10: { bingo: 'me', bango: 'partner', bongo: null, extra: 'me' }, 12: { bingo: 'partner' }, 19: { bingo: 'me' },
+        } };
+        const card = normalizeRoundDoc(raw);
+        expect(card.sideGame).toBe('bbb');
+        expect(card.bbbAwards).toEqual({ 10: { bingo: 'me' } });
+        expect(raw.bbbAwards[10].bango).toBe('partner');
+        expect(normalizeRoundDoc({ ...raw, userId: null }).bbbAwards).toEqual({});
+        expect(normalizeRoundDoc({ ...raw, sideGame: 'other' })).not.toHaveProperty('bbbAwards');
+    });
+
+    it.each([null, 'skins', 'matchplay', 'nassau'])('closes More for %s too', async game => {
+        AppState.currentSideGame = game;
+        bindOcSubNav();
+        for (const sub of ['leaderboard', 'hub']) {
+            const menu = document.getElementById('oc-more-sheet');
+            menu.classList.remove('hidden');
+            document.querySelector('[data-sub="' + sub + '"]').click();
+            await vi.dynamicImportSettled();
+            expect(menu.classList.contains('hidden')).toBe(true);
+        }
     });
 
     it.each([null, 'skins'])('adds no chips or saved game fields for %s', game => {
