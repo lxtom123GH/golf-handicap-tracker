@@ -62,7 +62,8 @@ describe('firebase.json hosting security headers', () => {
         // Canvas/blob/chart images and recorded-audio playback; local emulators.
         expect(csp).toMatch(/img-src[^;]*\bdata:/);
         expect(csp).toMatch(/img-src[^;]*\bblob:/);
-        expect(csp).toContain("media-src 'self' blob:");
+        expect(csp).toContain("media-src 'self' blob: https://firebasestorage.googleapis.com;");
+        // Videos (src/videos.js) and voice diaries (src/ui.js) play straight from Storage download URLs.
         expect(csp).toContain('http://127.0.0.1:*');
     });
 
