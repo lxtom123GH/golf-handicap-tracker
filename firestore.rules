@@ -38,6 +38,18 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
     }
 
+    // An approved account may write content. Mirrors functions/approval.js
+    // isApprovedMember, src/approval.js isAdmittedUser and storage.rules
+    // isApprovedMember: isApproved === true, or isAdmin === true (storage.rules
+    // reads it the same fail-closed way). A users doc with NO isApproved field
+    // is NOT approved: sign-up always writes the field, so only accounts that
+    // predate approvals and never got the backfill lack it (documented
+    // lockout risk in the PR - count such users before this ships).
+    function isApprovedMember() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return u.get('isApproved', false) == true || u.get('isAdmin', false) == true;
+    }
+
     // Tie guest rounds to both the caller and an existing guest record they own.
     function isOwnGuestRound(round) {
       return round.get('guestOwnerUid', null) == request.auth.uid
@@ -311,12 +323,14 @@ service cloud.firestore {
         resource.data.ownerUid == request.auth.uid || isAdmin()
       );
       allow create: if isAuthenticated()
+        && isApprovedMember()
         && guestId.matches('^guest_.+')
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0
         && request.resource.data.displayName.size() <= 60;
       allow update: if isAuthenticated()
+        && isApprovedMember()
         && resource.data.ownerUid == request.auth.uid
         // Ownership is not transferable by the client: handing your guest to
         // someone else would move a handicap record out from under the person
@@ -351,7 +365,10 @@ service cloud.firestore {
       // chosen document identity either: guestOwnerUid, visibility and roundId
       // are decided by the RULES and the approver at signing time (no client
       // write path sends them - the card writer's payload never includes them).
+      // A just-registered (pending) account cannot mark cards: gating the
+      // proposal keeps the approval queue free of spam from throwaway sign-ups.
       allow create: if isAuthenticated()
+        && isApprovedMember()
         && request.resource.data.markerUid == request.auth.uid
         && request.resource.data.playerUid is string
         && request.resource.data.playerUid != request.auth.uid
@@ -397,6 +414,7 @@ service cloud.firestore {
       // (oncourse save, manual addRound, admin CSV import) sends a numeric
       // adjustedGross; 200 caps an 18-hole AGS.
       allow create: if isAuthenticated()
+        && isApprovedMember()
         && ((!('guestOwnerUid' in request.resource.data)
               && (request.resource.data.uid == request.auth.uid || isAdmin()))
             || isOwnGuestRound(request.resource.data))
@@ -428,7 +446,7 @@ service cloud.firestore {
         isAdmin()
       );
       // Bind metadata to the owner's Storage prefix before server-side video analysis.
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid
+      allow create: if isAuthenticated() && isApprovedMember() && request.resource.data.uid == request.auth.uid
         && request.resource.data.bytes is number
         && request.resource.data.bytes > 0
         && request.resource.data.bytes < 100 * 1024 * 1024
@@ -448,7 +466,7 @@ service cloud.firestore {
         isCoachOf(resource.data.uid) ||
         isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow create: if isAuthenticated() && isApprovedMember() && request.resource.data.uid == request.auth.uid;
       allow update: if isAuthenticated()
         && request.resource.data.uid == resource.data.uid
         && (resource.data.uid == request.auth.uid || isAdmin());
@@ -462,7 +480,7 @@ service cloud.firestore {
         isCoachOf(resource.data.uid) ||
         isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow create: if isAuthenticated() && isApprovedMember() && request.resource.data.uid == request.auth.uid;
       allow update: if isAuthenticated()
         && request.resource.data.uid == resource.data.uid
         && (resource.data.uid == request.auth.uid || isAdmin());
@@ -480,7 +498,7 @@ service cloud.firestore {
         request.auth.uid in resource.data.invitedUIDs || 
         isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated() && isApprovedMember() && request.resource.data.ownerId == request.auth.uid;
       allow update, delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
     }
 
@@ -494,6 +512,7 @@ service cloud.firestore {
       // Every row belongs to a readable competition. Owners and admins may record
       // participant scores; participants may record their own or another participant's row.
       allow create: if isAuthenticated()
+        && isApprovedMember()
         && request.resource.data.compId != null
         && canReadCompetition(request.resource.data.compId)
         && (

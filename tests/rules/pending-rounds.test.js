@@ -30,6 +30,12 @@ beforeAll(async () => {
             port: Number(process.env.EMU_FIRESTORE_PORT || 8080)
         },
     });
+    // Marking cards and writing rounds are approved-account actions.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await db.doc('users/' + MARKER).set({ isApproved: true });
+        await db.doc('users/' + PLAYER).set({ isApproved: true });
+    });
 });
 beforeEach(async () => { await testEnv.clearFirestore(); });
 afterAll(async () => { await testEnv.cleanup(); });

@@ -211,6 +211,8 @@ describe('Firebase Security Rules - competition visibility', () => {
     const seed = async () => {
         await testEnv.withSecurityRulesDisabled(async (context) => {
             const db = context.firestore();
+            // Creating a competition is an approved-account action.
+            await db.collection('users').doc('stranger').set({ isApproved: true });
             await db.collection('competitions').doc('privComp').set({
                 name: 'Friday Cup', ownerId: 'owner', visibility: 'private',
                 invitedUIDs: ['owner', 'invitee']
@@ -303,6 +305,9 @@ describe('Firebase Security Rules - competition participant entries', () => {
     const seed = async () => {
         await testEnv.withSecurityRulesDisabled(async (context) => {
             const db = context.firestore();
+            // Logging a comp round is an approved-account action.
+            await db.collection('users').doc('owner').set({ isApproved: true });
+            await db.collection('users').doc('player').set({ isApproved: true });
             await db.collection('competitions').doc('c1').set({
                 name: 'Cup', ownerId: 'owner', visibility: 'private', invitedUIDs: ['owner', 'player']
             });

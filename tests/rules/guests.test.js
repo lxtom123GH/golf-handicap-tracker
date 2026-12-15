@@ -38,6 +38,13 @@ beforeAll(async () => {
             port: Number(process.env.EMU_FIRESTORE_PORT || 8080)
         },
     });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        // Content writes now need an approved account; these are all approved.
+        await db.doc('users/' + HOST).set({ isApproved: true });
+        await db.doc('users/' + OTHER).set({ isApproved: true });
+        await db.doc('users/' + VICTIM).set({ isApproved: true });
+    });
 });
 
 beforeEach(async () => { await testEnv.clearFirestore(); });
