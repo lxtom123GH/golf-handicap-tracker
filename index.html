@@ -115,6 +115,7 @@
                 </svg>
                 <span>Continue with Google</span>
             </button>
+            <button type="button" id="btn-guest-map" class="btn btn-secondary tour-entry hidden">Explore Gungahlin Lakes · no login</button>
             <div id="google-signin-msg" class="hidden" role="status" style="margin-top:8px;font-size:0.9rem;color:var(--text-muted);"></div>
 
             <div id="forgot-password-section" class="hidden"
@@ -133,6 +134,52 @@
             </div>
         </div>
     </div>
+
+    <dialog id="course-preview" aria-labelledby="preview-title">
+        <div class="tour-row tour-header">
+            <div>
+                <strong id="preview-title">Gungahlin Lakes</strong>
+                <div id="preview-card" aria-live="polite"></div>
+            </div>
+            <button id="preview-close" type="button" autofocus>Close</button>
+        </div>
+        <div id="preview-loading" role="status">
+            <span id="preview-message"></span>
+            <button type="button" id="preview-retry">Retry</button>
+        </div>
+        <div class="tour-body hidden" id="preview-body">
+            <div class="tour-stage">
+                <canvas id="preview-map" aria-label="Practice map. Hold to measure from the mapped tee to a target and then to the green centre."></canvas>
+            </div>
+            <div class="tour-controls">
+                <div class="tour-row" role="group" aria-label="Choose hole">
+                    <button id="preview-prev" type="button" aria-label="Previous hole">←</button>
+                    <select id="preview-hole" aria-label="Hole number"></select>
+                    <button id="preview-next" type="button" aria-label="Next hole">→</button>
+                </div>
+                <div class="tour-row" role="group" aria-label="Map layers">
+                    <button id="preview-course" type="button">Course</button>
+                    <button id="preview-terrain" type="button">Terrain</button>
+                    <button id="preview-fairway" type="button">Fairway outline</button>
+                </div>
+                <div class="tour-row" role="group" aria-label="Drawing tools">
+                    <button id="preview-pan" type="button">Pan</button>
+                    <button id="preview-plan" type="button">Plan</button>
+                    <button id="preview-actual" type="button">Actual</button>
+                    <button id="preview-clear" type="button">Clear</button>
+                </div>
+                <div id="preview-hint" role="status"></div>
+                <div id="preview-note"></div>
+                <div class="tour-credit">
+                    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+                    · <a href="/courses/gungahlin.json" download>Data (ODbL)</a> · Routes 2022
+                    <span id="preview-credit"> · ~30 m relief, not green slopes.
+                        Adapted SRTM DEM © Commonwealth of Australia (Geoscience Australia) 2024,
+                        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</span>
+                </div>
+            </div>
+        </div>
+    </dialog>
 
     <!-- Penalty Modal -->
     <div id="penalty-modal" class="modal-overlay hidden">
@@ -234,6 +281,7 @@
 
             <div style="padding: 20px; max-width: 600px; margin: 0 auto;">
 
+                <button type="button" id="btn-practice-map" class="btn btn-secondary tour-entry hidden">Explore Gungahlin Lakes · practice map</button>
                 <!-- Drills assigned by a linked coach. -->
                 <div id="assigned-drills-section" class="card hidden" style="margin-bottom: 16px;">
                     <h2 style="margin-bottom: 4px; color: var(--primary-color);">📌 From your coach</h2>
@@ -630,6 +678,7 @@
             <div id="oncourse-setup" class="card">
                 <h2 style="margin-bottom:20px;">⛳ Start New Round</h2>
 
+                <button type="button" id="btn-oc-map" class="btn btn-secondary tour-entry hidden">Explore Gungahlin Lakes · practice map</button>
                 <!-- Quick start reuses a saved round setup when it remains available. -->
                 <div id="oc-quick-start" class="oc-quick-start hidden" aria-labelledby="oc-quick-start-title">
                     <div class="oc-quick-start-head">
