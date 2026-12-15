@@ -61,7 +61,6 @@ describe('ai.js markdownToHtml escapes before formatting', () => {
     it('never emits raw markup from the AI response', async () => {
         const { markdownToHtml } = await import('../../src/ai.js');
         const html = markdownToHtml(`${IMG}\n\n## **Week 1 plan**\n- do 20 putts`);
-        expect(document.createElement('div')).toBeTruthy();
         expect(html).not.toContain('<img');
         expect(html).toContain('&lt;img src=x');
         expect(html).toContain('<h2');
@@ -188,14 +187,13 @@ describe('ui.js WHS history table escapes stored audioUrl and round id', () => {
         UI.historyTbody = document.getElementById('history-tbody');
         UI.recordPlayerNameEl = document.getElementById('record-player-name');
         UI.emptyState = document.getElementById('whs-empty-state');
+        const { AppState } = await import('../../src/state.js');
         AppState.currentUser = { uid: 'me' };
         AppState.viewingPlayerId = 'me';
         AppState.handicapIndex = 18.0;
     });
-    const AppState = (async () => (await import('../../src/state.js')).AppState)();
 
     it('a stored audioUrl cannot break out of the data-url/data-id attributes', async () => {
-        const state = await AppState;
         const { renderRoundsHistory } = await import('../../src/ui.js');
         renderRoundsHistory([{
             id: ATTR, uid: 'me', course: 'Keperra', adjustedGross: 88,
@@ -231,6 +229,8 @@ describe('ui.js WHS history table escapes stored audioUrl and round id', () => {
             .rejects.toThrow(/origin blocked/);
         const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
         const ok = 'https://firebasestorage.googleapis.com/v0/b/golf-handicap-tracker-b677c.firebasestorage.app/o/diary.webm?alt=media';
+        await expect(playHistoricalAudio(ok.replace('/o/', '/%2e%2e/other-bucket/o/')))
+            .rejects.toThrow(/origin blocked/);
         await expect(playHistoricalAudio(ok)).resolves.toBeUndefined();
         expect(play).toHaveBeenCalledTimes(1);
         play.mockRestore();

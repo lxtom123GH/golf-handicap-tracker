@@ -463,12 +463,21 @@ export async function playHistoricalAudio(url) {
     if (!url) return;
     // P3-3: audioUrl is attacker-writable Firestore data that coaches and
     // admins render; only play files from this project's Firebase Storage.
-    if (!/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/golf-handicap-tracker-b677c\.firebasestorage\.app\//.test(String(url))) {
+    // Check the resolved path because URL parsing collapses dot segments.
+    let diary;
+    try {
+        if (typeof url === 'string') diary = new URL(url);
+    } catch {
+        // Malformed URLs follow the same rejection path as foreign origins.
+    }
+    if (diary?.origin !== 'https://firebasestorage.googleapis.com' ||
+        diary.protocol !== 'https:' || diary.username || diary.password ||
+        !diary.pathname.startsWith('/v0/b/golf-handicap-tracker-b677c.firebasestorage.app/o/')) {
         console.error('[Audio] Blocked audio diary URL from an unrecognised origin');
         throw new Error('audio diary origin blocked');
     }
     try {
-        const audio = new Audio(url);
+        const audio = new Audio(diary.href);
         // Returns a promise that resolves when the audio starts playing
         await audio.play();
     } catch (err) {
