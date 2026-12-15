@@ -207,6 +207,7 @@ service cloud.firestore {
           // (src/approval.js), and must not be a way to skip that decision.
           && request.resource.data.isApproved is bool
           && (request.resource.data.isApproved != true || isPreapprovedIdentity())
+          && !('approvalRevoked' in request.resource.data)
           && !('videoQuotaBytes' in request.resource.data)
           && (!('email' in request.resource.data)
               || request.resource.data.email == request.auth.token.email)) ||
@@ -215,13 +216,19 @@ service cloud.firestore {
       );
       allow update: if isAuthenticated() && (
         (request.auth.uid == userId &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isCoach', 'isApproved', 'videoQuotaBytes']) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isCoach', 'isApproved', 'approvalRevoked', 'videoQuotaBytes']) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
             || request.resource.data.email == request.auth.token.email)) ||
         (request.auth.uid == userId && resource.data.isApproved == false
+          && resource.data.get('approvalRevoked', false) == false
           && request.resource.data.isApproved == true && isPreapprovedIdentity()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isApproved'])) ||
+        // Record revocation in the same write. An old client must not leave
+        // a revoked account indistinguishable from a new password signup.
         (isAdmin() &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isApproved']) ||
+            request.resource.data.isApproved == true ||
+            (request.resource.data.isApproved == false && request.resource.data.approvalRevoked == true)) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
             || identityIsAccountedFor(request.resource.data.email, request))) ||
         // A coach may remove only their own link from a student's coach list.
@@ -231,7 +238,10 @@ service cloud.firestore {
           !(request.auth.uid in request.resource.data.coaches) &&
           resource.data.get('coaches', []).removeAll([request.auth.uid]) == request.resource.data.coaches)
       );
-      allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      // A revoked owner cannot discard the flag by recreating the account document.
+      allow delete: if isAuthenticated() && (
+        (request.auth.uid == userId && resource.data.get('approvalRevoked', false) == false) || isAdmin()
+      );
 
       match /coachNotes/{noteId} {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId) || isAdmin());

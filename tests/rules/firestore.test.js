@@ -570,7 +570,7 @@ describe('Firebase Security Rules - user role and approval fields', () => {
 
     it('ALLOWS admin to manage privilege fields on any user (admin.js toggles)', async () => {
         await seed();
-        await assertSucceeds(users('admin').doc('mallory').update({ isApproved: false })); // admin.js:170
+        await assertSucceeds(users('admin').doc('mallory').update({ isApproved: false, approvalRevoked: true }));
         await assertSucceeds(users('admin').doc('mallory').update({ isCoach: true }));     // admin.js:180
         await assertSucceeds(users('admin').doc('mallory').update({ isAdmin: true }));     // explicit promotion
     });
@@ -1075,6 +1075,22 @@ describe('verified email required for automatic invite approval', () => {
             .update({ isApproved: true }));
         await assertSucceeds(users('invitee', 'invitee@example.org', true).doc('invitee')
             .update({ isApproved: true }));
+    });
+
+    it('keeps an admin revocation in force even with a verified invitation', async () => {
+        const email = 'invitee@example.org';
+        await seedInvite(email);
+        await testEnv.withSecurityRulesDisabled(ctx =>
+            ctx.firestore().doc('users/admin').set({ isAdmin: true }));
+        const owner = users('invitee', email, true).doc('invitee');
+        const admin = users('admin', 'admin@example.org', true).doc('invitee');
+        await assertSucceeds(owner.set(signup('invitee', email, true)));
+        await assertSucceeds(admin.update({ isApproved: false, approvalRevoked: true }));
+        await assertFails(owner.update({ isApproved: true }));
+        await assertFails(owner.update({ approvalRevoked: false }));
+        await assertFails(owner.delete());
+        await assertSucceeds(admin.update({ isApproved: true, approvalRevoked: false }));
+        await assertFails(admin.update({ isApproved: false }));
     });
 
     it('DENIES an invited owner combining approval with another profile change', async () => {

@@ -106,7 +106,7 @@ async function loadPreapprovedEmails() {
 window.toggleUserApproval = async function (uid, isApproved) {
     if (!window.currentUserIsAdmin) return;
     try {
-        await updateDoc(doc(db, "users", uid), { isApproved });
+        await updateDoc(doc(db, "users", uid), { isApproved, approvalRevoked: !isApproved });
     } catch (e) {
         alert("Could not update account approval. Reopen Admin to check its current status before trying again.");
         console.error(e);

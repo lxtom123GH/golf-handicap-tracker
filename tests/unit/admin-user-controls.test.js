@@ -69,6 +69,9 @@ describe('admin user control labels and existing handlers', () => {
         window.currentUserIsAdmin = true;
         await window.toggleUserApproval('test-pending', true);
         expect(mocks.updateDoc).toHaveBeenCalledWith(
-            { collection: 'users', id: 'test-pending' }, { isApproved: true });
+            { collection: 'users', id: 'test-pending' }, { isApproved: true, approvalRevoked: false });
+        await window.toggleUserApproval('test-pending', false);
+        expect(mocks.updateDoc).toHaveBeenLastCalledWith(
+            { collection: 'users', id: 'test-pending' }, { isApproved: false, approvalRevoked: true });
     });
 });
