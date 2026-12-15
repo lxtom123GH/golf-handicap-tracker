@@ -171,7 +171,7 @@ describe('approving a card', () => {
         expect(setDocMock).toHaveBeenCalledTimes(1);
         const [ref, data] = updateDocMock.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
-        expect(data.status).toBe(APPROVED);
+        expect(data).toEqual({ status: APPROVED });
     });
 
     it('refuses a card that is not yours, without writing anything', async () => {
@@ -198,7 +198,7 @@ describe('declining and clearing', () => {
     it('declining marks the card without writing a round', async () => {
         await decline('pending-1');
         expect(setDocMock).not.toHaveBeenCalled();
-        expect(updateDocMock.mock.calls[0][1].status).toBe(DECLINED);
+        expect(updateDocMock.mock.calls[0][1]).toEqual({ status: DECLINED });
     });
 
     it('dismissing removes the proposal', async () => {
