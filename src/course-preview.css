@@ -1,0 +1,44 @@
+.tour-entry { width: 100%; margin: 10px 0 14px; min-height: 44px; }
+#course-preview {
+    position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+    width: min(100%, 1120px); max-width: none; height: 100vh; height: 100dvh;
+    max-height: 100%; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    color: #133628; background: #f9fbf6; border: 0; overscroll-behavior: contain;
+}
+#course-preview::backdrop { background: rgb(6 32 23 / 85%); }
+#course-preview[open] { display: flex; flex-direction: column; }
+#course-preview button, #course-preview select {
+    box-sizing: border-box; margin: 0; min-height: 44px; min-width: 44px; width: auto;
+    font: 600 15px/1.25 system-ui, sans-serif; flex: 1; padding: 5px;
+    border: 1px solid #bfd0c5; color: #184534; border-radius: 12px; background: white;
+    cursor: pointer; touch-action: manipulation;
+}
+#course-preview button:disabled { opacity: .5; cursor: default; }
+#course-preview button[aria-pressed=true] { color: white; background: #0c533e; border-color: #0c533e; }
+#course-preview #preview-plan[aria-pressed=true] { background: #1d4ed8; }
+#course-preview #preview-actual[aria-pressed=true] { background: #a3410d; }
+#course-preview #preview-fairway, #course-preview #preview-hole { flex: 1.65; }
+#course-preview #preview-hole { font-size: 16px; text-align: center; }
+.tour-row { display: flex; align-items: stretch; gap: 6px; }
+.tour-header { align-items: center; padding: 10px 14px; color: #fff; background: #123d2e; }
+#preview-title { font-size: 1.25rem; }
+#preview-card { font-size: .9rem; color: #dbf6d2; }
+#course-preview #preview-close { margin-left: auto; flex: none; padding: 6px 12px; }
+#preview-loading { padding: 20px; }
+.tour-body { flex: 1; display: flex; flex-direction: column; min-height: 320px; }
+.tour-stage { position: relative; flex: 1; min-height: 180px; overflow: hidden; }
+#preview-map { width: 100%; position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#course-preview .map-reset-chip { right: 8px; padding: 0 12px; }
+.tour-controls { display: grid; align-content: start; gap: 8px; padding: 10px; font-size: .88rem; line-height: 1.25; }
+#preview-hint { font-weight: 600; }
+#preview-note { color: #64420b; }
+.tour-credit { font-size: .78rem; color: #465651; }
+.tour-credit a { color: #194938; text-decoration: underline; }
+@media (min-width: 720px) and (orientation: landscape) {
+    .tour-body { flex-direction: row; }
+    .tour-controls { width: min(360px, 43%); padding: 18px 12px; gap: 14px; }
+}
+@media (max-height: 690px) {
+    .tour-header { padding: 5px 10px; }
+    .tour-controls { gap: 5px; padding: 6px 8px; }
+}
