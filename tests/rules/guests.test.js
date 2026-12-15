@@ -189,6 +189,17 @@ describe('Guest golfers — logging their rounds', () => {
         );
     });
 
+    it('lets the host list rounds for their guest', async () => {
+        await seedGuest();
+        const ref = await db(HOST).collection('whs_rounds').add(round(GUEST, { guestOwnerUid: HOST }));
+        // A re-registered guest id can span hosts. Firestore must be able
+        // to prove ownership for every result from the query constraints.
+        const rounds = db(HOST).collection('whs_rounds').where('uid', '==', GUEST);
+        await assertFails(rounds.get());
+        const snap = await assertSucceeds(rounds.where('guestOwnerUid', '==', HOST).get());
+        expect(snap.docs.map(d => d.id)).toEqual([ref.id]);
+    });
+
     it('lets the host read back and correct their guest\'s rounds', async () => {
         await seedGuest();
         let id;
@@ -274,8 +285,9 @@ describe('Guest golfers — logging their rounds', () => {
                 .set(round(GUEST, { guestOwnerUid: HOST }));
         });
         await db(HOST).doc(`guests/${GUEST}`).delete();
+        await db(OTHER).doc(`guests/${GUEST}`).set({ ownerUid: OTHER, displayName: 'Reborn' });
         await assertFails(db(OTHER).collection('whs_rounds')
-            .where('guestOwnerUid', '==', HOST).get());
+            .where('uid', '==', GUEST).where('guestOwnerUid', '==', HOST).get());
         const stolen = db(OTHER).collection('whs_rounds').doc(id);
         await assertFails(stolen.get());
         await assertFails(stolen.update({ adjustedGross: 85 }));

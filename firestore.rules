@@ -438,6 +438,10 @@ service cloud.firestore {
       // (oncourse save, manual addRound, admin CSV import) sends a numeric
       // adjustedGross; 200 caps an 18-hole AGS.
       allow create: if canWriteContent()
+        // Only the player can reserve their approval destination.
+        && (!roundId.matches('^attested_.*')
+            || (request.auth.uid.matches('^[a-zA-Z0-9_-]+$')
+                && roundId.matches('^attested_' + request.auth.uid + '_.+')))
         && ((!('guestOwnerUid' in request.resource.data)
               && (request.resource.data.uid == request.auth.uid || isAdmin()))
             || isOwnGuestRound(request.resource.data))

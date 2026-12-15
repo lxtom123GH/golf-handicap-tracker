@@ -201,6 +201,18 @@ describe('The handicap record itself is untouched by any of this', () => {
         );
     });
 
+    it('refuses a marker reserving another player\'s attested round id', async () => {
+        await assertFails(db(MARKER).doc(`whs_rounds/attested_${PLAYER}_x`).set({
+            uid: MARKER, adjustedGross: 84,
+        }));
+    });
+
+    it('lets the player create their own attested round', async () => {
+        await assertSucceeds(db(PLAYER).doc(`whs_rounds/attested_${PLAYER}_x`).set({
+            uid: PLAYER, adjustedGross: 84, attestedBy: MARKER,
+        }));
+    });
+
     it('refuses re-attesting OVER an existing round when a marker reuses a proposal id', async () => {
         // A marker may delete an approved proposal and recreate it under the
         // same document id with different scores. The player approving that
