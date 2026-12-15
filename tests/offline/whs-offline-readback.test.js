@@ -11,17 +11,15 @@
 // src/firebase-config.js (persistentLocalCache + persistentMultipleTabManager).
 //
 // Covers:
-//   (a) an offline save whose write promise never settles lands as EXACTLY ONE
+//   (a) a save that stays pending offline lands as EXACTLY ONE
 //       doc with the right adjustedGross/date/course, readable by a FRESH
 //       session (new app instance, fresh sign-in) after reconnect;
-//   (b) the same save issued twice with the same client id (double tap) still
+//   (b) the same save issued twice with the same client id still
 //       produces one doc;
-//   (c) a write the rules reject (adjustedGross 250 > the 200 cap in
-//       firestore.rules) never lands — while the app-shaped save still
-//       returned "saved" (true) with no synchronous error;
+//   (c) the original queued write of 250 is rejected after reconnect.
+//       The browser spec checks what the golfer actually sees.
 //   (d) a write queued by user A, then sign-out, then user B sign-in: the
-//       queued write must not land under B, must not land at all, and B must
-//       not be able to read it.
+//       B cannot read or sync A's write. It can resume when A returns.
 //
 // HONEST LIMIT (node): the SDK cannot open a real IndexedDB in node, so
 // initializeFirestore SILENTLY FALLS BACK TO MEMORY CACHE here ("Error using
@@ -30,8 +28,7 @@
 // (proven by firestore-offline.test.js), but the durable-queue-across-
 // teardown part of (a) cannot be simulated in node —
 // tests/e2e/whs-offline-readback.spec.js proves THAT with the real app build
-// in Chromium (real IndexedDB persistence, a page reload as the fresh
-// session).
+// in Chromium (real IndexedDB persistence, a new context for the reader).
 //
 // Needs the emulators: `npm run test:offline` (now also runs in CI).
 
@@ -90,7 +87,7 @@ async function createUser({ auth }, email) {
 /**
  * The app-shaped round write (src/whs.js addRound): mint the id client-side,
  * hand the write over fire-and-forget, return "saved" immediately. `ref`
- * lets a caller force the SAME client id twice (double tap).
+ * lets a caller retry with the SAME client id.
  */
 function addRoundLikeTheApp(db, uid, { adjustedGross, course, date, ref } = {}) {
     const roundRef = ref || doc(collection(db, 'whs_rounds'));
@@ -112,7 +109,7 @@ function addRoundLikeTheApp(db, uid, { adjustedGross, course, date, ref } = {}) 
     // is issued and only console.error on a later rejection.
     const promise = setDoc(roundRef, roundData);
     promise.catch(e => console.error('Cloud Save Fail (addRound):', e));
-    return { ref: roundRef, returnedTrue: true, promise };
+    return { ref: roundRef, promise };
 }
 
 /** Fresh-session readback: query whs_rounds where uid == user. */
@@ -145,7 +142,7 @@ afterAll(async () => {
 });
 
 describe('offline save -> exactly one readable round', () => {
-    it('(a) offline save: the write promise never settles, and after reconnect a FRESH session reads exactly ONE correct round', async () => {
+    it('(a) offline save stays pending until reconnect, then a FRESH session reads exactly ONE correct round', async () => {
         const s1 = await newSession('rb-a-1');
         const user = await createUser(s1, `rb-a-${Date.now()}@test.local`);
 
@@ -157,8 +154,8 @@ describe('offline save -> exactly one readable round', () => {
         const save = addRoundLikeTheApp(s1.db, user.uid, {
             adjustedGross: 88, course: 'Keperra - Old - Yellow (Men)', date: played,
         });
-        expect(save.returnedTrue).toBe(true);
         expect(await settledWithin(save.promise, 3000)).toBe(PENDING);
+        expect(await serverRoundCount(user.uid)).toBe(0);
 
         // Reconnect and let the queued write reach the emulator.
         await enableNetwork(s1.db);
@@ -180,14 +177,12 @@ describe('offline save -> exactly one readable round', () => {
         expect(await serverRoundCount(user.uid)).toBe(1);
     }, 60000);
 
-    it('(b) the same save issued twice with the same client id (double tap) still lands as ONE doc', async () => {
+    it('(b) retrying the same document id lands as ONE doc', async () => {
         const s1 = await newSession('rb-b-1');
         const user = await createUser(s1, `rb-b-${Date.now()}@test.local`);
 
         await disableNetwork(s1.db);
-        const sharedRef = doc(collection(s1.db, 'whs_rounds')); // one client id...
-        // ...two taps of the same save (the UI disables the submit button,
-        // but the contract that makes a double tap safe is the idempotent id).
+        const sharedRef = doc(collection(s1.db, 'whs_rounds'));
         addRoundLikeTheApp(s1.db, user.uid, { adjustedGross: 91, course: 'Double Tap Park', ref: sharedRef });
         addRoundLikeTheApp(s1.db, user.uid, { adjustedGross: 91, course: 'Double Tap Park', ref: sharedRef });
 
@@ -203,22 +198,14 @@ describe('offline save -> exactly one readable round', () => {
         expect(await serverRoundCount(user.uid)).toBe(1);
     }, 60000);
 
-    it('(c) a write the rules reject (adjustedGross 250) reports "saved", then lands NOWHERE — zero docs after reconnect', async () => {
+    it('(c) rules reject the original queued score of 250 after reconnect', async () => {
         const s1 = await newSession('rb-c-1');
         const user = await createUser(s1, `rb-c-${Date.now()}@test.local`);
 
-        // The app-shaped save answers "saved" (true) synchronously and shows
-        // no error — exactly what the golfer sees.
+        await disableNetwork(s1.db);
         const save = addRoundLikeTheApp(s1.db, user.uid, { adjustedGross: 250, course: 'Card Wreck GC' });
-        expect(save.returnedTrue).toBe(true);
-
-        // Rules cap adjustedGross at 200 (firestore.rules, whs_rounds create).
-        // The same write issued through the awaited SDK path is REJECTED by
-        // the rules — and in the app the fire-and-forget rejection surfaces
-        // only as console.error ("Cloud Save Fail (addRound)"): the UI already
-        // said saved and never walks it back. THIS IS THE GAP.
-        const outcome = await settledWithin(setDoc(save.ref, { uid: user.uid, adjustedGross: 250 }), 15000);
-        expect(outcome).toMatch(/^rejected:(permission-denied|invalid-argument)/);
+        await enableNetwork(s1.db);
+        await expect(save.promise).rejects.toMatchObject({ code: 'permission-denied' });
 
         const s2 = await newSession('rb-c-2');
         await signInWithEmailAndPassword(s2.auth, user.email, PASSWORD);
@@ -228,7 +215,7 @@ describe('offline save -> exactly one readable round', () => {
             .rejects.toMatchObject({ code: 'permission-denied' });
     }, 60000);
 
-    it('(d) a write queued by user A must not land after A signs out and B signs in — and B cannot read it', async () => {
+    it('(d) B cannot sync or read A’s queued round, which resumes when A returns', async () => {
         const s1 = await newSession('rb-d-1');
         const emailA = `rb-d-a-${Date.now()}@test.local`;
         const emailB = `rb-d-b-${Date.now()}@test.local`;
@@ -238,17 +225,16 @@ describe('offline save -> exactly one readable round', () => {
         await disableNetwork(s1.db);
         const save = addRoundLikeTheApp(s1.db, userA.uid, { adjustedGross: 84, course: 'Crossed Accounts GC' });
 
-        // A signs out; B signs in on the SAME session while the write is
-        // still queued. Whatever credential rides the queued write on
-        // reconnect, the rules refuse it (uid A vs auth B, or no auth).
+        // Switch accounts on the same SDK instance, with A's write pending.
+        expect(await settledWithin(save.promise, 300)).toBe(PENDING);
         await signOut(s1.auth);
         const userB = await createUser(s1, emailB);
         await enableNetwork(s1.db);
-        await waitForPendingWrites(s1.db).catch(() => { });
-        // Give a would-be sync ample time to be refused.
-        await new Promise(r => setTimeout(r, 1500));
+        await waitForPendingWrites(s1.db);
+        await expect(getDoc(doc(s1.db, 'whs_rounds', save.ref.id)))
+            .rejects.toMatchObject({ code: 'permission-denied' });
 
-        // The queued write never landed — not under B, not at all.
+        // Check B from an independent session as well.
         const s2 = await newSession('rb-d-2');
         await signInWithEmailAndPassword(s2.auth, emailB, PASSWORD);
         await expect(readBack(s2.db, userB.uid)).resolves.toHaveLength(0);
@@ -258,5 +244,12 @@ describe('offline save -> exactly one readable round', () => {
         // ...and the server has nothing under either account.
         expect(await serverRoundCount(userA.uid)).toBe(0);
         expect(await serverRoundCount(userB.uid)).toBe(0);
+
+        await signInWithEmailAndPassword(s1.auth, emailA, PASSWORD);
+        await save.promise;
+        expect(await serverRoundCount(userA.uid)).toBe(1);
+        expect(await serverRoundCount(userB.uid)).toBe(0);
+        await expect(getDoc(doc(s2.db, 'whs_rounds', save.ref.id)))
+            .rejects.toMatchObject({ code: 'permission-denied' });
     }, 60000);
 });
