@@ -98,6 +98,14 @@ describe('approving a card', () => {
         await approve(pending({ uid: 'someone-else-entirely' }));
         const [, data] = setDocMock.mock.calls[0];
         expect(data.uid).toBe(ME);
+        expect(data).not.toHaveProperty('sideGame');
+        expect(data).not.toHaveProperty('bbbAwards');
+    });
+
+    it('projects an older group proposal onto the approver’s own BBB wins', async () => {
+        await approve(pending({ uid: MARKER, sideGame: 'bbb', bbbAwards: { 10: { bingo: ME, bongo: MARKER } } }));
+        expect(setDocMock.mock.calls[0][1].sideGame).toBe('bbb');
+        expect(setDocMock.mock.calls[0][1].bbbAwards).toEqual({ 10: { bingo: ME } });
     });
 
     it('approves only the reviewed scoring fields and uses the actual proposal ID', async () => {

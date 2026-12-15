@@ -5,6 +5,7 @@
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, updateDoc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { AppState, mutateList } from './state.js';
+import { cardSideGame } from './side-games.js';
 import { UI } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
@@ -25,7 +26,7 @@ import { makeFrame, toFrame, fromFrame } from './geo.js';
 import { greenTargetsFromPlayer } from './green-targets.js';
 import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from './big-numbers.js';
 
-import { updateLiveLeaderboard, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
+import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
 import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
@@ -34,7 +35,8 @@ import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday, parseLocalDate } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
-import { holeOrder, holePosition, nextHole, previousHole } from './round-hole-order.js';
+import { liveHoleNumber } from './live-hole-number.js';
+import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
 
 /**
@@ -47,8 +49,7 @@ export function initOnCourse() {
         if (!isGpsWatchActive()) {
             _gpsWarm = false;
             _gpsGoodFixes = 0;
-            const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
-            updateBigNumbersView({ physicalHole: tee?.physicalHoles?.[AppState.currentHole - 1] ?? AppState.currentHole,
+            updateBigNumbersView({ physicalHole: liveHoleNumber(),
                 par: AppState.currentCoursePars[AppState.currentHole - 1], warm: false });
             toggleGPS();
         }
@@ -75,6 +76,8 @@ export function initOnCourse() {
         return Promise.all([
             import('./modules/quick-start.js').then(m => m.initQuickStart()),
             import('./modules/play-mode.js').then(m => m.initPlayMode()),
+            // Owner 2026-12-13: Fast card — the stripped-down scoring screen.
+            import('./fast-card.js').then(m => m.initFastCard()),
         ]);
     }).catch(e => console.error('[OnCourse] setup binders failed:', e));
     bindReviewModal();
@@ -178,6 +181,7 @@ export function endRoundCleanup() {
     if (exitBar) exitBar.classList.add('hidden');
     const subNav = document.getElementById('oc-sub-nav');
     if (subNav) subNav.classList.add('hidden');
+    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-leaderboard')?.classList.add('hidden');
     const locker = document.getElementById('oc-locker-room');
     if (locker) {
         locker.classList.add('hidden');
@@ -217,6 +221,7 @@ export function endRoundCleanup() {
     AppState.currentRoundTee = null;
     AppState.currentRoundRatings = null;
     AppState.currentSideGame = null;
+    AppState.bbbAwards = undefined;
     AppState.currentRoundHoles = 9;
     AppState.currentTrackingMode = 'simple';
     AppState.currentShotData = {};
@@ -329,7 +334,9 @@ export function loadHole() {
         const parSelect = document.getElementById('oc-par-select');
         if (parSelect) parSelect.value = parForHole;
 
-        if (fh) fh.textContent = `Hole ${AppState.currentHole}`;
+        // The tee-sign number (Keperra North round hole 5 = "Hole 14"); the
+        // round itself stays keyed by the round hole.
+        if (fh) fh.textContent = `Hole ${liveHoleNumber()}`;
         if (ph) ph.textContent = parForHole > 0 ? `Par ${parForHole}` : `Par ?`;
         syncHoleNavLabels();
 
@@ -538,6 +545,7 @@ export function loadHole() {
             scoresContainer.appendChild(pDiv);
         });
 
+        if (AppState.currentSideGame === 'bbb') renderBbbChips(scoresContainer);
         renderCompPanel();
         updateLiveLeaderboard();
         // Play mode follows the hole (src/modules/play-mode.js).
@@ -769,7 +777,7 @@ export function openHoleEditor(holeNum) {
     // touched the toggle keeps the lie-derived mark (fwyAuto) in place.
     editorState = { score, putts, penalties: 0, fir, firStart: fir, gir };
 
-    document.getElementById('hole-editor-title').textContent = `Hole ${holeNum} Editor`;
+    document.getElementById('hole-editor-title').textContent = `Hole ${liveHoleNumber(holeNum)} Editor`;
     document.getElementById('editor-score-val').textContent = score;
     document.getElementById('editor-putts-val').textContent = putts;
     document.getElementById('editor-pen-val').textContent = 0;
@@ -1201,9 +1209,23 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
         // corrected one with a ≈ prefix — the widget above stays raw.
         const stripAcc = document.getElementById('oc-strip-gps');
         if (stripAcc) {
-            stripAcc.textContent = !_gpsWarm
-                ? 'GPS warming'
-                : `${stripSnapped ? '≈ ' : ''}${Math.round(stripDistM)}m` + (accuracy != null ? ` · ±${Math.round(accuracy)}` : '');
+            // ≈ and ` · ±N` sit in their own spans so Fast card CSS can drop
+            // them on narrow phones and the distance itself is never clipped.
+            // textContent stays `≈ 142m · ±6`.
+            if (!_gpsWarm) {
+                stripAcc.textContent = 'GPS warming';
+            } else {
+                const part = (cls, text) => {
+                    const s = document.createElement('span');
+                    s.className = cls;
+                    s.textContent = text;
+                    return s;
+                };
+                stripAcc.replaceChildren();
+                if (stripSnapped) stripAcc.append(part('oc-strip-gps-snap', '≈ '));
+                stripAcc.append(`${Math.round(stripDistM)}m`);
+                if (accuracy != null) stripAcc.append(part('oc-strip-gps-acc', ` · ±${Math.round(accuracy)}`));
+            }
             stripAcc.classList.remove('gps-acc-good', 'gps-acc-warn', 'gps-acc-bad');
             if (_gpsWarm && accuracy != null) {
                 if (accuracy <= GPS_POLICY.acceptNowM) stripAcc.classList.add('gps-acc-good');
@@ -1211,7 +1233,7 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
                 else stripAcc.classList.add('gps-acc-bad');
             }
         }
-        updateBigNumbersView({ physicalHole, par: AppState.currentCoursePars[holeIdx],
+        updateBigNumbersView({ physicalHole: liveHoleNumber(), par: AppState.currentCoursePars[holeIdx],
             frontM: distFront, middleM: distCenter, backM: distBack,
             accuracyM: accuracy, warm: _gpsWarm, mode: targets.mode });
 
@@ -1227,7 +1249,7 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
             accuracyM: (accuracy != null ? Math.round(accuracy) : null),
             speedMps: (speedMps != null ? speedMps : null),
             at: (fixAt != null ? fixAt : Date.now()) };
-        updateBigNumbersView({ physicalHole, par: AppState.currentCoursePars[holeIdx], warm: false });
+        updateBigNumbersView({ physicalHole: liveHoleNumber(), par: AppState.currentCoursePars[holeIdx], warm: false });
         // Mock fallback if no coordinates found
         if (UI.gpsMiddle) UI.gpsMiddle.textContent = "---m";
         if (UI.gpsFront) UI.gpsFront.textContent = "---m";
@@ -1628,6 +1650,12 @@ async function uploadRecordedDiary() {
  * the swipe's synthetic click).
  * @returns {void}
  */
+/** Tee-sign number of the current round hole (round hole if unmapped). */
+export function currentPhysicalHole() {
+    const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+    return physicalHoleNumber(tee?.physicalHoles, AppState.currentHole);
+}
+
 export function syncHoleNavLabels() {
     const prev = document.getElementById('btn-oc-prev-hole');
     const next = document.getElementById('btn-oc-next-hole');
@@ -1666,7 +1694,7 @@ export function bindHoleNav() {
             const anyScore = AppState.liveRoundGroups.some(p => (p.scores?.[AppState.currentHole] || 0) > 0);
             const following = nextHole(AppState.currentHole, AppState.currentRoundHoles || 9, AppState.currentRoundStartHole || 1);
             if (!anyScore && AppState.liveRoundGroups.length > 0
-                && !confirm(`No score entered for hole ${AppState.currentHole} — ${following === null ? 'finish' : 'move on'} anyway?`)) {
+                && !confirm(`No score entered for hole ${liveHoleNumber()} — ${following === null ? 'finish' : 'move on'} anyway?`)) {
                 return;
             }
             if (following !== null) {
@@ -1978,6 +2006,9 @@ async function saveRoundToDatabase() {
     };
 
     const save = { roundId: AppState.activeRoundId, pending: 0, refusals: [], backupKey: null };
+    // Awards can precede a stroke or be the only entry on a hole.
+    const sideGameData = AppState.currentSideGame === 'bbb'
+        ? { sideGame: 'bbb', bbbAwards: AppState.bbbAwards || {} } : {};
     const writes = [];
     // F-5: whs_rounds allows a create only for your OWN uid
     // (firestore.rules:315-318), and this loop writes one document per player
@@ -2089,6 +2120,7 @@ async function saveRoundToDatabase() {
             const payload = safeSerialize({
                 uid: p.uid,
                 holeScores,
+                ...cardSideGame(p.uid, sideGameData),
                 course: AppState.currentRoundCourseName + ` (${pHoles}H)`,
                 courseName: AppState.currentRoundCourseName,
                 rating: cr,
@@ -2239,6 +2271,7 @@ async function saveRoundToDatabase() {
         date: new Date().toISOString(),
         course: AppState.currentRoundCourseName,
         players: safeSerialize(AppState.liveRoundGroups),
+        ...sideGameData,
         // The legacy backup flag is optimistic. A refusal corrects this copy.
         synced: navigator.onLine !== false && !save.refusals.length
     });
@@ -2611,7 +2644,7 @@ function bindPenaltyModal() {
 /* MOVED TO MODULE: showToast */
 
 
-function bindReviewModal() {
+export function bindReviewModal() {
     if (UI.btnOcReviewRound) {
         UI.btnOcReviewRound.addEventListener('click', async () => {
             if (!UI.reviewRoundModal || !UI.reviewContent) return;
@@ -2666,7 +2699,7 @@ function bindReviewModal() {
                     const vsPar = gross > 0 ? gross - hPar : null;
                     holeRows.push(`
                         <tr style="${gross === 0 ? 'background:#fef2f2;' : (vsPar <= -1 ? 'background:#f0fdf4;' : (vsPar >= 2 ? 'background:#fff7ed;' : ''))}">
-                            <td>${h}</td><td>${hPar}</td>
+                            <td>${liveHoleNumber(h)}</td><td>${hPar}</td>
                             <td style="font-weight:700;">${gross || '—'}</td>
                             <td>${vsPar === null ? '' : (vsPar === 0 ? 'E' : (vsPar > 0 ? '+' + vsPar : vsPar))}</td>
                             <td>${hPts === null ? '' : hPts}</td>
@@ -2685,7 +2718,7 @@ function bindReviewModal() {
                     shotsHtml = `<details style="margin-top:10px; border-top:1px solid #f1f5f9; padding-top:10px;">
                         <summary style="cursor:pointer; font-size:0.85rem; color:var(--secondary-color); font-weight:600;">View Shot History (${pShots.length})</summary>
                         <div style="font-size:0.8rem; margin-top:8px; color:#475569;">
-                            ${pShots.map(s => `<div>H${s.hole} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
+                            ${pShots.map(s => `<div>H${liveHoleNumber(s.hole)} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
                         </div>
                     </details>`;
                 }
@@ -2742,7 +2775,7 @@ function renderCompPanel() {
     panel.classList.remove('hidden');
 
     const holeLabel = document.getElementById('oc-comp-panel-hole');
-    if (holeLabel) holeLabel.textContent = `(Hole ${AppState.currentHole})`;
+    if (holeLabel) holeLabel.textContent = `(Hole ${liveHoleNumber()})`;
 
     // Collapse toggle — assignment (.onclick), never addEventListener, so it
     // cannot stack across re-renders. Header markup is static.

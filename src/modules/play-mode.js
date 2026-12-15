@@ -30,6 +30,7 @@
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
 import { COURSE_DATA } from '../course-data.js';
+import { liveHoleNumber } from '../live-hole-number.js';
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay } from '../hole-overlay.js';
 import { toFrame, distanceM } from '../geo.js';
 import { normaliseShotEntry } from '../shot-entry.js';
@@ -42,6 +43,7 @@ import {
     readReach, writeReach, clubLadder, stripWindow, nextRoutine, routineLabel,
     ballStartXY, fitInsetsFor,
 } from '../play-mode.js';
+import { readFastCard } from '../fast-card.js';
 
 // Declared before first use (minified-bundle TDZ pitfall).
 let _bound = false;
@@ -253,8 +255,9 @@ function syncHandle() {
 function syncHoleChip() {
     const chip = el('btn-play-hole');
     if (!chip) return;
-    chip.textContent = `Hole ${AppState.currentHole || 1} ▾`;
-    chip.setAttribute('aria-label', `Jump to hole ${AppState.currentHole || 1}`);
+    const shown = liveHoleNumber();
+    chip.textContent = `Hole ${shown} ▾`;
+    chip.setAttribute('aria-label', `Jump to hole ${shown}`);
     chip.setAttribute('aria-expanded', String(!el('hole-jumper-container')?.classList.contains('hidden')));
 }
 
@@ -299,7 +302,8 @@ export async function syncPlayMode() {
     const pref = readPlayMode(storage());
     const courseName = AppState.currentRoundCourseName;
     const slug = courseSlugFor(courseName);
-    if (pref !== 'on' || !roundActive() || !slug) { teardown(); return; }
+    // Fast card keeps the plain scoring screen: no full-screen map.
+    if (pref !== 'on' || readFastCard(storage()) || !roundActive() || !slug) { teardown(); return; }
 
     const course = await loadCourseOverlay(slug);
     if (course) _course = { slug, data: course };
@@ -796,6 +800,7 @@ export function initPlayMode() {
     _bound = true;
 
     bindPlaySettings();
+    document.addEventListener('fast-card-changed', () => syncPlayMode());
 
     // Settings: the switch (on by default) and your reach.
     const toggle = el('play-mode-toggle');

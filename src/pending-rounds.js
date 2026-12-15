@@ -26,6 +26,7 @@ import { InputMessage, userErrorMessage } from './user-messages.js';
 
 import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
+import { cardSideGame } from './side-games.js';
 import {
     collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
     query, where, serverTimestamp
@@ -99,7 +100,7 @@ export async function approve(pending) {
     if (!pending?.id) throw new InputMessage('No card is selected. Choose a card, then try again.');
     if (pending.playerUid !== uid) throw new InputMessage('That card belongs to another player. Choose a card addressed to you.');
 
-    const { id, markerUid, markerName } = pending;
+    const { id, markerUid, markerName, sideGame, bbbAwards } = pending;
     const roundFields = {};
     for (const field of scoringFields) {
         if (Object.hasOwn(pending, field)) roundFields[field] = pending[field];
@@ -107,6 +108,7 @@ export async function approve(pending) {
 
     await setDoc(doc(db, 'whs_rounds', `${id}_${uid}`), {
         ...roundFields,
+        ...cardSideGame(uid, { sideGame, bbbAwards }),
         visibility: 'private',
         uid,                                   // ALWAYS the approver
         attestedBy: markerUid || null,         // provenance: who marked it

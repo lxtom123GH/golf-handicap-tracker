@@ -1,4 +1,4 @@
-import { AppState } from '../state.js';
+import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
 import { UI } from '../ui.js';
 import { clubGroup } from '../insights.js';
@@ -10,8 +10,10 @@ import { jumpToHole } from '../oncourse.js';
 import { escapeHtml } from '../escape.js';
 import { STARTER_BAG, hasSavedBag } from '../bag.js';
 import { girOf, fairwayHit } from '../play-mode.js';
-import { computeSkins, computeMatchPlay, computeNassau, sideGameUnavailableReason } from '../side-games.js';
-import { holeOrder } from '../round-hole-order.js';
+import { mirrorSideGameStandings } from '../fast-card.js';
+import { BBB_AWARDS, computeBingoBangoBongo, computeSkins, computeMatchPlay, computeNassau, sideGameUnavailableReason } from '../side-games.js';
+import { liveHoleNumber } from '../live-hole-number.js';
+import { holeOrder, holeLabelNumbers } from '../round-hole-order.js';
 
 /**
  * Task 3: Live Leaderboard Logic
@@ -76,13 +78,75 @@ export function updateLiveLeaderboard() {
     // `strokeIndex: []` had a dash and a notice on the leaderboard and a
     // settled skins result directly underneath.
     renderSideGamePanel(strokeIndex);
+    // Fast card shows the same standings on the scoring screen (any game).
+    mirrorSideGameStandings();
 }
 
-/**
- * Live side-game standings (Skins / Match Play / Nassau), rendered under the
- * leaderboard. Pure derived view over liveRoundGroups (src/side-games.js) —
- * nothing is persisted; it re-renders with every leaderboard update.
- */
+const bbbLabels = { bingo: 'Bingo', bango: 'Bango', bongo: 'Bongo' };
+const bbbHints = { bingo: 'First on', bango: 'Closest', bongo: 'First in' };
+
+/** Append the three choices to the same sheet as the group's scores. */
+export function renderBbbChips(container) {
+    const { currentHole: hole, liveRoundGroups: players } = AppState;
+    if (players.length < 2) return;
+    const awards = document.createElement('div');
+    awards.className = 'bbb-awards';
+    for (const key of BBB_AWARDS) {
+        const row = document.createElement('div');
+        row.className = 'bbb-row';
+        row.dataset.award = key;
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', bbbLabels[key]);
+        row.innerHTML = `<strong>${bbbLabels[key]}<small>${bbbHints[key]}</small></strong>`;
+        const chips = document.createElement('div');
+        chips.className = 'bbb-chips';
+        for (const { uid, name } of players) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'bbb-chip';
+            chip.textContent = name;
+            chip.setAttribute('aria-pressed', String(AppState.bbbAwards?.[hole]?.[key] === uid));
+            chip.onclick = () => {
+                const winner = AppState.bbbAwards?.[hole]?.[key] === uid ? null : uid;
+                mutateList('bbbAwards', byHole => {
+                    byHole[hole] = { ...byHole[hole], [key]: winner };
+                });
+                // Preserve focus and the scroll position of the group sheet.
+                for (const button of chips.children) {
+                    button.setAttribute('aria-pressed', String(button === chip && winner !== null));
+                }
+                updateLiveLeaderboard();
+            };
+            chips.appendChild(chip);
+        }
+        row.appendChild(chips);
+        awards.appendChild(row);
+    }
+    container.appendChild(awards);
+}
+
+function bbbStandings(players) {
+    const holes = AppState.currentRoundHoles;
+    const order = holeOrder(holes, AppState.currentRoundStartHole);
+    const { perPlayer, leaderUids, log } = computeBingoBangoBongo(players, holes, AppState.bbbAwards, order);
+    const names = new Map(players.map(p => [p.uid, escapeHtml(p.name)]));
+    const rows = [...players].sort((a, b) => perPlayer[b.uid] - perPlayer[a.uid]).map(({ uid }) => {
+        const lead = leaderUids.includes(uid);
+        const pts = perPlayer[uid];
+        return `<div class="bbb-standing${lead ? ' bbb-leader' : ''}">
+            <span>${lead ? '<span role="img" aria-label="Leader">★</span> ' : ''}${names.get(uid)}</span>
+            <strong>${pts} pt${pts === 1 ? '' : 's'}</strong></div>`;
+    }).join('');
+    const breakdown = log.map(entry => `<tr><th scope="row">${liveHoleNumber(entry.hole)}</th>
+        ${BBB_AWARDS.map(key => `<td>${names.get(entry[key]) ?? '—'}</td>`).join('')}</tr>`).join('');
+    return `<h3>🎯 Bingo Bango Bongo</h3>${rows}
+        <table class="bbb-breakdown" aria-label="Winners by hole">
+            <thead><tr><th>Hole</th>${BBB_AWARDS.map(key => `<th>${bbbLabels[key]}</th>`).join('')}</tr></thead>
+            <tbody>${breakdown}</tbody>
+        </table>`;
+}
+
+/** Live side-game standings, refreshed with the leaderboard. */
 function renderSideGamePanel(strokeIndex) {
     const panel = document.getElementById('oc-side-game-panel');
     if (!panel) return;
@@ -92,6 +156,13 @@ function renderSideGamePanel(strokeIndex) {
     if (!game || players.length < 2) {
         panel.classList.add('hidden');
         panel.innerHTML = '';
+        return;
+    }
+
+    // Gross awards also work for guests without a Daily Handicap.
+    if (game === 'bbb') {
+        panel.innerHTML = bbbStandings(players);
+        panel.classList.remove('hidden');
         return;
     }
 
@@ -165,7 +236,7 @@ export function renderDetailedReview() {
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = `
-            <td><strong>${h}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
+            <td><strong>${liveHoleNumber(h)}</strong> <span style="font-size:0.7rem; opacity:0.6;">(P${hPar})</span></td>
             <td style="font-weight:bold;">${score || '-'}</td>
             <td>${points ?? '—'}</td>
             <td>${putts}</td>
@@ -433,11 +504,14 @@ export function renderHoleJumper() {
     const total = AppState.currentRoundHoles || 9;
     const order = holeOrder(total, AppState.currentRoundStartHole || 1);
     const activePosition = order.indexOf(AppState.currentHole);
+    // Tee-sign numbers, matching the strip header (#203); i stays the round hole.
+    const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+    const shown = holeLabelNumbers(total, tee?.physicalHoles);
     container.innerHTML = '';
     for (let i = 1; i <= total; i++) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = i;
+        btn.textContent = shown[i - 1];
         const isCurrent = i === AppState.currentHole;
         const isDone = order.indexOf(i) < activePosition;
         // S12 A4: 56 px snap cells — the strip is a swipe, cells land centred.
@@ -448,11 +522,11 @@ export function renderHoleJumper() {
             btn.style.cssText = baseStyle + 'border-color:#10b981; background:#dcfce7; color:#065f46;';
             // Played holes wear a tick.
             btn.textContent = '✓';
-            btn.setAttribute('aria-label', `Hole ${i} played`);
+            btn.setAttribute('aria-label', `Hole ${shown[i - 1]} played`);
         } else {
             btn.style.cssText = baseStyle + 'border-color:#cbd5e1; background:white; color:#475569;';
         }
-        if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', `Go to hole ${i}`);
+        if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', `Go to hole ${shown[i - 1]}`);
         btn.addEventListener('click', () => jumpToHole(i));
         container.appendChild(btn);
     }
