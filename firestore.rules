@@ -347,21 +347,33 @@ service cloud.firestore {
       // Anyone may PROPOSE a card to anyone - that is what marking a card is -
       // but only as themselves, and only a plausible one. The proposal carries
       // no weight until accepted, so the blast radius of a spammed card is a
-      // row the recipient declines.
+      // row the recipient declines. It must not carry access grants or a
+      // chosen document identity either: guestOwnerUid, visibility and roundId
+      // are decided by the RULES and the approver at signing time (no client
+      // write path sends them - the card writer's payload never includes them).
       allow create: if isAuthenticated()
         && request.resource.data.markerUid == request.auth.uid
         && request.resource.data.playerUid is string
         && request.resource.data.playerUid != request.auth.uid
         && request.resource.data.status == 'pending'
+        && !('guestOwnerUid' in request.resource.data)
+        && !('visibility' in request.resource.data)
+        && !('roundId' in request.resource.data)
         && request.resource.data.adjustedGross is number
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
-      // Only the PLAYER decides. A marker cannot approve their own proposal,
-      // which is the entire point of an attestation.
+      // Only the PLAYER decides, exactly once, and only the status changes.
+      // The client writes nothing but { status } (src/pending-rounds.js), so a
+      // settled card cannot be flipped approved -> declined - which would
+      // otherwise hide a signed round from the marker while it still counts -
+      // nor have its scores rewritten after the fact. A marker cannot approve
+      // their own proposal, which is the entire point of an attestation.
       allow update: if isAuthenticated()
         && resource.data.playerUid == request.auth.uid
         && request.resource.data.playerUid == resource.data.playerUid
         && request.resource.data.markerUid == resource.data.markerUid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status in ['approved', 'declined'];
       // Either party may clear it away once it is settled.
       allow delete: if isAuthenticated() && (
