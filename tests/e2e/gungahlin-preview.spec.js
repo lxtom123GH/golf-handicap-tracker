@@ -1,7 +1,16 @@
 // Gungahlin is a native practice map, never a scored round. No user or GPS needed.
-import { test, expect } from '@playwright/test';
-
+import { test as base, expect } from '@playwright/test';
+import { previewProxy } from './helpers/preview-proxy.js';
 import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup } from './helpers/emulator.js';
+
+// Playwright #42775: offline mode in WebKit rejects service-worker
+// responses. Stop a private loopback origin instead, as in Keperra West.
+const test = base.extend({
+    offlineProxy: async ({ browserName, baseURL }, use) => {
+        const proxy = browserName === 'webkit' ? await previewProxy(baseURL) : null;
+        try { await use(proxy); } finally { await proxy?.stop(); }
+    },
+});
 
 test('signed-in Practice tab opens the tour, not a new round', async ({ page }) => {
     const email = throwawayEmail('tour');
@@ -123,16 +132,18 @@ test('map layers redraw without shifting the measure or discarding lines', async
     await expect(canvas).toHaveAttribute('data-actual', 'false');
 });
 
-test('course already cached: offline reload can still draw terrain', async ({ page, context }) => {
-    await page.goto('/?course=gungahlin');
+test('course already cached: offline reload can still draw terrain', async ({ page, context, offlineProxy }) => {
+    await page.goto((offlineProxy?.url || '') + '/?course=gungahlin');
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 30000 }).toBe(true);
     await open(page);
     await click(page, 'terrain');
     for (const file of [JSON_PATH, TERRAIN_PATH]) {
         await expect.poll(() => page.evaluate(async path => !!await caches.match(path), file)).toBe(true);
     }
-    await context.setOffline(true);
-    await page.reload();
+    if (offlineProxy) await offlineProxy.stop();
+    else await context.setOffline(true);
+    const response = await page.reload();
+    expect(response.fromServiceWorker()).toBe(true);
     await open(page);
     await click(page, 'terrain');
     await expect(page.locator('#preview-terrain')).toHaveAttribute('aria-pressed', 'true');
