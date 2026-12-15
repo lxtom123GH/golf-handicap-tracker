@@ -165,6 +165,28 @@ describe('Existing content also needs approval', () => {
 });
 
 describe('Member subcollections', () => {
+    it('lets a revoked player remove an accepted follower and withdraw social connections', async () => {
+        const admin = db(ADMIN).doc(`users/${PENDING}`);
+        await assertSucceeds(admin.update({ isApproved: true, approvalRevoked: false }));
+        const player = db(PENDING);
+        const follower = player.doc(`users/${PENDING}/followers/${APPROVED}`);
+        await assertSucceeds(follower.set({ followerUid: APPROVED }));
+        await assertSucceeds(db(APPROVED).doc(`users/${APPROVED}/following/${PENDING}`)
+            .set({ followedUid: PENDING }));
+
+        const request = player.doc(`users/${APPROVED}/followRequests/${PENDING}`);
+        await assertSucceeds(request.set({ requesterUid: PENDING }));
+        await assertSucceeds(db(APPROVED).doc(`users/${APPROVED}/followers/${PENDING}`)
+            .set({ followerUid: PENDING }));
+        const following = player.doc(`users/${PENDING}/following/${APPROVED}`);
+        await assertSucceeds(following.set({ followedUid: APPROVED }));
+
+        await assertSucceeds(admin.update({ isApproved: false, approvalRevoked: true }));
+        await assertSucceeds(follower.delete());
+        await assertSucceeds(request.delete());
+        await assertSucceeds(following.delete());
+    });
+
     for (const uid of [PENDING, APPROVED, ADMIN]) {
         it(`checks plans, private history and social requests for ${uid}`, async () => {
             const check = uid === PENDING ? assertFails : assertSucceeds;

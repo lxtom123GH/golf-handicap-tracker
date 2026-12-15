@@ -602,7 +602,7 @@ service cloud.firestore {
         && request.resource.data.followedUid == followedId
         && exists(/databases/$(database)/documents/users/$(followedId)/followers/$(request.auth.uid));
       allow update: if false;
-      allow delete: if canWriteContent() && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
     }
 
     // Follow requests let a player ask for consent; they do not grant data access.
@@ -615,7 +615,7 @@ service cloud.firestore {
       allow update: if false; // withdraw and re-ask; there is nothing to edit
       // Either side may clear it: the target on accept/decline, the requester
       // to withdraw.
-      allow delete: if canWriteContent() && (request.auth.uid == followedId || request.auth.uid == requesterId || isAdmin());
+      allow delete: if isAuthenticated() && (request.auth.uid == followedId || request.auth.uid == requesterId || isAdmin());
     }
 
     // Only the followed player may accept a follower. Either side may revoke the
@@ -624,7 +624,7 @@ service cloud.firestore {
       allow read: if isAuthenticated() && (request.auth.uid == followedId || request.auth.uid == followerId || isAdmin());
       allow create: if canWriteContent() && (request.auth.uid == followedId || isAdmin());
       allow update: if false; // acceptance is a fact, not a mutable record
-      allow delete: if canWriteContent() && (request.auth.uid == followedId || request.auth.uid == followerId || isAdmin());
+      allow delete: if isAuthenticated() && (request.auth.uid == followedId || request.auth.uid == followerId || isAdmin());
     }
 
     // Callables write quota counters through the Admin SDK; users may read only their own.
