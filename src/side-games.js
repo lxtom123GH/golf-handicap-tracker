@@ -203,8 +203,8 @@ export function computeNassau(p1, p2, totalHoles, strokeIndex, holes = totalHole
 
 export const BBB_AWARDS = ['bingo', 'bango', 'bongo'];
 
-// Coach-readable WHS cards must never carry the group's award map.
-// Use the same projection for new writes, legacy reads and pending approvals.
+// Updated clients save and approve only the card owner's BBB wins.
+// Normalising a read does not restrict access to previously stored group maps.
 export function cardSideGame(uid, { sideGame, bbbAwards }) {
     if (sideGame !== 'bbb') {
         return ['skins', 'matchplay', 'nassau'].includes(sideGame) ? { sideGame } : {};
