@@ -223,6 +223,38 @@ describe('Guest golfers — logging their rounds', () => {
         await assertFails(op === 'update' ? ref.update({ adjustedGross: 84 }) : ref[op]());
     });
 
+    it('keeps the historical owner in charge of a removed guest\'s rounds', async () => {
+        // deleteGuest (src/guests.js) deliberately keeps the rounds; the rules
+        // must not orphan them. guestOwnerUid can only ever name the account
+        // that created the round, so a deleted guest document cannot hand the
+        // round to a different account.
+        await seedGuest();
+        const ref = await db(HOST).collection('whs_rounds').add(round(GUEST, { guestOwnerUid: HOST }));
+        await db(HOST).doc(`guests/${GUEST}`).delete();
+        await assertSucceeds(ref.get());
+        await assertSucceeds(ref.update({ adjustedGross: 85 }));
+        await assertSucceeds(ref.delete());
+    });
+
+    it('still refuses a removed guest\'s round to any other account', async () => {
+        // guestOwnerUid can only ever name the round's creator, so another
+        // account - even one that re-registers the freed guest id - cannot
+        // read, update or delete the historical rounds.
+        await seedGuest();
+        const id = db(HOST).collection('whs_rounds').doc().id;
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('whs_rounds').doc(id)
+                .set(round(GUEST, { guestOwnerUid: HOST }));
+        });
+        await db(HOST).doc(`guests/${GUEST}`).delete();
+        await assertFails(db(OTHER).collection('whs_rounds')
+            .where('guestOwnerUid', '==', HOST).get());
+        const stolen = db(OTHER).collection('whs_rounds').doc(id);
+        await assertFails(stolen.get());
+        await assertFails(stolen.update({ adjustedGross: 85 }));
+        await assertFails(stolen.delete());
+    });
+
     it('the host\'s OWN round still works exactly as before', async () => {
         // The regression guard: adding a route must not disturb the one that
         // every existing save depends on.
