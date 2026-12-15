@@ -1,17 +1,6 @@
 // @vitest-environment node
-//
-// THE APPROVED-ACCOUNT GATE — content writes need a real member.
-//
-// Firestore rules never checked users/{uid}.isApproved for content writes, so a
-// just-registered (pending) account could create whs_rounds, spam pending cards
-// to any player, and log shots, practice rounds, competitions, comp rounds,
-// guests and video metadata. This file pins the gate: every content write named
-// in the PR is denied to a pending account and to a legacy users doc with NO
-// isApproved field (that lockout risk is documented in the PR body - someone
-// with production access must count such users before this ships), and allowed
-// to an approved account and to an admin. Registration itself (the users
-// self-create, the preapproved-email auto-approval, profiles create) must keep
-// working - that is tested here too.
+// Use otherwise valid payloads so a denied write tests the account gate.
+// The same writes must still work for members and admins.
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -52,7 +41,7 @@ const db = (uid) => testEnv.authenticatedContext(uid).firestore();
 // Minimal payloads that satisfy each collection's other create conditions.
 const probes = (uid) => ({
     'whs_rounds': () => ({ uid, course: 'Keperra', adjustedGross: 84, rating: 70.5, slope: 124 }),
-    'pending_rounds': () => ({ markerUid: uid, playerUid: LEGACY, status: 'pending', adjustedGross: 84 }),
+    'pending_rounds': () => ({ markerUid: uid, playerUid: uid === APPROVED ? ADMIN : APPROVED, status: 'pending', adjustedGross: 84 }),
     'shots': () => ({ uid, hole: 1 }),
     'practice_rounds': () => ({ uid, course: 'Keperra' }),
     'competitions': () => ({ ownerId: uid, name: 'Cup', visibility: 'private', invitedUIDs: [] }),
@@ -140,6 +129,11 @@ describe('Approved accounts and admins keep their content writes', () => {
             uid: APPROVED, course: 'Keperra', adjustedGross: 84, rating: 70.5, slope: 124,
         }));
     });
+});
+
+it('denies content before the account document exists', async () => {
+    const uid = 'unregistered';
+    await assertFails(db(uid).collection('shots').add(probes(uid).shots()));
 });
 
 describe('Existing content also needs approval', () => {
