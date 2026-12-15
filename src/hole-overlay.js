@@ -575,7 +575,7 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
-        ctx.fillStyle = '#d9f0d3';
+        ctx.fillStyle = tour?.relief ? '#164c40' : '#d9f0d3';
         ctx.fillRect(0, 0, cssW, cssH);
         if (contextImg) drawImagery(contextImg, contextImagery);
         if (imageryImg) drawImagery();

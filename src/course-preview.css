@@ -34,11 +34,16 @@
 #preview-note { color: #64420b; }
 .tour-credit { font-size: .78rem; color: #465651; }
 .tour-credit a { color: #194938; text-decoration: underline; }
-@media (min-width: 720px) and (orientation: landscape) {
-    .tour-body { flex-direction: row; }
+@media (min-width: 560px) and (orientation: landscape) {
+    .tour-body { flex-direction: row; min-height: 0; }
     .tour-controls { width: min(360px, 43%); padding: 18px 12px; gap: 14px; }
 }
 @media (max-height: 690px) {
     .tour-header { padding: 5px 10px; }
     .tour-controls { gap: 5px; padding: 6px 8px; }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+    .tour-controls { width: min(390px, 50%); font-size: 13px; overflow-y: auto; }
+    .tour-credit { font-size: 12px; }
 }

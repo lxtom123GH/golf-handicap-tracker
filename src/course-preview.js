@@ -40,7 +40,7 @@ export function bindCoursePreview() {
         select.value = String(number);
         const hole = data.holes[number];
         el('card').textContent = `Hole ${number} · Par ${hole.par} · Blue card ${BLUE_METRES[number - 1]} m`;
-        el('note').textContent = number === 17 ? 'Tee unconfirmed: map ≈154 m, not the Blue tee. Practice only.'
+        el('note').textContent = number === 17 ? 'Blue tee position unconfirmed. Map ≈154 m. Practice only.'
             : number === 16 ? 'Pond crossing approximate. Not a penalty boundary. Practice only.'
             : 'Practice only. Mapped tees may differ from Blue. No GPS or scoring.';
         delete canvas.dataset.measure;
@@ -58,9 +58,10 @@ export function bindCoursePreview() {
         const token = ++attempt;
         el('message').textContent = 'Loading course…';
         el('retry').classList.add('hidden');
-        data = await loadCourseOverlay('gungahlin');
+        const loaded = await loadCourseOverlay('gungahlin');
         if (!dialog.open || token !== attempt) return;
-        if (!data?.holes?.[1]) {
+        data = loaded;
+        if (!data || !BLUE_METRES.every((_, i) => data.holes?.[i+1]?.green?.centre && data.holes[i+1].tee)) {
             el('message').textContent = 'Map unavailable. Reconnect and try again. ';
             el('retry').classList.remove('hidden');
             return;

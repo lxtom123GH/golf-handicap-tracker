@@ -1,6 +1,28 @@
 // Gungahlin is a native practice map, never a scored round. No user or GPS needed.
 import { test, expect } from '@playwright/test';
 
+import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup } from './helpers/emulator.js';
+
+test('signed-in Practice tab opens the tour, not a new round', async ({ page }) => {
+    const email = throwawayEmail('tour');
+    await seedPreapprovedEmail(email);
+    await page.goto('/');
+    await page.locator('#btn-register').click();
+    await page.locator('#auth-name').fill('Map tester');
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill('synthetic-pass-1');
+    await registerAndVerifySignup(page, email);
+    await page.locator('.tab-btn[data-target="tab-practice"]').click();
+    const before = await round(page);
+    await page.locator('#btn-practice-map').click();
+    await expect(page.locator('#preview-card')).toContainText(/Hole 1\b/);
+    await page.locator('#preview-hole').selectOption('17');
+    await expect(page.locator('#preview-note')).toContainText(/unconfirmed/i);
+    await click(page, 'close');
+    await expect(page.locator('#tab-practice')).toBeVisible();
+    expect(await round(page)).toBe(before);
+});
+
 const JSON_PATH = '/courses/gungahlin.json';
 const TERRAIN_PATH = '/courses/imagery/gungahlin-srtm.png';
 const round = page => page.evaluate(() => localStorage.getItem('golf_round_state'));
@@ -92,6 +114,13 @@ test('map layers redraw without shifting the measure or discarding lines', async
     await expect(canvas).toHaveAttribute('data-plan', 'false');
     await expect(canvas).toHaveAttribute('data-actual', 'false');
     await expect(canvas).not.toHaveAttribute('data-measure', /.+/);
+    await click(page, 'prev');
+    await expect(canvas).toHaveAttribute('data-plan', 'true');
+    await expect(canvas).toHaveAttribute('data-actual', 'true');
+    await click(page, 'close');
+    await open(page);
+    await expect(canvas).toHaveAttribute('data-plan', 'false');
+    await expect(canvas).toHaveAttribute('data-actual', 'false');
 });
 
 test('course already cached: offline reload can still draw terrain', async ({ page, context }) => {
@@ -126,4 +155,3 @@ test.describe('missing local course assets', () => {
         await click(page, 'close');
     });
 });
-
