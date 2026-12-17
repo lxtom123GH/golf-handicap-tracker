@@ -12,6 +12,7 @@ function worker({ unavailable = null, manifest = assets, manifestType = 'basic',
         if (path === unavailable) throw new Error('offline asset');
         return { ok: true, type: path === '/offline-shell.json' ? manifestType : 'basic',
             headers: new Headers({ 'Content-Type': path === fallback || path === '/' ? 'text/html'
+                : path.endsWith('.json') ? 'application/json'
                 : path.endsWith('.css') ? 'text/css' : 'text/javascript; charset=utf-8' }),
             json: async () => manifest, clone() { return this; }, path };
     });
