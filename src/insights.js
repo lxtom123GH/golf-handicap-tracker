@@ -222,22 +222,23 @@ export function computeDrillImpact(rounds, completedAtMs, n = 5) {
     if (before.length < 2 || after.length < 2) return null;
 
     const avg = list => {
-        let putts = 0, gir = 0, fwy = 0, stb = 0, stbN = 0;
-        list.forEach(r => {
-            const scale = 18 / (r.holesPlayed === 9 ? 9 : 18);
-            putts += (Number(r.stats.putts) || 0) * scale;
-            gir += (Number(r.stats.gir) || 0) * scale;
-            fwy += (Number(r.stats.fwy) || 0) * scale;
-            if (Number(r.totalStableford) > 0) { stb += Number(r.totalStableford) * scale; stbN++; }
-        });
-        const n2 = list.length;
-        const r1 = x => Math.round(x * 10) / 10;
+        const meanPer18 = read => {
+            let total = 0, observations = 0;
+            for (const round of list) {
+                const raw = read(round);
+                const value = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+                if (!Number.isFinite(value) || value < 0) continue;
+                total += value * (round.holesPlayed === 9 ? 2 : 1);
+                observations++;
+            }
+            return observations ? Math.round(total / observations * 10) / 10 : null;
+        };
         return {
-            rounds: n2,
-            putts: r1(putts / n2),
-            gir: r1(gir / n2),
-            fwy: r1(fwy / n2),
-            stableford: stbN ? r1(stb / stbN) : null
+            rounds: list.length,
+            putts: meanPer18(r => r.stats.putts),
+            gir: meanPer18(r => r.stats.gir),
+            fwy: meanPer18(r => r.stats.fwy),
+            stableford: meanPer18(r => Number(r.totalStableford) > 0 ? r.totalStableford : null)
         };
     };
     return { before: avg(before), after: avg(after) };
