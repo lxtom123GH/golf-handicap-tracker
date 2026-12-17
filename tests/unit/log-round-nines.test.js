@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setDoc } from 'firebase/firestore';
 
 vi.mock('../../src/firebase-config.js', () => ({
     db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {}
@@ -91,6 +92,7 @@ const mode = (value) => {
 describe('Log a past round: nine-hole cards', () => {
     let alertSpy;
     beforeEach(() => {
+        setDoc.mockReset();
         writes.last = null;
         alertSpy = vi.fn();
         window.alert = alertSpy;
@@ -148,6 +150,49 @@ describe('Log a past round: nine-hole cards', () => {
         $('stat-putts').value = '8';
         expect($('score').checkValidity()).toBe(true);
         expect($('stat-putts').checkValidity()).toBe(true);
+    }, 60_000);
+
+    it('releases a queued card and retries a refused write with its original score and document', async () => {
+        await boot();
+        let refuse, acknowledge;
+        setDoc.mockClear()
+            .mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }))
+            .mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('manual-ags');
+        $('score').value = '44';
+        $('date').value = '2026-09-01';
+        await submit();
+        expect($('round-save-toast').textContent).toMatch(/queued/i);
+        expect($('add-round-container').classList.contains('hidden')).toBe(true);
+        expect($('add-round-form').querySelector('[type=submit]').disabled).toBe(false);
+        refuse(new Error('refused'));
+        await vi.waitFor(() => expect($('round-save-toast').textContent).toMatch(/could not save/i));
+        const retry = $('add-round-container').querySelector('[data-retry-round]');
+        expect(retry.parentElement.textContent).toMatch(/2026-09-01/);
+        expect(retry.parentElement.textContent).toContain('44');
+        retry.click();
+        retry.click();
+        await Promise.resolve();
+        expect(setDoc).toHaveBeenCalledTimes(2);
+        expect(setDoc.mock.calls[1]).toEqual(setDoc.mock.calls[0]);
+        acknowledge();
+        await vi.waitFor(() => expect($('round-save-toast').textContent).toMatch(/saved to your WHS record/i));
+        expect(retry.isConnected).toBe(false);
+    }, 60_000);
+
+    it('removes a refused card from the form when the signed-in golfer changes', async () => {
+        const { AppState } = await boot();
+        setDoc.mockRejectedValueOnce(new Error('refused'));
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('manual-ags');
+        $('score').value = '44';
+        $('date').value = '2026-09-01';
+        await submit();
+        const row = $('add-round-form').querySelector('[data-retry-round]')?.parentElement;
+        expect(row?.textContent).toContain('44');
+        AppState.currentUser = { uid: 'other' };
+        expect(row.isConnected).toBe(false);
     }, 60_000);
 
     it('ratings that fail the nine-aware check save as NOT counting, with a reason', async () => {
