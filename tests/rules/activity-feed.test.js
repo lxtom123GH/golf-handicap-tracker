@@ -1,0 +1,64 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+
+let env;
+let db;
+let dom;
+vi.mock('../../src/firebase-config.js', () => ({ get db() { return db; } }));
+vi.mock('../../src/state.js', () => ({ AppState: { currentUser: { uid: 'alice' } } }));
+
+beforeAll(async () => {
+    env = await initializeTestEnvironment({
+        projectId: 'demo-golf-tracker',
+        firestore: {
+            host: '127.0.0.1', port: Number(process.env.EMU_FIRESTORE_PORT),
+            rules: readFileSync('firestore.rules', 'utf8'),
+        },
+    });
+    dom = new JSDOM('<div id="feed-activity-list"></div>');
+    vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('window', dom.window);
+    await import('../../src/social.js');
+}, 20_000);
+
+afterAll(async () => {
+    dom?.window.close();
+    vi.unstubAllGlobals();
+    await env?.cleanup();
+});
+
+it('pages accepted players together in order and omits a revoked player', async () => {
+    await env.clearFirestore();
+    await env.withSecurityRulesDisabled(async ctx => {
+        const seed = ctx.firestore();
+        const batch = seed.batch();
+        batch.set(seed.doc('users/alice'), { isAdmin: false, isApproved: true });
+        for (const uid of ['bob', 'carol', 'revoked']) {
+            batch.set(seed.doc(`users/alice/following/${uid}`), { followedUid: uid });
+            if (uid !== 'revoked') batch.set(seed.doc(`users/${uid}/followers/alice`), { acceptedAt: 'today' });
+        }
+        for (let i = 0; i < 22; i++) {
+            const name = 'Round ' + String(i).padStart(2, '0');
+            // Equal times span the page boundary. Firestore breaks ties by document ID.
+            batch.set(seed.doc('feed/' + name), { actorUid: i % 2 ? 'bob' : 'carol',
+                recipientUid: 'alice', courseName: name, createdAt: new Date(1000 * Math.floor(i / 4)) });
+        }
+        for (const [actorUid, recipientUid] of [['revoked', 'alice'], ['bob', 'someone-else']]) {
+            batch.set(seed.collection('feed').doc(), { actorUid, recipientUid, courseName: 'Excluded', createdAt: new Date() });
+        }
+        await batch.commit();
+    });
+    db = env.authenticatedContext('alice').firestore();
+    await window.refreshSocialFeed();
+    const list = document.getElementById('feed-activity-list');
+    const names = () => [...list.querySelectorAll('strong')].map(el => el.textContent)
+        .filter(name => name.startsWith('Round'));
+    const expected = Array.from({ length: 22 }, (_, i) => 'Round ' + String(21 - i).padStart(2, '0'));
+    expect(names()).toEqual(expected.slice(0, 20));
+    list.querySelector('button').click();
+    await vi.waitFor(() => expect(names()).toEqual(expected));
+    expect(list.textContent).not.toContain('Excluded');
+    expect(list.querySelector('button')).toBeNull();
+});
