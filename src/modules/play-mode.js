@@ -27,8 +27,11 @@
 // pans, so a stray touch never draws); Actual with good GPS is one tap.
 // The pure rules are src/quick-log.js; the save is score-input.js's.
 
+import { escapeHtml } from '../escape.js';
 import { AppState, mutateList } from '../state.js';
+import { nextShotNumber } from '../round-shot-number.js';
 import { COURSE_DATA } from '../course-data.js';
+import { liveHoleNumber } from '../live-hole-number.js';
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay } from '../hole-overlay.js';
 import { toFrame, distanceM } from '../geo.js';
 import { normaliseShotEntry } from '../shot-entry.js';
@@ -41,6 +44,7 @@ import {
     readReach, writeReach, clubLadder, stripWindow, nextRoutine, routineLabel,
     ballStartXY, fitInsetsFor,
 } from '../play-mode.js';
+import { readFastCard } from '../fast-card.js';
 
 // Declared before first use (minified-bundle TDZ pitfall).
 let _bound = false;
@@ -76,7 +80,6 @@ const roundActive = () => document.body.classList.contains('round-active') && !!
 const detailed = () => AppState.currentTrackingMode !== 'simple';
 const holePar = () => Number(AppState.currentCoursePars?.[AppState.currentHole - 1]) || 4;
 const holeShots = () => (AppState.currentHoleShots || []).filter(s => s.hole === AppState.currentHole && !s.planned);
-const nextShotNumber = () => holeShots().length + 1;
 const shotKey = () => `${AppState.activeRoundId}|${AppState.currentHole}|${nextShotNumber()}`;
 const gpsLive = () => !!(_gpsMod && _gpsMod.isGpsWatchActive());
 const quickWanted = () => quickLogWanted({
@@ -253,8 +256,9 @@ function syncHandle() {
 function syncHoleChip() {
     const chip = el('btn-play-hole');
     if (!chip) return;
-    chip.textContent = `Hole ${AppState.currentHole || 1} ▾`;
-    chip.setAttribute('aria-label', `Jump to hole ${AppState.currentHole || 1}`);
+    const shown = liveHoleNumber();
+    chip.textContent = `Hole ${shown} ▾`;
+    chip.setAttribute('aria-label', `Jump to hole ${shown}`);
     chip.setAttribute('aria-expanded', String(!el('hole-jumper-container')?.classList.contains('hidden')));
 }
 
@@ -299,7 +303,8 @@ export async function syncPlayMode() {
     const pref = readPlayMode(storage());
     const courseName = AppState.currentRoundCourseName;
     const slug = courseSlugFor(courseName);
-    if (pref !== 'on' || !roundActive() || !slug) { teardown(); return; }
+    // Fast card keeps the plain scoring screen: no full-screen map.
+    if (pref !== 'on' || readFastCard(storage()) || !roundActive() || !slug) { teardown(); return; }
 
     const course = await loadCourseOverlay(slug);
     if (course) _course = { slug, data: course };
@@ -476,7 +481,7 @@ function renderClubs() {
         btn.dataset.val = c.val;
         btn.classList.toggle('sel', first + i === sel);
         btn.setAttribute('aria-pressed', String(first + i === sel));
-        btn.innerHTML = `${shortClubLabel(c.val)}${c.carry ? `<small>${c.carry}m</small>` : ''}`;
+        btn.innerHTML = `${escapeHtml(shortClubLabel(c.val))}${c.carry ? `<small>${escapeHtml(c.carry)}m</small>` : ''}`;
         btn.setAttribute('aria-label', `${c.val}${c.carry ? `, about ${c.carry} metres` : ''}${first + i === sug ? ', suggested' : ''}`);
     });
     const up = el('btn-pc-up'), down = el('btn-pc-down');
@@ -487,8 +492,8 @@ function renderClubs() {
         // Mock A: one club, a 'likely' badge (or ↺ the likely one), and the
         // next club up / down named on ▲ / ▼.
         if (s) s.textContent = sel === sug ? 'likely' : (ladder[sug] ? `↺ ${shortClubLabel(ladder[sug].val)}` : '');
-        if (up) up.innerHTML = `▲<small>${ladder[sel - 1] ? shortClubLabel(ladder[sel - 1].val) : ''}</small>`;
-        if (down) down.innerHTML = `<small>${ladder[sel + 1] ? shortClubLabel(ladder[sel + 1].val) : ''}</small>▼`;
+        if (up) up.innerHTML = `▲<small>${escapeHtml(ladder[sel - 1] ? shortClubLabel(ladder[sel - 1].val) : '')}</small>`;
+        if (down) down.innerHTML = `<small>${escapeHtml(ladder[sel + 1] ? shortClubLabel(ladder[sel + 1].val) : '')}</small>▼`;
     } else {
         if (s) s.textContent = sel === sug ? 'SUGGESTED' : (ladder[sug] ? `SUGG. ${shortClubLabel(ladder[sug].val)}` : '');
         if (up && up.textContent !== '▲') up.textContent = '▲';
@@ -796,6 +801,7 @@ export function initPlayMode() {
     _bound = true;
 
     bindPlaySettings();
+    document.addEventListener('fast-card-changed', () => syncPlayMode());
 
     // Settings: the switch (on by default) and your reach.
     const toggle = el('play-mode-toggle');

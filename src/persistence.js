@@ -16,6 +16,7 @@ const PERSIST_FIELDS = [
     'currentRoundTee',
     'currentRoundRatings', // BL-UX-08: resumed rounds must keep their resolved CR/SR/par
     'currentSideGame',
+    'bbbAwards',
     'currentCoursePars',
     'liveRoundGroups',
     'currentHole',
@@ -78,10 +79,10 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  *   correct the `synced` flag it was optimistically stamped with (F-5).
  */
 export function writeRoundBackup(backup) {
-    pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
     const key = `${BACKUP_PREFIX}${Date.now()}`;
     let json;
     try {
+        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
         json = JSON.stringify(backup);
         localStorage.setItem(key, json);
         return key;
@@ -248,6 +249,7 @@ export function forgetRoundInMemory() {
     try {
         AppState.activeRoundId = null;
         AppState.liveRoundGroups = [];
+        AppState.bbbAwards = undefined;
         AppState.currentHoleShots = [];
         AppState.currentHole = 1;
         AppState.currentRoundStartHole = 1;
@@ -305,6 +307,8 @@ export function presentRestoredRound(uid) {
     if (setupScreen) setupScreen.classList.add('hidden');
     if (hubScreen) hubScreen.classList.remove('hidden');
     if (ocExitBar) ocExitBar.classList.remove('hidden');
+    // Keep the standings reachable from More after a reload.
+    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-sub-nav')?.classList.remove('hidden');
 
     // Switch to the On Course tab (state-driven; nav listeners are bound by
     // now since this runs after initializeAppCallback). The old code clicked
