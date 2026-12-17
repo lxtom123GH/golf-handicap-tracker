@@ -251,6 +251,8 @@ export function forgetRoundInMemory() {
         AppState.liveRoundGroups = [];
         AppState.bbbAwards = undefined;
         AppState.currentHoleShots = [];
+        AppState.currentLiveCompId = null;
+        AppState.currentLiveCompRules = [];
         AppState.currentHole = 1;
         AppState.currentRoundStartHole = 1;
     } finally {
