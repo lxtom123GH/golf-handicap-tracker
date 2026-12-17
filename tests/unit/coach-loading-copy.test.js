@@ -12,6 +12,30 @@ vi.mock('../../src/modules/intent-render.js', () => ({ renderIntentPanel:vi.fn()
 vi.mock('../../src/videos.js', () => ({ renderVideoLibrary: vi.fn() }));
 import { bindCoachTools, bindCoachDashboard } from '../../src/coach.js';
 
+it('shows the real gross for an older incomplete nine and the adjusted score for a complete card', async () => {
+    document.body.innerHTML = `<div id="coach-roster-list"></div><div id="coach-view-name"></div>
+        <table><tbody id="coach-whs-tbody"></tbody></table><div id="coach-view-hi"></div>
+        <div id="coach-stat-putts"></div><div id="coach-stat-fwy"></div><div id="coach-stat-gir"></div>`;
+    const rounds = [
+        { holesPlayed: 9, adjustedGross: 61, totalGross: 5, holeScores: [{ h: 1, gross: 5 }] },
+        { holesPlayed: 9, adjustedGross: 44, totalGross: 50 },
+    ];
+    getDoc.mockResolvedValue({ exists: () => false });
+    getDocs.mockImplementation(async ([name]) => {
+        const rows = name === 'users' ? [{ displayName: 'Test Athlete' }] : name === 'whs_rounds' ? rounds : [];
+        return rows.map((row, i) => ({ id: String(i), data: () => row }));
+    });
+    window.currentUserIsCoach = true;
+    bindCoachDashboard();
+    await vi.waitFor(() => expect(document.querySelector('.athlete-view-btn')).not.toBeNull());
+    document.querySelector('.athlete-view-btn').click();
+    const body = document.getElementById('coach-whs-tbody');
+    await vi.waitFor(() => expect(body.rows).toHaveLength(2));
+    expect(body.rows[0].cells[2].textContent).toBe('5');
+    expect(body.rows[0].cells[3].textContent).toMatch(/^--Incomplete nine/);
+    expect(body.rows[1].cells[2].textContent).toBe('44');
+});
+
 describe('coach list state copy', () => {
     it('replaces loading with a safe recovery message after a read fails', async () => {
         document.body.innerHTML='<button id="btn-manage-coaches">Manage</button><div id="manage-coaches-container"><ul id="my-coaches-list"></ul></div>';

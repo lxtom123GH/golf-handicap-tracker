@@ -33,9 +33,12 @@ function makeCaches() {
         delete: async (name) => stores.delete(name),
     };
 }
-const response = (body, { ok = true, status = 200, type = 'basic', mime = 'application/json' } = {}) => ({
-    ok, status, type, body,
-    headers: new Headers({ 'content-type': mime }),
+const course = JSON.parse(readFileSync('public/courses/keperra.json', 'utf8'));
+const { tee, green } = course.holes[19];
+const response = (body, { ok = true, status = 200, type = 'basic',
+    mime = body.startsWith('jpg') ? 'image/jpeg' : 'application/json' } = {}) => ({
+    ok, status, type, body, headers: new Headers({ 'content-type': mime }),
+    json: async () => /^v\d$/.test(body) ? course : JSON.parse(body),
     clone() { return { ...this, clone: this.clone }; },
 });
 function loadWorker(fetchImpl, store = makeCaches()) {
@@ -65,6 +68,49 @@ async function get(scope, url = URL_JSON) {
 }
 
 describe('course files are stale-while-revalidate', () => {
+    it.each([
+        { line: {} }, { line: [tee, null] }, { fairwayLine: [{ ...tee, widthM: 'bad' }] },
+        { green: { ...green, back: { lat: 91, lon: 0 } } },
+        { features: { features: {} } }, { features: { features: [null] } },
+        { features: { features: [{ properties: { golf: 'green' }, geometry: { type: 'Polygon', coordinates: [] } }] } },
+        { features: { features: [{ properties: { golf: 'tee' }, geometry: { type: 'LineString', coordinates: [1, 2] } }] } },
+        { imagery: { url: '/a.jpg', extent3857: {} } },
+    ])('rejects unusable geometry in both caches and retries the download %j', async extra => {
+        const bad = response(JSON.stringify({ holes: { 19: { tee, green, ...extra } } }));
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        await get(loadWorker(async () => bad, store));
+        expect((await store.match(URL_JSON)).body).toBe('v1');
+
+        vi.resetModules();
+        const { loadCourseOverlay } = await import('../../src/hole-overlay.js');
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(bad).mockResolvedValueOnce(response('v2')));
+        try {
+            const fallback = await loadCourseOverlay('keperra');
+            expect(fallback.holes[19]).toEqual(course.holes[19]);
+            expect(await loadCourseOverlay('keperra')).toBe(course);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it.each(['keperra', 'virginia', 'ashgrove', 'redcliffe'])('accepts the shipped %s course', async slug => {
+        const file = response(readFileSync(`public/courses/${slug}.json`, 'utf8'));
+        const store = makeCaches();
+        const url = URL_JSON.replace('keperra', slug);
+        await get(loadWorker(async () => file, store), url);
+        expect((await store.match(url))?.body).toBe(file.body);
+        const data = await file.json();
+        vi.resetModules();
+        const { loadCourseOverlay } = await import('../../src/hole-overlay.js');
+        vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => data }));
+        try {
+            expect(await loadCourseOverlay(slug)).toBe(data);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('serves the cached copy first, then the refreshed copy on the next load', async () => {
         const store = makeCaches();
         await get(loadWorker(vi.fn(async () => response('v1')), store));
@@ -83,6 +129,24 @@ describe('course files are stale-while-revalidate', () => {
         expect(res.body).toBe('v1');
     });
 
+    it('reports a network error for invalid cached geometry offline so Keperra can fall back', async () => {
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        const cache = store.stores.values().next().value;
+        await cache.put(URL_JSON, response('{"holes":{}}'));
+        const offline = loadWorker(async () => { throw new TypeError('offline'); }, store);
+        const result = await get(offline);
+        expect(result.type).toBe('error');
+        vi.resetModules();
+        const { loadCourseOverlay } = await import('../../src/hole-overlay.js');
+        vi.stubGlobal('fetch', async () => result);
+        try {
+            expect((await loadCourseOverlay('keperra')).holes[19]).toEqual(course.holes[19]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('never replaces a good course file with a 502 or a captive portal', async () => {
         const store = makeCaches();
         await get(loadWorker(vi.fn(async () => response('v1')), store));
@@ -92,11 +156,33 @@ describe('course files are stale-while-revalidate', () => {
         expect(res.body).toBe('v1');
     });
 
+    it.each([
+        response('<html>Sign in</html>', { mime: 'text/html; charset=utf-8' }),
+        response('<html>Bad JSON</html>'), response('{"holes":{}}'), response('{"holes":{"19":{}}}'),
+    ])('keeps good geometry through a 200 refresh with $body', async bad => {
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        expect((await get(loadWorker(async () => bad, store))).body).toBe('v1');
+        expect((await store.match(URL_JSON)).body).toBe('v1');
+    });
+
+    it.each([
+        response('<html>', { mime: 'text/html' }),
+        response(JSON.stringify({ holes: { 19: { tee, green, line: {} } } })),
+    ])('replaces a bad entry cached by an older worker on the first good download ($body)', async bad => {
+        const store = makeCaches();
+        await get(loadWorker(async () => response('v1'), store));
+        const cache = store.stores.values().next().value;
+        await cache.put(URL_JSON, bad);
+        expect((await get(loadWorker(async () => response('v2'), store))).body).toBe('v2');
+    });
+
     it('applies to course imagery too', async () => {
         const store = makeCaches();
         const img = 'https://golf.example/courses/imagery/keperra-context.jpg';
-        await get(loadWorker(vi.fn(async () => response('jpg1', { mime: 'image/jpeg' })), store), img);
-        await get(loadWorker(vi.fn(async () => response('jpg2', { mime: 'image/jpeg' })), store), img);
+        await get(loadWorker(vi.fn(async () => response('jpg1')), store), img);
+        await get(loadWorker(vi.fn(async () => response('jpg2')), store), img);
+        await get(loadWorker(async () => response('<html>', { mime: 'text/html' }), store), img);
         const res = await get(loadWorker(vi.fn(async () => { throw new TypeError('offline'); }), store), img);
         expect(res.body).toBe('jpg2');
     });

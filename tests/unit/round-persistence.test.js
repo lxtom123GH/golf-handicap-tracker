@@ -62,13 +62,88 @@ describe('F-13 score taps reach localStorage', () => {
         document.body.innerHTML = `
             <div id="oc-hole-display"></div>
             <div id="oc-par-display"></div>
-            <select id="oc-par-select"></select>
+            <select id="oc-par-select"><option>3</option><option>4</option><option>5</option></select>
             <div id="oc-group-scores"></div>
             <button id="btn-oc-prev-hole"></button>
             <button id="btn-oc-next-hole"></button>
         `;
         AppState.activeRoundId = null;
         startRound();
+    });
+
+    it('only scores Par on request, per golfer, including on the final hole', () => {
+        startRound(9);
+        AppState.liveRoundGroups = [...AppState.liveRoundGroups,
+            { uid: 'u2', name: 'Sam', scores: {}, simpleStats: {}, compStats: {} }];
+        const cards = () => document.querySelectorAll('.compact-score-card');
+        loadHole();
+        expect(snapshot().liveRoundGroups.map(p => p.scores)).toEqual([{}, {}]);
+        cards()[1].querySelector('.btn-grid-par').click();
+        expect(snapshot().liveRoundGroups.map(p => p.scores)).toEqual([{}, { 9: 4 }]);
+        cards()[0].querySelector('.putt-plus').click();
+        cards()[0].querySelector('.putt-plus').click();
+        cards()[0].querySelector('.btn-grid-par').click();
+        expect(snapshot().liveRoundGroups[0].simpleStats[9]).toMatchObject({ gir: true, putts: 2 });
+        cards()[0].querySelector('.btn-grid-plus').click();
+        expect(snapshot().liveRoundGroups[0].scores[9]).toBe(5);
+        expect(snapshot().liveRoundGroups[0].simpleStats[9].gir).toBe(false);
+        cards()[0].querySelector('.btn-grid-par').click();
+        cards()[0].querySelector('.btn-grid-minus').click();
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 9: 3 });
+    });
+
+    it.each([3, 5])('sets the actual hole par of %i', par => {
+        AppState.currentCoursePars = [par];
+        loadHole();
+        document.querySelector('.btn-grid-par').click();
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: par });
+    });
+
+    it('persists a par edit from More and uses it for the next Par tap', () => {
+        bindHoleNav();
+        loadHole();
+        const original = AppState.currentCoursePars;
+        const select = document.getElementById('oc-par-select');
+        expect(select.value).toBe('4');
+        select.value = '5';
+        select.dispatchEvent(new Event('change'));
+
+        expect(document.getElementById('oc-par-display').textContent).toBe('Par 5');
+        expect(snapshot().currentCoursePars[0]).toBe(5);
+        expect(original[0]).toBe(4);
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({});
+        const button = document.querySelector('.btn-grid-par');
+        expect(button.getAttribute('aria-label')).toContain('set score to 5');
+        button.click();
+        expect(snapshot().liveRoundGroups[0].scores).toEqual({ 1: 5 });
+    });
+
+    it('updates each automatic GIR on a par edit and leaves manual calls and other holes alone', () => {
+        AppState.liveRoundGroups = [...AppState.liveRoundGroups,
+            { uid: 'u2', name: 'Sam', scores: { 1: 4, 2: 4 }, simpleStats: {
+                1: { putts: 2, gir: true, girAuto: true }, 2: { putts: 2, gir: true, girAuto: true },
+            } },
+            { uid: 'u3', name: 'Pat', scores: { 1: 4 }, simpleStats: { 1: { gir: true } } }];
+        bindHoleNav();
+        loadHole();
+        document.querySelector('.btn-grid-par').click();
+        document.querySelector('.putt-plus').click();
+        document.querySelector('.putt-plus').click();
+        const before = AppState.liveRoundGroups;
+        expect(before[0].simpleStats[1]).toEqual({ putts: 2, gir: true, girAuto: true });
+
+        const select = document.getElementById('oc-par-select');
+        select.value = '3';
+        select.dispatchEvent(new Event('change'));
+        const saved = snapshot().liveRoundGroups;
+        for (const i of [0, 1]) {
+            expect(saved[i].simpleStats[1]).toEqual({ putts: 2, gir: false, girAuto: true });
+            expect(before[i].simpleStats[1].gir).toBe(true);
+        }
+        expect(saved[1].simpleStats[2]).toEqual({ putts: 2, gir: true, girAuto: true });
+        expect(saved[2].simpleStats[1]).toEqual({ gir: true });
+        expect(document.querySelector('.oc-card-gir').textContent).toBe('no GIR');
+        expect(document.querySelector('.compact-score-card [role="status"]')).toBeNull();
     });
 
     it('persists a stroke added with the + button', () => {

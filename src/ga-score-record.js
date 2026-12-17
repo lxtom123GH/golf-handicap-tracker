@@ -1,5 +1,6 @@
 // GA January2026 §§3B and5F(vii–viii). Derived data only: never write rounds.
 import { isCountingRound } from './round-validity.js';
+import { incompleteNine } from './finish-holes.js';
 import { roundDifferential } from './differential.js';
 import { HandicapDecimal, roundHandicap } from './handicap-decimal.js';
 
@@ -34,6 +35,7 @@ export function gaScoreRecord(rounds = []) {
 
 export function nineHoleStatus(round, record) {
     if (round.holesPlayed !== 9) return '';
+    if (incompleteNine(round)) return 'Incomplete nine · not paired or counted';
     if (round.notCounting) return 'Nine-hole score excluded';
     if (record.expired.includes(round.id)) return 'Unpaired nine outside the pairing window';
     if (record.pending.includes(round.id)) return 'Pending another nine';

@@ -1,6 +1,7 @@
 // One validity contract for surfaces that count WHS rounds.
 
 import { isPlausibleRating } from './course-data.js';
+import { incompleteNine } from './finish-holes.js';
 
 export function isValidRound(round) {
     return !!round
@@ -11,7 +12,7 @@ export function isValidRound(round) {
 }
 
 export function isCountingRound(round) {
-    return isValidRound(round) && round.notCounting !== true;
+    return isValidRound(round) && round.notCounting !== true && !incompleteNine(round);
 }
 
 /**
@@ -32,6 +33,8 @@ export function isCountingRound(round) {
  */
 export function appExcludedReason(round) {
     if (!round) return null;
+    const partial = incompleteNine(round);
+    if (partial) return partial.replace(/\.$/, '');
     const stored = typeof round.notCountingReason === 'string' ? round.notCountingReason.trim() : '';
     if (stored) {
         if (/stroke index/i.test(stored)) return 'this tee has no stroke index, so the score isn’t capped';

@@ -30,6 +30,45 @@ function validResponse(path, res) {
         ['text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript'].includes(mime);
 }
 
+// This classic worker runs outside the Vite bundle. Keep in sync with
+// src/hole-overlay.js, tested together in sw-course-refresh.test.js.
+function usableOverlay(data) {
+    const latLon = (lat, lon) => Number.isFinite(lat) && Math.abs(lat) < 90
+        && Number.isFinite(lon) && Math.abs(lon) <= 180;
+    const point = p => latLon(p?.lat, p?.lon);
+    const pair = p => Array.isArray(p) && latLon(p[1], p[0]); // GeoJSON is [lon, lat]
+    const list = (a, valid, min = 0) => Array.isArray(a) && a.length >= min && a.every(valid);
+    const feature = f => {
+        if (typeof f?.properties?.golf !== 'string') return false;
+        const { type, coordinates } = f.geometry || {};
+        if (type === 'Point') return pair(coordinates);
+        if (type === 'LineString') return list(coordinates, pair, 2);
+        return type === 'Polygon' && list(coordinates, ring => list(ring, pair, 3), 1);
+    };
+    const fairway = p => point(p) && (p.widthM == null || (Number.isFinite(p.widthM) && p.widthM > 0));
+    const imagery = img => img == null || (typeof img.url === 'string'
+        && list(img.extent3857, Number.isFinite, 4) && img.extent3857.length === 4
+        && img.extent3857[0] < img.extent3857[2] && img.extent3857[1] < img.extent3857[3]);
+    const holes = Object.entries(data?.holes || {});
+    return imagery(data?.contextImagery) && !Array.isArray(data?.holes) && holes.length > 0
+        && holes.every(([key, h]) => /^[1-9]\d*$/.test(key) && point(h?.tee) && point(h.green?.centre)
+            && (h.green.front == null || point(h.green.front)) && (h.green.back == null || point(h.green.back))
+            && (h.line == null || list(h.line, point)) && (h.fairwayLine == null || list(h.fairwayLine, fairway))
+            && (h.features == null || list(h.features.features, feature)) && imagery(h.imagery));
+}
+
+async function validCourseResponse(path, res) {
+    if (!res?.ok || res.type !== 'basic') return false;
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!path.endsWith('.json')) return mime.startsWith('image/');
+    if (mime !== 'application/json') return false;
+    try {
+        // Hosting can answer a missing file with 200 HTML. Also reject
+        // malformed JSON and empty or unusable course data.
+        return usableOverlay(await res.clone().json());
+    } catch { return false; }
+}
+
 const PRECACHE = ['/', '/manifest.json', '/favicon.ico'];
 
 // The first page loads its JS/CSS before this worker controls it. Waiting for
@@ -121,13 +160,19 @@ self.addEventListener('fetch', (event) => {
     // so every installed phone kept its first keperra.json forever.
     if (url.pathname.startsWith('/courses/')) {
         event.respondWith(
-            caches.open(CACHE_NAME).then(cache => cache.match(req).then(candidate => {
-                const hit = validResponse(url.pathname, candidate) ? candidate : undefined;
-                const fresh = fetch(req).then(res => {
-                    if (validResponse(url.pathname, res)) cache.put(req, res.clone());
+            caches.open(CACHE_NAME).then(cache => cache.match(req).then(async hit => {
+                const fresh = fetch(req).then(async res => {
+                    if (await validCourseResponse(url.pathname, res)) {
+                        await cache.put(req, res.clone()).catch(() => {});
+                    }
                     return res;
-                }).catch(() => hit);
-                if (hit) { event.waitUntil(fresh); return hit; }
+                }).catch(() => Response.error());
+                if (await validCourseResponse(url.pathname, hit)) {
+                    event.waitUntil(fresh);
+                    return hit;
+                }
+                // An invalid old entry is a cache miss even offline. The app
+                // can then use bundled Keperra data or score without a map.
                 return fresh;
             }))
         );

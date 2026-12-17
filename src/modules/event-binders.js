@@ -11,6 +11,7 @@ import { localToday, isRoundDateInFuture } from '../dates.js';
 // S6 Part 2: the mapper opens course overlays by slug and resolves the
 // round's course name to one.
 import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
+import { roundPhysicalHole } from '../play-mode.js';
 import { isGuestId } from '../guests.js';
 import { recordSetup } from '../last-setup.js';
 import { applyRememberedWakeLock } from '../wakelock.js';
@@ -701,6 +702,7 @@ export function rememberRoundSetup(course, tee, holes) {
         const group = AppState.liveRoundGroups || [];
         recordSetup(localStorage, uid, {
             course, tee, holes,
+            startHole: AppState.currentRoundStartHole,
             mode: AppState.currentTrackingMode,
             players: group.filter(p => p.uid !== uid).map(p => ({
                 uid: p.uid, name: p.name, isGuest: p.isGuest === true || isGuestId(p.uid) === true,
@@ -804,8 +806,8 @@ export function bindStartRound() {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
                 let dailyHandicap = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
-                    categoryForRating(p.uid === AppState.currentUser?.uid
-                        ? document.getElementById('oc-handicap-category')?.value : playerHandicapCategory(p), teeName)
+                    categoryForRating((p.uid === AppState.currentUser?.uid
+                        ? document.getElementById('oc-handicap-category')?.value : '') || playerHandicapCategory(p), teeName)
                 );
                 if (p.uid === AppState.currentUser?.uid && dhOverrideEl) {
                     const overrideVal = manualDhValue(dhOverrideEl);
@@ -1079,7 +1081,7 @@ export function bindHoleMapper() {
             // The More sheet sits over the round; fold it back first.
             document.getElementById('oc-more-sheet')?.classList.add('hidden');
             document.getElementById('btn-oc-more')?.setAttribute('aria-expanded', 'false');
-            await openHoleMapper(slug, AppState.currentHole);
+            await openHoleMapper(slug, roundPhysicalHole(AppState));
         });
     }
 
@@ -1095,7 +1097,7 @@ export function bindHoleMapper() {
         courseSel.addEventListener('change', async () => {
             holeSel.innerHTML = '';
             const overlay = await loadCourseOverlay(courseSel.value);
-            const nums = Object.keys(overlay.holes).map(Number).sort((a, b) => a - b);
+            const nums = Object.keys(overlay?.holes || {}).map(Number).sort((a, b) => a - b);
             for (const n of nums) {
                 const o = document.createElement('option');
                 o.value = String(n);
@@ -1196,7 +1198,7 @@ export function bindRotateMap() {
 async function openHoleMapper(slug, holeNumber) {
     closeHoleMapper();
     const overlay = await loadCourseOverlay(slug);
-    const hole = overlay.holes[String(holeNumber)];
+    const hole = overlay?.holes?.[holeNumber];
     const card = document.getElementById('hole-mapper');
     if (!hole || !card) return;
     card.classList.remove('hidden');

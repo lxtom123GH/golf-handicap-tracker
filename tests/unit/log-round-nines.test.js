@@ -117,6 +117,71 @@ describe('Log a past round: nine-hole cards', () => {
         expect(writes.last?.adjustedGross).toBeGreaterThan(100);
     });
 
+    it('keeps a partial hole-by-hole nine out of pairing even with counting checked', async () => {
+        await boot();
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        document.querySelector('.hole-score-input').value = '5';
+        await submit();
+        expect(writes.last).toMatchObject({ holesPlayed: 9, notCounting: true });
+        expect(writes.last.notCountingReason).toContain('1 of 9');
+        expect(writes.last).toMatchObject({ totalGross: 5, adjustedGross: 5, holeScores: [{ h: 1, gross: 5 }] });
+        expect($('round-save-toast').textContent).toContain("won't pair");
+    });
+
+    it('uses actual strokes for eight holes and caps high scores on a complete nine', async () => {
+        await boot();
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        const inputs = [...document.querySelectorAll('.hole-score-input')];
+        inputs.slice(1).forEach(input => { input.value = '5'; });
+        inputs[8].value = '15';
+        inputs[8].dispatchEvent(new Event('input'));
+        await vi.waitFor(() => expect($('score').value).toBe('50'));
+        inputs[0].value = '5';
+        await submit();
+        expect(writes.last).toMatchObject({ holesPlayed: 9, notCounting: false });
+        expect(writes.last.adjustedGross).toBe(48); // hole 9 capped at 5 + 1 stroke + 2
+        expect(writes.last.holeScores).toBeUndefined();
+    });
+
+    it('retains the score floor when even a zero-point last hole cannot reach it', async () => {
+        await boot();
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        // Eight aces and a blank on the par-3 stroke index 9. Even a wipe
+        // there would give 8 + 5, below the existing floor of 15.
+        document.querySelectorAll('.hole-score-input').forEach((input, i) => {
+            if (i !== 5) input.value = '1';
+        });
+        await submit();
+        expect(writes.last).toBeNull();
+        expect(alertSpy).toHaveBeenCalledWith(expect.stringMatching(/under 15/));
+    });
+
+    it('validates each stroke entry and never carries a partial gross into Manual AGS', async () => {
+        await boot();
+        pick('Keperra – Old Course (9 holes)|Blue (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        const inputs = [...document.querySelectorAll('.hole-score-input')];
+        inputs[0].value = '16';
+        await submit();
+        expect(writes.last).toBeNull();
+        inputs.slice(0, 8).forEach(input => { input.value = '5'; });
+        inputs[0].dispatchEvent(new Event('input'));
+        expect($('score').value).toBe('40');
+        mode('manual-ags');
+        expect($('score').value).toBe('');
+        $('score').value = '5';
+        await submit();
+        expect(writes.last).toBeNull();
+        expect(alertSpy).toHaveBeenCalledWith(expect.stringMatching(/under 15/));
+    });
+
     it('a rated Keperra nine passes the browser limits and saves as a counting nine', async () => {
         await boot();
         pick('Keperra – Old Course (9 holes)|Blue (Men)');

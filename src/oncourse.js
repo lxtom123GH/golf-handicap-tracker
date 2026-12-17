@@ -7,7 +7,7 @@ import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp,
 import { saveRoundAudio } from './round-edits.js';
 import { AppState, mutateList } from './state.js';
 import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
-import { UI } from './ui.js';
+import { UI, switchTab } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
 import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
@@ -17,7 +17,7 @@ import { AudioService } from './services/audioService.js';
 import { escapeHtml, safeNum } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { computeMilestones, computeTiger5, holeStatsSanity, computePuttDiagnostics } from './insights.js';
-import { derivedGir, girOf, fairwayHit } from './play-mode.js';
+import { derivedGir, girOf, fairwayHit, roundPhysicalHole } from './play-mode.js';
 import { fetchCurrentWeather, bearingBetween, describeShot } from './weather.js';
 import { GPS_POLICY } from './gps-capture.js';
 // S5: GPS assist — the pure bias/snap maths and the overlay frame tools.
@@ -35,7 +35,7 @@ import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday } from './dates.js';
-import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
+import { scoredHoles, defaultHolesPlayed, holesMismatchText, incompleteNineReason, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
 import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
@@ -430,6 +430,7 @@ export function loadHole() {
             controlRow.innerHTML = `
             <div class="oc-score-label">Strokes</div>
             <div class="oc-score-btns">
+                <button type="button" class="btn-grid-par" aria-label="Par · set score to ${escapeHtml(holePar)}">Par</button>
                 <button class="btn-grid-minus" aria-label="Decrease Score">−</button>
                 <span class="oc-score-value">${escapeHtml(holeScore)}</span>
                 <button class="btn-grid-plus" aria-label="Increase Score">+</button>
@@ -444,20 +445,22 @@ export function loadHole() {
             // of incrementing currentHole, was never saved at all. (D-03's
             // "loadHole() reassigns currentHoleShots" save path stopped
             // covering this when that reassignment was gated on a hole change.)
-            controlRow.querySelector('.btn-grid-plus').onclick = () => {
-                mutateList('liveRoundGroups', () => {
-                    p.scores[AppState.currentHole] = (p.scores[AppState.currentHole] || 0) + 1;
-                    syncDerivedGir(p);
+            const setScore = score => {
+                mutateList('liveRoundGroups', players => {
+                    const h = AppState.currentHole;
+                    const player = players[index];
+                    const simpleStats = { ...player.simpleStats };
+                    if (simpleStats[h]) simpleStats[h] = { ...simpleStats[h] };
+                    players[index] = { ...player, scores: { ...player.scores, [h]: score }, simpleStats };
+                    syncDerivedGir(players[index]);
                 });
                 loadHole();
                 updateLiveLeaderboard();
             };
+            controlRow.querySelector('.btn-grid-par').onclick = () => setScore(holePar);
+            controlRow.querySelector('.btn-grid-plus').onclick = () => setScore(holeScore + 1);
             controlRow.querySelector('.btn-grid-minus').onclick = () => {
-                if (p.scores[AppState.currentHole] > 0) {
-                    mutateList('liveRoundGroups', () => { p.scores[AppState.currentHole]--; syncDerivedGir(p); });
-                    loadHole();
-                    updateLiveLeaderboard();
-                }
+                if (holeScore > 0) setScore(holeScore - 1);
             };
 
             pDiv.appendChild(controlRow);
@@ -601,6 +604,7 @@ export function openFinishModal() {
         const scoredCount = scoredHoles(me?.scores).length;
         const tooFew = tooFewForEighteenReason(holesSel.value, scoredCount);
         const text = [holesMismatchText(scoredCount, holesSel.value),
+            incompleteNineReason(holesSel.value, scoredCount),
             nine ? "Nine holes off an 18-hole tee won't count in your index." : '',
             tooFew ? "Fewer than 14 holes won't count as an 18." : ''].filter(Boolean).join(' ');
         warn.textContent = text;
@@ -1072,13 +1076,9 @@ export async function collectGpsBiasSample(fix) {
     try {
         const slug = courseSlugFor(AppState.currentRoundCourseName);
         if (!slug) return;
-        const holeIdx = AppState.currentHole - 1;
-        const teeName = AppState.currentRoundTee || UI.ocTeeSelect?.value;
-        const teeData = COURSE_DATA[AppState.currentRoundCourseName]?.[teeName] || {};
-        let physical = holeIdx + 1;
-        if (teeData.physicalHoles && teeData.physicalHoles[holeIdx]) physical = teeData.physicalHoles[holeIdx];
+        const physical = roundPhysicalHole(AppState, UI.ocTeeSelect?.value);
         const overlay = await loadCourseOverlay(slug);
-        const hole = overlay.holes[String(physical)];
+        const hole = overlay?.holes?.[physical];
         if (!hole?.green?.centre) return; // no mapped green: nothing to learn from
         if (!Array.isArray(AppState.gpsBiasSamples)) AppState.gpsBiasSamples = [];
         AppState.gpsBiasSamples.push({
@@ -1128,14 +1128,8 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
     }
     const holeIdx = AppState.currentHole - 1;
     const courseName = AppState.currentRoundCourseName;
-    const teeName = AppState.currentRoundTee || UI.ocTeeSelect?.value;
-    const teeData = COURSE_DATA[courseName]?.[teeName] || {};
-
     // 1. Identify physical hole number (1-27)
-    let physicalHole = holeIdx + 1; // Default fallback
-    if (teeData.physicalHoles && teeData.physicalHoles[holeIdx]) {
-        physicalHole = teeData.physicalHoles[holeIdx];
-    }
+    const physicalHole = roundPhysicalHole(AppState, UI.ocTeeSelect?.value);
 
     // 2. The green for that physical hole: Keperra's table, else the course
     // file (decision 14: Surveyor mode and its pinned greens are gone).
@@ -1742,6 +1736,11 @@ export function bindHoleNav() {
         });
     }
     const more = document.getElementById('btn-oc-more');
+    const home = document.getElementById('btn-oc-home');
+    if (home) home.onclick = () => {
+        closeMoreSheet();
+        switchTab('tab-whs');
+    };
     const sheet = document.getElementById('oc-more-sheet');
     if (more && sheet) {
         more.replaceWith(more.cloneNode(true));
@@ -1811,11 +1810,19 @@ export function bindHoleNav() {
         parSelect = document.getElementById('oc-par-select');
         parSelect.addEventListener('change', (e) => {
             const val = parseInt(e.target.value) || 4;
-            const holeIdx = AppState.currentHole - 1;
+            const h = AppState.currentHole;
             if (AppState.currentCoursePars) {
-                AppState.currentCoursePars[holeIdx] = val;
-                const ph = document.getElementById('oc-par-display');
-                if (ph) ph.textContent = `Par ${val}`;
+                mutateList('currentCoursePars', pars => { pars[h - 1] = val; });
+                // Par applies to the whole group. Only recalculate automatic GIRs.
+                mutateList('liveRoundGroups', players => {
+                    players.forEach((player, i) => {
+                        const stats = player.simpleStats?.[h];
+                        if (!stats?.girAuto) return;
+                        players[i] = { ...player, simpleStats: { ...player.simpleStats, [h]: { ...stats } } };
+                        syncDerivedGir(players[i]);
+                    });
+                });
+                loadHole(); // Refresh each golfer's Par button, points and stats.
             }
         });
     }
@@ -2035,8 +2042,10 @@ async function saveRoundToDatabase() {
                 ? 18 : holesPlayed;
             const pStrokeIndex = pHoles === holesPlayed ? strokeIndex : getStrokeIndex(teeData, pHoles);
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
-            const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
+            const reason = blockedReason || nineOnEighteenReason(pHoles, par)
                 || tooFewForEighteenReason(pHoles, played.length);
+            const partialNine = incompleteNineReason(pHoles, played.length);
+            const notCountingReason = [partialNine, reason].filter(Boolean).join(' ');
             if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
             // The route can wrap at a late start, but score keys remain the
@@ -2072,7 +2081,9 @@ async function saveRoundToDatabase() {
             // WHS: a hole of an 18 that wasn't played counts as net par, two
             // Stableford points (a 14-17 hole round still counts as an 18).
             const parPlayed = parForHolesPlayed(par, pHoles, played);
-            const adjustedGross = blockedReason
+            // A partial nine has no nine-hole AGS. Use the strokes recorded
+            // when available (Firestore requires a positive score).
+            const adjustedGross = blockedReason || (partialNine && totalGross > 0)
                 ? totalGross
                 : convertStablefordToAGS(totalStableford + unplayedNetParPoints(pHoles, played.length),
                     p.dailyHandicap, parPlayed, pHoles);
@@ -2631,22 +2642,24 @@ export function bindReviewModal() {
 
             UI.reviewContent.innerHTML = '';
 
+            const reviewHoles = AppState.currentRoundHoles || 9;
+            const reviewSI = getStrokeIndex(teeData, reviewHoles);
+            const reviewPar = parForHolesPlayed(par, reviewHoles);
             AppState.liveRoundGroups.forEach(p => {
                 let totalGross = 0;
                 let totalStableford = 0;
                 const holeRows = [];
                 const pShots = allRoundShots.filter(s => s.uid === p.uid);
 
-                const reviewHoles = AppState.currentRoundHoles || 9;
+                const canScore = teeData.pars && reviewSI && !scoringUnavailableReason(reviewSI, p.dailyHandicap);
                 for (let h = 1; h <= reviewHoles; h++) {
                     const gross = p.scores[h] || 0;
                     totalGross += gross;
 
                     const holeIdx = h - 1;
-                    const hPar = (teeData.pars && teeData.pars[holeIdx]) || AppState.currentCoursePars[holeIdx] || 4;
+                    const hPar = AppState.currentCoursePars?.[holeIdx] || teeData.pars?.[holeIdx] || 4;
                     let hPts = null;
-                    const reviewSI = getStrokeIndex(teeData, reviewHoles);
-                    if (teeData.pars && reviewSI && !scoringUnavailableReason(reviewSI, p.dailyHandicap)) {
+                    if (canScore) {
                         const hSI = reviewSI[holeIdx];
                         if (hPar && hSI && gross > 0) {
                             hPts = calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, reviewHoles);
@@ -2665,7 +2678,9 @@ export function bindReviewModal() {
                         </tr>`);
                 }
 
-                const ags = convertStablefordToAGS(totalStableford, p.dailyHandicap, par, reviewHoles);
+                const ags = canScore && !incompleteNineReason(reviewHoles, scoredHoles(p.scores).length)
+                    ? convertStablefordToAGS(totalStableford, p.dailyHandicap, reviewPar, reviewHoles)
+                    : totalGross;
 
                 const playerCard = document.createElement('div');
                 playerCard.className = 'card';
@@ -2693,7 +2708,7 @@ export function bindReviewModal() {
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pts</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${totalStableford}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${canScore ? totalStableford : '—'}</div>
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">AGS</div>

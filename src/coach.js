@@ -1,4 +1,5 @@
 import { gaScoreRecord, nineHoleStatus } from './ga-score-record.js';
+import { roundForDisplay } from './finish-holes.js';
 import { userErrorMessage } from './user-messages.js';
 // ==========================================
 // coach.js
@@ -335,7 +336,8 @@ export function bindCoachDashboard() {
             roundsSnap.forEach(d => sourceRounds.push({ ...d.data(), id: d.id }));
             const record = gaScoreRecord(sourceRounds);
             let putts = [], fwy = [], gir = [], diffs = record.completed.slice(0, 10).map(r => r.diff);
-            sourceRounds.slice(0, 10).forEach(r => {
+            sourceRounds.slice(0, 10).forEach(source => {
+                const r = roundForDisplay(source);
                 const diffNum = roundDifferential(r, athleteHI);          // F-6
                 const number = diffNum === null ? '--' : formatHandicap(diffNum);
                 const diff = number + (r.holesPlayed === 9 ? `<small>${escapeHtml(nineHoleStatus(r, record))}</small>` : '');
