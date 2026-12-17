@@ -68,7 +68,8 @@ export const STRATEGIES = {
 };
 const SUGGESTED = Object.keys(STRATEGIES);
 
-let _periods = null; // cached copy of users/{uid}.strategyPeriods
+let confirmed = null; // { uid, periods } for the last loaded or acknowledged history
+const saving = new Set();
 
 /**
  * The strategy period covering today (latest-starting wins). Loads and caches
@@ -94,18 +95,43 @@ export async function getActiveStrategy() {
 async function loadPeriods() {
     const uid = auth.currentUser?.uid;
     if (!uid) return [];
-    if (_periods) return _periods;
+    if (confirmed?.uid === uid) return confirmed.periods;
     const snap = await getDoc(doc(db, 'users', uid));
-    _periods = (snap.exists() && Array.isArray(snap.data().strategyPeriods))
-        ? snap.data().strategyPeriods : [];
-    return _periods;
+    if (auth.currentUser?.uid !== uid) return [];
+    // Another read or acknowledged edit can finish while this read is pending.
+    if (confirmed?.uid !== uid) {
+        const periods = snap.exists() ? snap.data().strategyPeriods : null;
+        confirmed = { uid, periods: Array.isArray(periods) ? periods : [] };
+    }
+    return confirmed.periods;
 }
 
-async function savePeriods(periods) {
-    const uid = auth.currentUser?.uid;
-    if (!uid) return;
-    _periods = periods;
-    await updateDoc(doc(db, 'users', uid), { strategyPeriods: periods });
+function setSaveControls(disabled) {
+    for (const button of document.querySelectorAll('#btn-add-strategy-period, #strategy-periods-list button')) {
+        button.disabled = disabled;
+    }
+}
+
+async function savePeriods(uid, change) {
+    if (!uid || auth.currentUser?.uid !== uid || saving.has(uid)) return;
+    saving.add(uid);
+    setSaveControls(true);
+    const status = document.getElementById('strategy-save-status');
+    if (status) status.textContent = 'Waiting for save confirmation.';
+    try {
+        const periods = change(await loadPeriods());
+        if (auth.currentUser?.uid !== uid) return;
+        await updateDoc(doc(db, 'users', uid), { strategyPeriods: periods });
+        if (auth.currentUser?.uid !== uid) return;
+        confirmed = { uid, periods };
+        if (status) status.textContent = 'Strategy saved.';
+    } catch {
+        if (status && auth.currentUser?.uid === uid) status.textContent = 'Could not save the strategy change. Please try again.';
+    } finally {
+        saving.delete(uid);
+        if (auth.currentUser?.uid === uid) setSaveControls(false);
+    }
+    if (auth.currentUser?.uid === uid && confirmed?.uid === uid) await render();
 }
 
 /**
@@ -137,16 +163,19 @@ async function render() {
     const tableEl = document.getElementById('strategy-comparison');
     if (!listEl || !tableEl) return;
 
+    const uid = auth.currentUser?.uid;
     const periods = await loadPeriods();
+    if (auth.currentUser?.uid !== uid) return;
     renderBanner(periods);
     if (!periods.length) {
+        setSaveControls(saving.has(uid));
         listEl.innerHTML = '<p style="color:var(--text-muted);">No strategy periods yet — start one below and every round from that date counts toward it.</p>';
         tableEl.innerHTML = '';
         return;
     }
 
     listEl.innerHTML = '';
-    periods.forEach((p, i) => {
+    periods.forEach(p => {
         const row = document.createElement('div');
         row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #f1f5f9; font-size:0.9rem;';
         const label = document.createElement('span');
@@ -162,8 +191,7 @@ async function render() {
                 // The player's day, not the UTC one (F-10): before 10am AEST this
                 // used to end the period YESTERDAY, dropping that morning's
                 // round out of the strategy it was played under.
-                const copy = periods.map((x, j) => j === i ? { ...x, end: localToday() } : x);
-                await savePeriods(copy); render();
+                await savePeriods(uid, current => current.map(x => x === p ? { ...x, end: localToday() } : x));
             });
             btns.appendChild(endBtn);
         }
@@ -173,12 +201,13 @@ async function render() {
         delBtn.style.cssText = 'color:var(--danger); padding:2px 8px;';
         delBtn.addEventListener('click', async () => {
             if (!confirm(`Delete the "${p.name}" period? (Rounds are untouched.)`)) return;
-            await savePeriods(periods.filter((_, j) => j !== i)); render();
+            await savePeriods(uid, current => current.filter(x => x !== p));
         });
         btns.appendChild(delBtn);
         row.appendChild(btns);
         listEl.appendChild(row);
     });
+    setSaveControls(saving.has(uid));
 
     const rows = computeStrategyComparison(AppState.currentRounds, periods);
     tableEl.innerHTML = `
@@ -214,9 +243,7 @@ export function initStrategy() {
         const start = document.getElementById('strategy-start-date')?.value;
         const name = sel === 'Custom' ? custom : sel;
         if (!name || !start) { alert('Pick a strategy name and a start date.'); return; }
-        const periods = [...await loadPeriods(), { name, start, end: null }];
-        await savePeriods(periods);
-        render();
+        await savePeriods(auth.currentUser?.uid, current => [...current, { name, start, end: null }]);
     });
 
     // Banner "Manage" → the Strategy Periods section on Insights.
