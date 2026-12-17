@@ -1,3 +1,4 @@
+import { holeLabelNumbers } from './round-hole-order.js';
 import { categoryForRating } from './handicap-category.js';
 // ==========================================
 // app.js
@@ -319,8 +320,8 @@ export function bindWHSForm() {
             // Switch hole grid to exactly the number of holes (9 or 18)
             holeGrid.style.gridTemplateColumns = `repeat(${Math.min(9, teeData.pars.length)}, 1fr)`;
 
+            const labels = holeLabelNumbers(teeData.pars.length, teeData.physicalHoles);
             teeData.pars.forEach((p, i) => {
-                const idx = i + 1;
                 // `[]` is truthy — this printed "Iundefined" on a tee with no
                 // published stroke index (F-9).
                 const gridSI = getStrokeIndex(teeData, teeData.pars.length);
@@ -329,7 +330,7 @@ export function bindWHSForm() {
                 const div = document.createElement('div');
                 div.style.textAlign = 'center';
                 div.innerHTML = `
-                    <div style="font-size:0.75rem; color:#64748b; font-weight:bold;">H${idx}</div>
+                    <div style="font-size:0.75rem; color:#64748b; font-weight:bold;">H${labels[i]}</div>
                     <div style="font-size:0.7rem; color:#94a3b8; margin-bottom:2px;">P${p} I${indexVal}</div>
                     <input type="number" class="hole-score-input" data-idx="${i}" min="1" max="15" 
                            style="width:100%; padding:8px 4px; text-align:center; box-sizing:border-box;">

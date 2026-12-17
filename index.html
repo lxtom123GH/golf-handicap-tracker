@@ -558,6 +558,12 @@
                 <button type="button" id="play-setting-rotate" class="play-setting-toggle" role="switch" aria-checked="false">
                     <span>Rotate map<small>Tee at bottom, green at top</small></span><strong>Off</strong>
                 </button>
+                <!-- The strip's Fast switch is hidden on the map (no room beside ⋯ and ⚙); this is the same switch. -->
+                <button type="button" id="play-setting-fast-card" class="play-setting-toggle" data-fast-card-toggle
+                    aria-pressed="false">
+                    <span>Fast card<small>Score, distance and side game only</small></span><strong
+                        data-fast-card-state>Off</strong>
+                </button>
             </section>            <div id="oc-exit-bar" class="oc-strip hidden">
                 <button type="button" id="btn-oc-hole-strip" class="oc-strip-hole" aria-expanded="false"
                     aria-controls="hole-jumper-container" title="Jump to a hole">
@@ -566,6 +572,10 @@
                 </button>
                 <span id="oc-exit-course-label" class="oc-strip-course">Round In Progress</span>
                 <span id="oc-strip-gps" class="oc-strip-gps hidden" aria-label="Distance to centre of green"></span>
+                <!-- Fast card: score, distance and side game only (src/fast-card.js). -->
+                <button type="button" id="btn-oc-fast-card" class="oc-strip-fast" data-fast-card-toggle
+                    aria-pressed="false" title="Fast card: score, distance and side game only">⚡ Fast <span
+                        data-fast-card-state>Off</span></button>
                 <button type="button" id="btn-oc-more" class="oc-strip-more" aria-expanded="false"
                     aria-controls="oc-more-sheet" aria-label="More round options">⋯</button>
             </div>
@@ -832,8 +842,13 @@
                         <option value="skins">💰 Skins (net, carryover)</option>
                         <option value="matchplay">⚔️ Match Play (net, 2 players)</option>
                         <option value="nassau">🎩 Nassau (net, 2 players)</option>
+                        <option value="bbb">🎯 Bingo Bango Bongo (3 pts/hole)</option>
                     </select>
                 </div>
+
+                <button type="button" id="btn-oc-setup-fast-card" class="btn btn-secondary oc-setup-fast"
+                    data-fast-card-toggle aria-pressed="false">⚡ Fast card (score, distance, side game only):
+                    <span data-fast-card-state>Off</span></button>
 
                 <button type="button" id="btn-oc-start" class="btn btn-primary"
                     style="width:100%; font-size:1.2rem; padding:15px; margin-top:10px;">Start Round &rarr;</button>
@@ -893,6 +908,9 @@
                         </button>
                     </div>
                 </div>
+
+                <!-- Fast card only: a copy of #oc-side-game-panel (src/fast-card.js). -->
+                <div id="oc-fast-standings" class="oc-fast-standings hidden" aria-live="polite"></div>
 
                 <!-- GPS Widget -->
                 <!-- The GPS pill shows centre, front, and back distances; tapping opens the larger view. -->
@@ -1010,7 +1028,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <!-- Side-game standings (Skins / Match Play / Nassau) — card-render.js -->
+                    <!-- Side-game standings — card-render.js -->
                     <div id="oc-side-game-panel" class="card hidden" style="margin-top:12px; padding:15px;"></div>
                 </div>
 
@@ -2979,7 +2997,7 @@
             <footer><span><span id="big-mode">fixed</span> · Tap anywhere to close</span><button type="button">Back</button></footer>
         </div>
         <script type="module" src="/src/app-v4.js"></script>
-        <script>
+        <script type="module">
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', () => {
                     navigator.serviceWorker.register('/sw.js').then((registration) => {

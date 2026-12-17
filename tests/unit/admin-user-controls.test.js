@@ -45,11 +45,22 @@ describe('admin user control labels and existing handlers', () => {
         expect(inputs[0].checked).toBe(false);
         expect(inputs[1].checked).toBe(true);
         expect(inputs[2].value).toBe('700');
-        expect(inputs.map(el => el.getAttribute('onchange'))).toEqual([
-            "toggleUserApproval('test-pending', this.checked)",
-            "toggleCoachRole('test-pending', this.checked)",
-            "setVideoQuota('test-pending', this.value)",
-        ]);
+    });
+
+    it('passes quoted document IDs as data to each control', async () => {
+        const id = "O'Neil & <test>";
+        mocks.users[0].id = id;
+        await window.refreshAdminDashboard();
+        const handlers = ['toggleUserApproval', 'toggleCoachRole', 'setVideoQuota'];
+        const inputs = document.querySelectorAll('input');
+        expect(inputs).toHaveLength(3);
+        expect(document.querySelector('[onchange]')).toBeNull();
+        handlers.forEach((name, i) => {
+            const spy = vi.spyOn(window, name).mockImplementation(() => {});
+            inputs[i].dispatchEvent(new Event('change'));
+            expect(spy).toHaveBeenCalledWith(id, [false, true, '700'][i]);
+            spy.mockRestore();
+        });
     });
 
     it('escapes names in text and attribute contexts', async () => {
@@ -69,6 +80,9 @@ describe('admin user control labels and existing handlers', () => {
         window.currentUserIsAdmin = true;
         await window.toggleUserApproval('test-pending', true);
         expect(mocks.updateDoc).toHaveBeenCalledWith(
-            { collection: 'users', id: 'test-pending' }, { isApproved: true });
+            { collection: 'users', id: 'test-pending' }, { isApproved: true, approvalRevoked: false });
+        await window.toggleUserApproval('test-pending', false);
+        expect(mocks.updateDoc).toHaveBeenLastCalledWith(
+            { collection: 'users', id: 'test-pending' }, { isApproved: false, approvalRevoked: true });
     });
 });

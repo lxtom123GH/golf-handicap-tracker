@@ -15,12 +15,19 @@
 //   untouched passthrough — caching an API response here would be a lie.
 
 const CACHE_NAME = 'golf-app-v7.1.0-shell';
-function validShellResponse(path, res) {
+// A missing file can be rewritten to a successful HTML response. Only
+// accept the expected media type, including when reading older cache entries.
+function validResponse(path, res) {
+    if (!res?.ok || res.type !== 'basic') return false;
     const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const validType = path === '/' ? mime === 'text/html'
-        : path.endsWith('.css') ? mime === 'text/css'
-        : ['text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript'].includes(mime);
-    return res.ok && res.type === 'basic' && validType;
+    if (path === '/') return mime === 'text/html';
+    if (path === '/manifest.json' && mime === 'application/manifest+json') return true;
+    if (path.endsWith('.json')) return mime === 'application/json';
+    if (/\.(?:png|jpe?g|webp|gif|svg|ico|avif)$/.test(path)) return mime.startsWith('image/');
+    if (path.startsWith('/courses/')) return false;
+    if (path.endsWith('.css')) return mime === 'text/css';
+    return path.endsWith('.js') &&
+        ['text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript'].includes(mime);
 }
 
 // This classic worker runs outside the Vite bundle. Keep in sync with
@@ -70,7 +77,7 @@ const PRECACHE = ['/', '/manifest.json', '/favicon.ico'];
 // asset before replacing the shell, preserving the previous shell on failure.
 async function prepareOfflineShell() {
     const response = await fetch('/offline-shell.json', { cache: 'no-store', redirect: 'error' });
-    if (!response.ok || response.type !== 'basic') throw new Error('Offline build manifest unavailable');
+    if (!validResponse('/offline-shell.json', response)) throw new Error('Offline build manifest unavailable');
     const assets = await response.json();
     if (!Array.isArray(assets) || assets.length === 0 ||
         !assets.every(path => typeof path === 'string' && /^\/assets\/[\w.-]+\.(?:js|css)$/.test(path))) {
@@ -79,7 +86,7 @@ async function prepareOfflineShell() {
     const paths = ['/', ...new Set(assets)];
     const responses = await Promise.all(paths.map(async path => {
         const res = await fetch(path, { cache: 'no-store', redirect: 'error' });
-        if (!validShellResponse(path, res)) {
+        if (!validResponse(path, res)) {
             throw new Error(`Invalid offline shell response: ${path}`);
         }
         return res;
@@ -90,7 +97,10 @@ async function prepareOfflineShell() {
     await Promise.all(paths.slice(1).map((path, i) => cache.put(path, responses[i + 1])));
     await cache.put('/', responses[0]);
     // Optional icons must not stop a complete app shell from activating.
-    await Promise.allSettled(PRECACHE.filter(path => path !== '/').map(path => cache.add(path)));
+    await Promise.allSettled(PRECACHE.filter(path => path !== '/').map(async path => {
+        const res = await fetch(path);
+        if (validResponse(path, res)) await cache.put(path, res);
+    }));
 }
 
 self.addEventListener('install', (event) => {
@@ -128,13 +138,16 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(req)
                 .then(res => {
-                    if (res.ok && res.type === 'basic') {
+                    if (validResponse('/', res)) {
                         const copy = res.clone();
                         caches.open(CACHE_NAME).then(c => c.put('/', copy));
                     }
                     return res;
                 })
-                .catch(() => caches.match('/'))
+                .catch(async () => {
+                    const shell = await caches.match('/');
+                    return validResponse('/', shell) ? shell : undefined;
+                })
         );
         return;
     }
@@ -179,9 +192,9 @@ self.addEventListener('fetch', (event) => {
         const publicBuildAsset = /^\/assets\/[\w.-]+\.(?:js|css)$/.test(url.pathname);
         event.respondWith(
             caches.match(req, { ignoreVary: publicBuildAsset }).then(async hit => {
-                if (hit && (!publicBuildAsset || validShellResponse(url.pathname, hit))) return hit;
+                if (validResponse(url.pathname, hit)) return hit;
                 const res = await fetch(req);
-                if (res.ok && (!publicBuildAsset || validShellResponse(url.pathname, res))) {
+                if (validResponse(url.pathname, res)) {
                     const copy = res.clone();
                     caches.open(CACHE_NAME).then(c => c.put(req, copy));
                 }

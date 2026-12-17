@@ -3,8 +3,10 @@
 // Live Round Tracking & Shot UI Engine
 // ==========================================
 import { db, auth } from './firebase-config.js';
-import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, updateDoc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
+import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
+import { saveRoundAudio } from './round-edits.js';
 import { AppState, mutateList } from './state.js';
+import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI, switchTab } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
@@ -12,7 +14,7 @@ import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS
 import { httpsCallable } from "firebase/functions";
 import { functions } from './firebase-config.js';
 import { AudioService } from './services/audioService.js';
-import { escapeHtml } from './escape.js';
+import { escapeHtml, safeNum } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { computeMilestones, computeTiger5, holeStatsSanity, computePuttDiagnostics } from './insights.js';
 import { derivedGir, girOf, fairwayHit, roundPhysicalHole } from './play-mode.js';
@@ -25,16 +27,17 @@ import { makeFrame, toFrame, fromFrame } from './geo.js';
 import { greenTargetsFromPlayer } from './green-targets.js';
 import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from './big-numbers.js';
 
-import { updateLiveLeaderboard, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
+import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
 import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
-import { localToday, parseLocalDate } from './dates.js';
+import { localToday } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, incompleteNineReason, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
-import { holeOrder, holePosition, nextHole, previousHole } from './round-hole-order.js';
+import { liveHoleNumber } from './live-hole-number.js';
+import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
 
 /**
@@ -47,7 +50,7 @@ export function initOnCourse() {
         if (!isGpsWatchActive()) {
             _gpsWarm = false;
             _gpsGoodFixes = 0;
-            updateBigNumbersView({ physicalHole: roundPhysicalHole(AppState),
+            updateBigNumbersView({ physicalHole: liveHoleNumber(),
                 par: AppState.currentCoursePars[AppState.currentHole - 1], warm: false });
             toggleGPS();
         }
@@ -74,6 +77,8 @@ export function initOnCourse() {
         return Promise.all([
             import('./modules/quick-start.js').then(m => m.initQuickStart()),
             import('./modules/play-mode.js').then(m => m.initPlayMode()),
+            // Owner 2026-12-13: Fast card — the stripped-down scoring screen.
+            import('./fast-card.js').then(m => m.initFastCard()),
         ]);
     }).catch(e => console.error('[OnCourse] setup binders failed:', e));
     bindReviewModal();
@@ -177,6 +182,7 @@ export function endRoundCleanup() {
     if (exitBar) exitBar.classList.add('hidden');
     const subNav = document.getElementById('oc-sub-nav');
     if (subNav) subNav.classList.add('hidden');
+    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-leaderboard')?.classList.add('hidden');
     const locker = document.getElementById('oc-locker-room');
     if (locker) {
         locker.classList.add('hidden');
@@ -216,6 +222,7 @@ export function endRoundCleanup() {
     AppState.currentRoundTee = null;
     AppState.currentRoundRatings = null;
     AppState.currentSideGame = null;
+    AppState.bbbAwards = undefined;
     AppState.currentRoundHoles = 9;
     AppState.currentTrackingMode = 'simple';
     AppState.currentShotData = {};
@@ -328,7 +335,9 @@ export function loadHole() {
         const parSelect = document.getElementById('oc-par-select');
         if (parSelect) parSelect.value = parForHole;
 
-        if (fh) fh.textContent = `Hole ${AppState.currentHole}`;
+        // The tee-sign number (Keperra North round hole 5 = "Hole 14"); the
+        // round itself stays keyed by the round hole.
+        if (fh) fh.textContent = `Hole ${liveHoleNumber()}`;
         if (ph) ph.textContent = parForHole > 0 ? `Par ${parForHole}` : `Par ?`;
         syncHoleNavLabels();
 
@@ -407,7 +416,7 @@ export function loadHole() {
             const girNow = derivedGir({ par: holePar, gross: holeScore, putts: p.simpleStats?.[AppState.currentHole]?.putts });
             nameRow.innerHTML = `
             <span class="oc-card-name">${escapeHtml(p.name)}</span>
-            <span class="oc-card-total">Gross: <span class="oc-card-num">${totalSoFar + holeScore}</span>${siList ? ` · Pts: <span class="oc-card-num">${ptsSoFar}</span>` : ''}</span>
+            <span class="oc-card-total">Gross: <span class="oc-card-num">${escapeHtml(totalSoFar + holeScore)}</span>${siList ? ` · Pts: <span class="oc-card-num">${ptsSoFar}</span>` : ''}</span>
             <span class="oc-card-gir">${girNow === true ? 'GIR ✓' : (girNow === false ? 'no GIR' : '')}</span>
             ${isPrimary && blockedReason ? `<span class="oc-card-grossonly" title="${escapeHtml(blockedReason)}">Gross only</span>` : ''}
         `;
@@ -423,7 +432,7 @@ export function loadHole() {
             <div class="oc-score-btns">
                 <button type="button" class="btn-grid-par" aria-label="Par · set score to ${holePar}">Par</button>
                 <button class="btn-grid-minus" aria-label="Decrease Score">−</button>
-                <span class="oc-score-value">${holeScore}</span>
+                <span class="oc-score-value">${escapeHtml(holeScore)}</span>
                 <button class="btn-grid-plus" aria-label="Increase Score">+</button>
             </div>
         `;
@@ -480,7 +489,7 @@ export function loadHole() {
             <button class="mini-stat mini-gir ${girSet === true ? 'active-gir' : (girSet === false ? 'active-miss' : '')}">🟢 GIR</button>
             <div class="oc-putts">
                 <button class="putt-minus" aria-label="Decrease Putts">−</button>
-                <span class="oc-putts-val">⛳ ${putts} P</span>
+                <span class="oc-putts-val">⛳ ${escapeHtml(putts)} P</span>
                 <button class="putt-plus" aria-label="Increase Putts">+</button>
             </div>
         `;
@@ -540,6 +549,7 @@ export function loadHole() {
             scoresContainer.appendChild(pDiv);
         });
 
+        if (AppState.currentSideGame === 'bbb') renderBbbChips(scoresContainer);
         renderCompPanel();
         updateLiveLeaderboard();
         // Play mode follows the hole (src/modules/play-mode.js).
@@ -772,7 +782,7 @@ export function openHoleEditor(holeNum) {
     // touched the toggle keeps the lie-derived mark (fwyAuto) in place.
     editorState = { score, putts, penalties: 0, fir, firStart: fir, gir };
 
-    document.getElementById('hole-editor-title').textContent = `Hole ${holeNum} Editor`;
+    document.getElementById('hole-editor-title').textContent = `Hole ${liveHoleNumber(holeNum)} Editor`;
     document.getElementById('editor-score-val').textContent = score;
     document.getElementById('editor-putts-val').textContent = putts;
     document.getElementById('editor-pen-val').textContent = 0;
@@ -1194,9 +1204,23 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
         // corrected one with a ≈ prefix — the widget above stays raw.
         const stripAcc = document.getElementById('oc-strip-gps');
         if (stripAcc) {
-            stripAcc.textContent = !_gpsWarm
-                ? 'GPS warming'
-                : `${stripSnapped ? '≈ ' : ''}${Math.round(stripDistM)}m` + (accuracy != null ? ` · ±${Math.round(accuracy)}` : '');
+            // ≈ and ` · ±N` sit in their own spans so Fast card CSS can drop
+            // them on narrow phones and the distance itself is never clipped.
+            // textContent stays `≈ 142m · ±6`.
+            if (!_gpsWarm) {
+                stripAcc.textContent = 'GPS warming';
+            } else {
+                const part = (cls, text) => {
+                    const s = document.createElement('span');
+                    s.className = cls;
+                    s.textContent = text;
+                    return s;
+                };
+                stripAcc.replaceChildren();
+                if (stripSnapped) stripAcc.append(part('oc-strip-gps-snap', '≈ '));
+                stripAcc.append(`${Math.round(stripDistM)}m`);
+                if (accuracy != null) stripAcc.append(part('oc-strip-gps-acc', ` · ±${Math.round(accuracy)}`));
+            }
             stripAcc.classList.remove('gps-acc-good', 'gps-acc-warn', 'gps-acc-bad');
             if (_gpsWarm && accuracy != null) {
                 if (accuracy <= GPS_POLICY.acceptNowM) stripAcc.classList.add('gps-acc-good');
@@ -1204,7 +1228,7 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
                 else stripAcc.classList.add('gps-acc-bad');
             }
         }
-        updateBigNumbersView({ physicalHole, par: AppState.currentCoursePars[holeIdx],
+        updateBigNumbersView({ physicalHole: liveHoleNumber(), par: AppState.currentCoursePars[holeIdx],
             frontM: distFront, middleM: distCenter, backM: distBack,
             accuracyM: accuracy, warm: _gpsWarm, mode: targets.mode });
 
@@ -1220,7 +1244,7 @@ function updateGPSDistances(lat, lon, accuracy = null, speedMps = null, fixAt = 
             accuracyM: (accuracy != null ? Math.round(accuracy) : null),
             speedMps: (speedMps != null ? speedMps : null),
             at: (fixAt != null ? fixAt : Date.now()) };
-        updateBigNumbersView({ physicalHole, par: AppState.currentCoursePars[holeIdx], warm: false });
+        updateBigNumbersView({ physicalHole: liveHoleNumber(), par: AppState.currentCoursePars[holeIdx], warm: false });
         // Mock fallback if no coordinates found
         if (UI.gpsMiddle) UI.gpsMiddle.textContent = "---m";
         if (UI.gpsFront) UI.gpsFront.textContent = "---m";
@@ -1421,7 +1445,7 @@ async function processVoiceQuery(text) {
     UI.rulesResponseContent.textContent = "Consulting Rules AI for: \"" + text + "\"...";
 
     const mockAns = await queryRulesAI(text);
-    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${mockAns}`;
+    UI.rulesResponseContent.innerHTML = `<strong>Rule Clarification:</strong> ${escapeHtml(mockAns)}`;
 }
 
 /**
@@ -1582,7 +1606,7 @@ async function uploadRecordedDiary() {
             const docId = `${AppState.activeRoundId}_${auth.currentUser.uid}`;
             const roundRef = doc(db, "whs_rounds", docId);
             try {
-                await updateDoc(roundRef, { audioUrl: url });
+                await saveRoundAudio(roundRef, url);
                 console.log("[Data Handshake] audioUrl saved to Firestore:", docId);
             } catch (err) {
                 console.warn("[Data Handshake] Failed to update round doc with audioUrl:", err);
@@ -1621,6 +1645,12 @@ async function uploadRecordedDiary() {
  * the swipe's synthetic click).
  * @returns {void}
  */
+/** Tee-sign number of the current round hole (round hole if unmapped). */
+export function currentPhysicalHole() {
+    const tee = COURSE_DATA[AppState.currentRoundCourseName]?.[AppState.currentRoundTee];
+    return physicalHoleNumber(tee?.physicalHoles, AppState.currentHole);
+}
+
 export function syncHoleNavLabels() {
     const prev = document.getElementById('btn-oc-prev-hole');
     const next = document.getElementById('btn-oc-next-hole');
@@ -1659,7 +1689,7 @@ export function bindHoleNav() {
             const anyScore = AppState.liveRoundGroups.some(p => (p.scores?.[AppState.currentHole] || 0) > 0);
             const following = nextHole(AppState.currentHole, AppState.currentRoundHoles || 9, AppState.currentRoundStartHole || 1);
             if (!anyScore && AppState.liveRoundGroups.length > 0
-                && !confirm(`No score entered for hole ${AppState.currentHole} — ${following === null ? 'finish' : 'move on'} anyway?`)) {
+                && !confirm(`No score entered for hole ${liveHoleNumber()} — ${following === null ? 'finish' : 'move on'} anyway?`)) {
                 return;
             }
             if (following !== null) {
@@ -1969,21 +1999,10 @@ async function saveRoundToDatabase() {
             : resolveRoundRatings(courseName, teeName);
     const teeData = COURSE_DATA[courseName]?.[teeName] || {};
 
-    // Helper for defensive serialization: deep clone & strip non-serializable objects (DOM/Functions)
-    const safeSerialize = (obj) => {
-        try {
-            return JSON.parse(JSON.stringify(obj, (key, value) => {
-                if (value instanceof HTMLElement || (value && typeof value === 'object' && value.nodeType)) return undefined;
-                if (typeof value === 'undefined') return null;
-                return value;
-            }));
-        } catch (e) {
-            console.warn("Serialization warning:", e);
-            return null;
-        }
-    };
-
     const save = { roundId: AppState.activeRoundId, pending: 0, refusals: [], backupKey: null };
+    // Awards can precede a stroke or be the only entry on a hole.
+    const sideGameData = AppState.currentSideGame === 'bbb'
+        ? { sideGame: 'bbb', bbbAwards: AppState.bbbAwards || {} } : {};
     const writes = [];
     // F-5: whs_rounds allows a create only for your OWN uid
     // (firestore.rules:315-318), and this loop writes one document per player
@@ -2096,35 +2115,15 @@ async function saveRoundToDatabase() {
                     putts: (p.simpleStats && p.simpleStats[h] && Number(p.simpleStats[h].putts)) || 0
                 }));
 
-            const payload = safeSerialize({
-                uid: p.uid,
-                holeScores,
-                course: AppState.currentRoundCourseName + ` (${pHoles}H)`,
+            const myUid = auth.currentUser?.uid || AppState.currentUser?.uid;
+            const payload = buildOnCourseRound({
+                p, myUid, holeScores, sideGameData,
                 courseName: AppState.currentRoundCourseName,
-                rating: cr,
-                slope: sr,
-                par: par,
-                adjustedGross: adjustedGross,
-                notCounting: !counting || !!notCountingReason,
-                notCountingReason: notCountingReason || null,
-                totalGross: totalGross,
-                totalScore: totalGross,
-                totalStableford: blockedReason ? null : totalStableford,
-                dailyHandicap: p.dailyHandicap,
-                isLiveTracked: true,
-                liveRoundsMode: AppState.currentTrackingMode,
-                // 9 or 18 — drives the WHS 9→18 expected-score scaling in
-                // calculateIndex (BL-UX-07). The rating/slope above are true
-                // 9-hole values when a nine was played.
-                holesPlayed: pHoles,
-                stats: { putts: sumPutts, gir: sumGIR, fwy: sumFwy },
-                totalPutts: sumPutts
+                trackingMode: AppState.currentTrackingMode,
+                roundDate: AppState.currentRoundDate,
+                cr, sr, par, pHoles, adjustedGross, counting, notCountingReason,
+                totalGross, totalStableford, blockedReason, sumPutts, sumGIR, sumFwy,
             });
-            // Inject date AFTER serialization to preserve sentinel/Date object.
-            // The picked day becomes LOCAL midnight (F-7): new Date('2026-09-11')
-            // is UTC midnight, which renders back as the previous day west of
-            // Greenwich and as 10am here.
-            payload.date = parseLocalDate(AppState.currentRoundDate) || serverTimestamp();
 
             // Personal-best chips for the Locker Room (self only), computed
             // against the pre-save history so this round can beat its records.
@@ -2160,18 +2159,8 @@ async function saveRoundToDatabase() {
             // v6.15.0: predictable ID format {roundId}_{uid} allows later updates
             // (e.g. audioUrl) and makes the write idempotent across retries.
             const docId = `${AppState.activeRoundId}_${p.uid}`;
-            const myUid = auth.currentUser?.uid || AppState.currentUser?.uid;
             const isSelf = p.uid === myUid;
             const isMyGuest = isGuestId(p.uid);
-
-            if (isMyGuest) {
-                // A guest is a golfer YOU own, so their card counts toward a
-                // handicap the same way yours does. `guestOwnerUid` is what the
-                // security rule checks against the guest document; without it
-                // the write is refused, which is the correct outcome for a guest
-                // somebody else owns.
-                payload.guestOwnerUid = myUid;
-            }
 
             if (isSelf || isMyGuest || canWriteForOthers) {
                 const label = isSelf ? 'your round' : `${p.name || (isMyGuest ? 'your guest' : 'a playing partner')}'s round`;
@@ -2249,6 +2238,7 @@ async function saveRoundToDatabase() {
         date: new Date().toISOString(),
         course: AppState.currentRoundCourseName,
         players: safeSerialize(AppState.liveRoundGroups),
+        ...sideGameData,
         // The legacy backup flag is optimistic. A refusal corrects this copy.
         synced: navigator.onLine !== false && !save.refusals.length
     });
@@ -2475,8 +2465,8 @@ export async function runStatAnalysis() {
                 3s: ${payload.par3Avg !== null ? payload.par3Avg.toFixed(1) : 'N/A'} |
                 4s: ${payload.par4Avg !== null ? payload.par4Avg.toFixed(1) : 'N/A'} |
                 5s: ${payload.par5Avg !== null ? payload.par5Avg.toFixed(1) : 'N/A'}</p>
-            <p><strong>Primary Shape:</strong> ${payload.shotShapeTendency || 'None Recorded'}</p>
-            <p><strong>Total Penalties:</strong> ${payload.penalties}</p>
+            <p><strong>Primary Shape:</strong> ${escapeHtml(payload.shotShapeTendency || 'None Recorded')}</p>
+            <p><strong>Total Penalties:</strong> ${safeNum(payload.penalties)}</p>
             ${puttDiag ? `<p><strong>Putting:</strong> ${puttDiag.onLinePct !== null ? puttDiag.onLinePct + '% started on line' : ''}${puttDiag.onLinePct !== null && puttDiag.goodReadPct !== null ? ' · ' : ''}${puttDiag.goodReadPct !== null ? puttDiag.goodReadPct + '% good reads' : ''}${puttDiag.verdict === 'stroke' ? ' → work the stroke, the reads are there' : puttDiag.verdict === 'read' ? ' → work green-reading, the stroke is there' : ''}</p>` : ''}
         </div>
     `;
@@ -2515,9 +2505,11 @@ export async function runStatAnalysis() {
  * Lightweight, zero-dependency Markdown-lite renderer.
  * Converts headers, bold text, and line breaks into safe HTML.
  */
-function renderMarkdownLite(text) {
+export function renderMarkdownLite(text) {
     if (!text) return '';
-    return text
+    // Escape BEFORE the markdown regexes (BL-4.17): the AI answer and any
+    // echoed shot data must never reach innerHTML as raw markup.
+    return escapeHtml(text)
         .replace(/^### (.+)$/gm, '<h3 style="margin:12px 0 4px; color:var(--primary-color);">$1</h3>')
         .replace(/^## (.+)$/gm, '<h2 style="margin:14px 0 4px;">$1</h2>')
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -2621,7 +2613,7 @@ function bindPenaltyModal() {
 /* MOVED TO MODULE: showToast */
 
 
-function bindReviewModal() {
+export function bindReviewModal() {
     if (UI.btnOcReviewRound) {
         UI.btnOcReviewRound.addEventListener('click', async () => {
             if (!UI.reviewRoundModal || !UI.reviewContent) return;
@@ -2678,11 +2670,11 @@ function bindReviewModal() {
                     const vsPar = gross > 0 ? gross - hPar : null;
                     holeRows.push(`
                         <tr style="${gross === 0 ? 'background:#fef2f2;' : (vsPar <= -1 ? 'background:#f0fdf4;' : (vsPar >= 2 ? 'background:#fff7ed;' : ''))}">
-                            <td>${h}</td><td>${hPar}</td>
-                            <td style="font-weight:700;">${gross || '—'}</td>
+                            <td>${liveHoleNumber(h)}</td><td>${escapeHtml(hPar)}</td>
+                            <td style="font-weight:700;">${gross ? escapeHtml(gross) : '—'}</td>
                             <td>${vsPar === null ? '' : (vsPar === 0 ? 'E' : (vsPar > 0 ? '+' + vsPar : vsPar))}</td>
                             <td>${hPts === null ? '' : hPts}</td>
-                            <td>${putts || ''}</td>
+                            <td>${safeNum(putts || null, '')}</td>
                         </tr>`);
                 }
 
@@ -2699,7 +2691,7 @@ function bindReviewModal() {
                     shotsHtml = `<details style="margin-top:10px; border-top:1px solid #f1f5f9; padding-top:10px;">
                         <summary style="cursor:pointer; font-size:0.85rem; color:var(--secondary-color); font-weight:600;">View Shot History (${pShots.length})</summary>
                         <div style="font-size:0.8rem; margin-top:8px; color:#475569;">
-                            ${pShots.map(s => `<div>H${s.hole} S${s.shotNumber}: ${s.club || 'Club'} → ${s.outcome || 'Result'}</div>`).join('')}
+                            ${pShots.map(s => `<div>H${safeNum(liveHoleNumber(s.hole), '?')} S${safeNum(s.shotNumber, '?')}: ${escapeHtml(s.club || 'Club')} → ${escapeHtml(s.outcome || 'Result')}</div>`).join('')}
                         </div>
                     </details>`;
                 }
@@ -2707,12 +2699,12 @@ function bindReviewModal() {
                 playerCard.innerHTML = `
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                         <strong style="font-size:1.15rem; color:var(--primary-color);">${escapeHtml(p.name)}</strong>
-                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${p.dailyHandicap}</span>
+                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${safeNum(p.dailyHandicap, '--')}</span>
                     </div>
                     <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; text-align:center; background:#f8fafc; padding:10px; border-radius:8px;">
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Gross</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:#1e293b;">${totalGross}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:#1e293b;">${escapeHtml(totalGross)}</div>
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pts</div>
@@ -2720,7 +2712,7 @@ function bindReviewModal() {
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">AGS</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${ags || totalGross}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${escapeHtml(ags || totalGross)}</div>
                         </div>
                     </div>
                     <table class="leaderboard-table" style="width:100%; font-size:0.8rem; margin-top:12px;">
@@ -2756,7 +2748,7 @@ function renderCompPanel() {
     panel.classList.remove('hidden');
 
     const holeLabel = document.getElementById('oc-comp-panel-hole');
-    if (holeLabel) holeLabel.textContent = `(Hole ${AppState.currentHole})`;
+    if (holeLabel) holeLabel.textContent = `(Hole ${liveHoleNumber()})`;
 
     // Collapse toggle — assignment (.onclick), never addEventListener, so it
     // cannot stack across re-renders. Header markup is static.
@@ -2783,7 +2775,7 @@ function renderCompPanel() {
             <span class="comp-rule-label" style="font-size:0.9rem; font-weight:600; color:#475569;"></span>
             <div style="display:flex; align-items:center; gap:12px;">
                 <button class="comp-rule-minus" style="width:40px; height:40px; border-radius:10px; border:2px solid #cbd5e1; background:white; font-size:1.3rem; font-weight:bold;">−</button>
-                <span class="comp-rule-count" style="min-width:24px; text-align:center; font-size:1.3rem; font-weight:800; color:#1e293b;">${count}</span>
+                <span class="comp-rule-count" style="min-width:24px; text-align:center; font-size:1.3rem; font-weight:800; color:#1e293b;">${escapeHtml(count)}</span>
                 <button class="comp-rule-plus" style="width:40px; height:40px; border-radius:10px; background:var(--primary-color); color:white; border:none; font-size:1.3rem; font-weight:bold;">+</button>
             </div>
         `;

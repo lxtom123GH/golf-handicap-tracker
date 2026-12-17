@@ -1,4 +1,5 @@
 import { AppState, mutateList } from '../state.js';
+import { liveHoleNumber } from '../live-hole-number.js';
 import { nextShotNumber } from '../round-shot-number.js';
 import { fairwayFromLie, derivedGir, readPlayMode, roundPhysicalHole } from '../play-mode.js';
 import { quickLogWanted as quickLogWantedFor } from '../quick-log.js';
@@ -1195,7 +1196,7 @@ export function refreshShotWizard() {
     if (title) {
         const n = AppState.currentShotData.shotNumber;
         title.textContent = n
-            ? `🎯 Hole ${AppState.currentShotData.hole || AppState.currentHole} — Shot ${n}`
+            ? `🎯 Hole ${liveHoleNumber(AppState.currentShotData.hole || AppState.currentHole)} — Shot ${n}`
             : '🎯 Shot Command Center';
     }
 

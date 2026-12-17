@@ -2,6 +2,7 @@
 // saved; a healthy one records locally and exports sanitized JSON.
 
 import { test, expect } from '@playwright/test';
+import { COURSE_DATA } from '../../src/course-data.js';
 import { findDocs, seedHandicapByEmail, seedPreapprovedEmail, throwawayEmail, verifyEmulatorEmail } from './helpers/emulator.js';
 
 const PASSWORD = 'e2e-password-1';
@@ -33,7 +34,7 @@ async function playAndSaveNine(page) {
     await page.locator('#btn-oc-start').click();
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
     for (let i = 0; i < SCORES.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${COURSE_DATA[WEST_COURSE]['Blue (Men)'].physicalHoles[i]}`); // #203: tee-sign 19-27
         const card = page.locator('#oc-group-scores .compact-score-card').first();
         await expect(card.locator('.btn-grid-plus')).toBeVisible();
         await page.evaluate((count) => {

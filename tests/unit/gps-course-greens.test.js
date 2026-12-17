@@ -95,6 +95,20 @@ describe('GPS at a course that is not Keperra (A4)', () => {
 });
 
 describe('course file download (A4 review P2)', () => {
+    it('discards a JSON error body and retries the same course after a 503', async () => {
+        const { loadCourseOverlay } = await vi.importActual('../../src/hole-overlay.js');
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(Response.json({ error: 'Service unavailable' }, { status: 503 }))
+            .mockResolvedValueOnce({ ok: true, json: async () => ashgrove });
+        vi.stubGlobal('fetch', fetchMock);
+        try {
+            expect(await loadCourseOverlay('ashgrove')).toBeNull();
+            expect(await loadCourseOverlay('ashgrove')).toBe(ashgrove);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('a failed fetch is not cached: the next call downloads again', async () => {
         const { loadCourseOverlay } = await vi.importActual('../../src/hole-overlay.js');
         const fetchMock = vi.fn()

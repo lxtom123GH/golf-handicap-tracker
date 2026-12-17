@@ -36,6 +36,35 @@
     ],
     "headers": [
       {
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          },
+          {
+            "key": "Permissions-Policy",
+            "value": "geolocation=(self), microphone=(self), camera=(), usb=(), payment=(), display-capture=()"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob: https://firebasestorage.googleapis.com https://spatial-img.information.qld.gov.au; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; media-src 'self' blob: https://firebasestorage.googleapis.com; connect-src 'self' https://www.google.com/recaptcha/ https://api.open-meteo.com https://*.googleapis.com wss://*.googleapis.com https://*.cloudfunctions.net https://*.firebasestorage.app http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*"
+          },
+          {
+            "key": "Content-Security-Policy-Report-Only",
+            "value": "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/"
+          }
+        ]
+      },
+      {
         "source": "/version.json",
         "headers": [
           {
