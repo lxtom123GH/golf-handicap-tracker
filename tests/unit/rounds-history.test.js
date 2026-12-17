@@ -214,6 +214,43 @@ describe('Scoring record: four aligned columns', () => {
         expect(a.open).toBe(false);
     });
 
+    // main 20af408 CI (phone): the snapshot that confirms a just-logged round
+    // landed 17 ms after the ⋯ tap, rebuilt every row, and the menu the
+    // player had opened came back closed, hiding Exclude.
+    it('an open ⋯ stays open, on the same round, when a snapshot re-renders the record', async () => {
+        const ui = await renderWith([round('r1'), round('r2')]);
+        document.querySelectorAll('#history-tbody details.round-actions')[1].open = true;
+
+        ui.renderRoundsHistory([round('r1'), round('r2')], []);
+
+        const menus = document.querySelectorAll('#history-tbody details.round-actions');
+        expect(menus[0].open).toBe(false);
+        expect(menus[1].open).toBe(true);
+        expect(menus[1].querySelector('.toggle-count-btn').dataset.id).toBe('r2');
+    });
+
+    it('a re-render keeps keyboard focus on the same control in the open ⋯', async () => {
+        const ui = await renderWith([round('r1')]);
+        const menu = document.querySelector('#history-tbody details.round-actions');
+        menu.open = true;
+        menu.querySelector('.del-round-btn').focus();
+
+        ui.renderRoundsHistory([round('r1', { notCounting: true })], []);
+
+        expect(document.activeElement.classList.contains('del-round-btn')).toBe(true);
+        expect(document.activeElement.dataset.id).toBe('r1');
+    });
+
+    it('nothing reopens when the open round is gone, or when no ⋯ was open', async () => {
+        const ui = await renderWith([round('r1'), round('r2')]);
+        ui.renderRoundsHistory([round('r1'), round('r2')], []);
+        expect(document.querySelectorAll('#history-tbody details.round-actions[open]')).toHaveLength(0);
+
+        document.querySelectorAll('#history-tbody details.round-actions')[1].open = true;
+        ui.renderRoundsHistory([round('r1')], []);
+        expect(document.querySelectorAll('#history-tbody details.round-actions[open]')).toHaveLength(0);
+    });
+
     it('the phone rule that hid columns 3 and 5 no longer reaches the record', () => {
         const css = readFileSync(resolve(__dirname, '../../src/style.css'), 'utf8');
         // Any nth-child hide on .history-table must exclude the scoring record.

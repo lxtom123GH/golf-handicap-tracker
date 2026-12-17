@@ -311,6 +311,16 @@ export function setupTabs() {
  */
 export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = []) {
     if (!UI.historyTbody) return;
+    // Every snapshot rebuilds every row: the server confirming a round just
+    // logged, another device, a coach. Without this the ⋯ a player has just
+    // opened snaps shut under their finger (hiding Exclude/Delete) and keyboard
+    // focus falls to <body>. Reopen the same round's menu, refocus its control.
+    const openMenu = UI.historyTbody.querySelector('details.round-actions[open]');
+    const reopenId = openMenu ? openMenu.dataset.id : null;
+    const focused = openMenu && openMenu.contains(document.activeElement) ? document.activeElement : null;
+    const refocus = focused
+        ? ['summary', '.toggle-count-btn', '.del-round-btn', '.play-audio-btn', '.briefing-btn'].find(s => focused.matches(s))
+        : null;
     UI.historyTbody.innerHTML = '';
     const uidMatches = AppState.currentUser && AppState.viewingPlayerId === AppState.currentUser.uid;
     const isAdmin = window.currentUserIsAdmin || false;
@@ -403,7 +413,7 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                 <td><strong>${escapeHtml(round.adjustedGross)}</strong>${round.notCounting ? ' <span class="round-excluded-tag">excluded</span>' : ''}</td>
                 <td>${diffSpan}</td>
                 <td class="col-action">${hasActions ? `
-                  <details class="round-actions">
+                  <details class="round-actions" data-id="${escapeHtml(round.id)}">
                     <summary aria-label="Round actions">⋯</summary>
                     <div class="round-actions-menu">
                     ${round.audioUrl ? `
@@ -450,6 +460,12 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                 });
             }
             if (UI.historyTbody) UI.historyTbody.appendChild(tr);
+
+            const menu = reopenId && round.id === reopenId ? tr.querySelector('details.round-actions') : null;
+            if (menu) {
+                menu.open = true;
+                if (refocus) menu.querySelector(refocus)?.focus({ preventScroll: true });
+            }
         });
     }
 }
