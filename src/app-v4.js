@@ -498,7 +498,7 @@ export function bindWHSForm() {
                     estStablefordDisplay.textContent = '—';
                     return 'Check the strokes entered for each hole.';
                 }
-                holeScores = inputs.map(inp => ({ h: Number(inp.dataset.idx) + 1, gross: Number(inp.value) }))
+                holeScores = inputs.map(inp => ({ h: Number(inp.dataset.idx) + 1, gross: Number(inp.value), par: teeData.pars[Number(inp.dataset.idx)] }))
                     .filter(s => s.gross > 0);
                 if (!holeScores.length) {
                     scoreInput.value = '';

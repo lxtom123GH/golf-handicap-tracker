@@ -430,7 +430,7 @@ export function loadHole() {
             controlRow.innerHTML = `
             <div class="oc-score-label">Strokes</div>
             <div class="oc-score-btns">
-                <button type="button" class="btn-grid-par" aria-label="Par · set score to ${holePar}">Par</button>
+                <button type="button" class="btn-grid-par" aria-label="Par · set score to ${escapeHtml(holePar)}">Par</button>
                 <button class="btn-grid-minus" aria-label="Decrease Score">−</button>
                 <span class="oc-score-value">${escapeHtml(holeScore)}</span>
                 <button class="btn-grid-plus" aria-label="Increase Score">+</button>

@@ -806,8 +806,8 @@ export function bindStartRound() {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
                 let dailyHandicap = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
-                    categoryForRating(p.uid === AppState.currentUser?.uid
-                        ? document.getElementById('oc-handicap-category')?.value : playerHandicapCategory(p), teeName)
+                    categoryForRating((p.uid === AppState.currentUser?.uid
+                        ? document.getElementById('oc-handicap-category')?.value : '') || playerHandicapCategory(p), teeName)
                 );
                 if (p.uid === AppState.currentUser?.uid && dhOverrideEl) {
                     const overrideVal = manualDhValue(dhOverrideEl);
