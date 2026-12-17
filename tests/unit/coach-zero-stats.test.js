@@ -79,4 +79,38 @@ describe('REPRO: Coach dashboard drops rounds with 0 fairways or 0 GIR from athl
         expect(document.getElementById('coach-stat-fwy').textContent).toBe('3.0/14');
         expect(document.getElementById('coach-stat-gir').textContent).toBe('2.0/18');
     });
+
+    const openAthlete = async () => {
+        bindCoachDashboard();
+        document.querySelector('[data-target="tab-coach"]').click();
+        await vi.waitFor(() => expect(document.querySelector('#coach-roster-list .roster-card, #coach-roster-list > div')).toBeTruthy());
+        document.querySelector('#coach-roster-list .roster-card, #coach-roster-list > div').click();
+        await vi.waitFor(() => expect(document.getElementById('coach-stat-putts').textContent).not.toBe(''));
+    };
+
+    // Cross-review 17 Dec #187 finding 1: an On Course round with scores only
+    // was saved as {0, 0, 0} before the write side was fixed.
+    it('an untracked live round saved as {0, 0, 0} does not drag the averages to zero', async () => {
+        h.rounds = [
+            { uid: 'a1', course: 'Keperra', adjustedGross: 95, rating: 72, slope: 124, holesPlayed: 18, date: new Date('2026-10-02'), isLiveTracked: true, stats: { putts: 0, gir: 0, fwy: 0 } },
+            { uid: 'a1', course: 'Keperra', adjustedGross: 88, rating: 72, slope: 124, holesPlayed: 18, date: new Date('2026-10-01'), stats: { putts: 34, fwy: 6, gir: 4 } },
+            { uid: 'a1', course: 'Keperra', adjustedGross: 91, rating: 72, slope: 124, holesPlayed: 18, date: new Date('2026-09-30'), isLiveTracked: true, stats: { putts: null, gir: null, fwy: null } },
+        ];
+        await openAthlete();
+        expect(document.getElementById('coach-stat-putts').textContent).toBe('34.0');
+        expect(document.getElementById('coach-stat-fwy').textContent).toBe('6.0/14');
+        expect(document.getElementById('coach-stat-gir').textContent).toBe('4.0/18');
+    });
+
+    // Finding 2: a nine is scaled to 18 before it is averaged against /14, /18.
+    it('a nine-hole round is scaled to eighteen holes before averaging', async () => {
+        h.rounds = [
+            { uid: 'a1', course: 'Keperra 9', adjustedGross: 45, rating: 36, slope: 124, holesPlayed: 9, date: new Date('2026-10-02'), stats: { putts: 16, gir: 4, fwy: 3 } },
+            { uid: 'a1', course: 'Keperra', adjustedGross: 88, rating: 72, slope: 124, holesPlayed: 18, date: new Date('2026-10-01'), stats: { putts: 34, fwy: 6, gir: 4 } },
+        ];
+        await openAthlete();
+        expect(document.getElementById('coach-stat-putts').textContent).toBe('33.0');
+        expect(document.getElementById('coach-stat-fwy').textContent).toBe('6.0/14');
+        expect(document.getElementById('coach-stat-gir').textContent).toBe('6.0/18');
+    });
 });
