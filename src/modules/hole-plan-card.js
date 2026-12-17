@@ -65,6 +65,18 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
 
     let ctl = null;
     let current = { slug: null, hole: null, frame: null };
+    let selection = 0;
+
+    function discardOverlay() {
+        selection++;
+        ctl?.destroy();
+        ctl = null;
+        current = { slug: null, hole: null, frame: null };
+        saveBtn.disabled = true;
+        deleteBtn.classList.add('hidden');
+        noteEl.value = '';
+        return selection;
+    }
 
     for (const c of PLAN_COURSES) {
         const o = document.createElement('option');
@@ -82,11 +94,12 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
         return line || null;
     }
 
-    async function loadHole() {
+    async function loadHole(request) {
         const slug = courseSel.value;
         const hole = Number(holeSel.value);
         if (!slug || !hole) return;
         const overlay = await loadCourseOverlay(slug);
+        if (selection !== request) return;
         const holeData = overlay.holes[String(hole)];
         if (!holeData) return;
         // Fresh canvas for the hole; the plan editor draws ONE curve —
@@ -112,6 +125,7 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
         } catch (e) {
             console.warn('[hole-plan-card] existing plan read failed (continuing without):', e?.code || e);
         }
+        if (selection !== request) return;
         const rawLine = existing?.line || null;
         const pairs = Array.isArray(rawLine) ? rawLine.map((p) => [p.x, p.y]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) : null;
         ctl.setPlan(pairs && pairs.length >= 2 ? pairs : null);
@@ -125,9 +139,11 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
     }
 
     courseSel.addEventListener('change', async () => {
+        const request = discardOverlay();
         holeSel.innerHTML = '';
         try {
             const overlay = await loadCourseOverlay(courseSel.value);
+            if (selection !== request) return;
             const nums = Object.keys(overlay.holes).map(Number).sort((a, b) => a - b);
             for (const n of nums) {
                 const o = document.createElement('option');
@@ -135,12 +151,12 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
                 o.textContent = `Hole ${n}`;
                 holeSel.appendChild(o);
             }
-            if (nums.length) await loadHole();
+            if (nums.length) await loadHole(request);
         } catch (e) {
-            setStatus('Could not load this course map. Check your connection, then choose the course again.');
+            if (selection === request) setStatus('Could not load this course map. Check your connection, then choose the course again.');
         }
     });
-    holeSel.addEventListener('change', loadHole);
+    holeSel.addEventListener('change', () => loadHole(discardOverlay()));
 
     clearBtn.addEventListener('click', () => {
         ctl?.clear('intended'); // D29 review: clear(mode) needs the mode (a bare clear() cleared nothing)
@@ -182,5 +198,5 @@ export function mountHolePlanCard(root, { authorRole, targetUid } = {}) {
     });
 
     courseSel.dispatchEvent(new Event('change'));
-    return { destroy() { root.innerHTML = ''; ctl = null; } };
+    return { destroy() { discardOverlay(); root.innerHTML = ''; } };
 }
