@@ -10,6 +10,7 @@ import { httpsCallable } from "firebase/functions";
 import { UI } from './ui.js';
 import { AppState } from './state.js';
 import { formatHandicap, grossDifferentialDecimal, meanHandicap } from './handicap-decimal.js';
+import { escapeHtml } from './escape.js';
 
 let _lastAiUid = null;
 let _lastAiRole = null;
@@ -97,8 +98,11 @@ export function bindAiGenerator() {
  * @param {string} md - The raw markdown text from the AI.
  * @returns {string} Sanitized HTML string for rendering.
  */
-function markdownToHtml(md) {
-    return md
+export function markdownToHtml(md) {
+    // Escape BEFORE the markdown regexes so formatting still works on
+    // safe text while no raw markup in the AI response reaches innerHTML
+    // unescaped (BL-4.17).
+    return escapeHtml(md ?? '')
         .replace(/^### (.+)/gm, '<h3 style="margin:16px 0 6px;color:#6d28d9;">$1</h3>')
         .replace(/^## (.+)/gm, '<h2 style="margin:20px 0 8px;color:#4c1d95;border-bottom:2px solid #ede9fe;padding-bottom:6px;">$1</h2>')
         .replace(/^# (.+)/gm, '<h1 style="margin:0 0 16px;color:#3b0764;">$1</h1>')

@@ -172,9 +172,11 @@ export function mapperUndo(model) {
         return { ok: true };
     }
     if (action.type === 'delete') {
-        const loc = locate(model, action.target);
-        if (!loc) return { ok: false, reason: 'undo-target-gone' };
-        loc.list.splice(loc.index, 0, action.vertex);
+        const { draft, feature, index } = action.target;
+        const ring = draft ? model.drafts[draft] : model.features.find(f => f.id === feature);
+        // Reinsertion at length is valid when the deleted vertex was last.
+        if (!ring || index > ring.vertices.length) return { ok: false, reason: 'undo-target-gone' };
+        ring.vertices.splice(index, 0, action.vertex);
         dropUndoFrom(model, model.undoStack.length - 1);
         return { ok: true };
     }

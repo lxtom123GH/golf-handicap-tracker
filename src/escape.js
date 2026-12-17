@@ -11,3 +11,14 @@ export function escapeHtml(value) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 }
+
+/**
+ * Coerce an untrusted stored value to a display number. Real numbers render
+ * exactly as before; anything non-numeric (a string that could carry markup,
+ * null, undefined) falls back instead of being interpolated raw. (BL-4.17)
+ */
+export function safeNum(value, fallback = '--') {
+    if (value === null || value === undefined || value === '') return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? String(n) : fallback;
+}
