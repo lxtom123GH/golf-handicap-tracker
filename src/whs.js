@@ -3,6 +3,7 @@
 // Core World Handicap System Math & DB Logic
 // ==========================================
 import { db, auth } from './firebase-config.js';
+import { toggleRoundCounting } from './round-edits.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, doc, getDoc, updateDoc, deleteDoc, setDoc, deleteField } from "firebase/firestore";
 import Chart from 'chart.js/auto';
 import { AppState, normalizeRoundDoc } from './state.js';
@@ -801,7 +802,7 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
             // rounds explicitly marked public.
             visibility: visibility === 'public' ? 'public' : 'private'
         };
-        if (stats && (stats.putts || stats.fwy || stats.gir)) {
+        if (stats && [stats.putts, stats.fwy, stats.gir].some(value => value != null)) {
             roundData.stats = stats;
         }
         // Same field the On Course save writes: why the app, not the golfer,
@@ -871,9 +872,7 @@ window.toggleCountingRules = async function (id) {
         if (!isCurrentlyNotCounting && !confirm(`Exclude ${roundLabel(roundDoc)} from ${whose} handicap? It stays in the record, and can be included again.`)) {
             return;
         }
-        await updateDoc(doc(db, "whs_rounds", id), {
-            notCounting: !isCurrentlyNotCounting
-        });
+        await toggleRoundCounting(doc(db, "whs_rounds", id), isCurrentlyNotCounting);
     } else {
         alert("Permission denied");
     }
