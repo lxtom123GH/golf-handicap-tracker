@@ -98,11 +98,19 @@ jobs:
       timeout-minutes: 15
       run: node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js
 
+    # firebase.ci.json omits Firestore rules. Run these specs once with the
+    # isolated runner's real rules so the rejected-write case is meaningful.
+    - name: Run offline signup and readback with Firestore rules
+      env:
+        E2E_PORT_BASE: '17641'
+      timeout-minutes: 10
+      run: node scripts/run-e2e-isolated.mjs tests/e2e/aa-warmup-offline.spec.js tests/e2e/whs-offline-readback.spec.js --workers=1 --retries=0
+
     - name: Run E2E Tests
       # A normal run is 12-35 min; fail loudly on a hung suite instead of
       # holding the runner forever.
       timeout-minutes: 60
-      run: npm run test:e2e
+      run: npm run test:e2e -- --grep-invert 'aa-warmup-offline\.spec\.js|whs-offline-readback\.spec\.js'
 
     - name: Preserve failed browser evidence
       if: failure()
@@ -151,3 +159,11 @@ jobs:
 
     - name: Run Firestore rules suite
       run: npm run test:rules
+
+    # The offline write/readback suite (tests/offline): proves the platform
+    # facts the app's offline saves rest on — an offline write promise never
+    # settles, and a saved round reads back as EXACTLY ONE doc for a fresh
+    # session. Needs the auth emulator too (real sign-in users), hence the
+    # `firestore,auth` in the test:offline script.
+    - name: Run Firestore offline suite (save -> readback)
+      run: npm run test:offline

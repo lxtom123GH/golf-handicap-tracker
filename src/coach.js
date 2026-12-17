@@ -14,7 +14,7 @@ import { generateAIResponse } from './ai.js';
 import { aggregateShotPatterns } from './analytics.js';
 import { mountHolePlanCard } from './modules/hole-plan-card.js';
 import { renderIntentPanel } from './modules/intent-render.js';
-import { escapeHtml } from './escape.js';
+import { escapeHtml, safeNum } from './escape.js';
 import { roundDifferential } from './differential.js';
 import { formatHandicap } from './handicap-decimal.js';
 
@@ -96,7 +96,8 @@ async function loadMyCoaches() {
             const li = document.createElement('li');
             li.style.display = 'flex';
             li.style.justifyContent = 'space-between';
-            li.innerHTML = `<span>Coach UID: ${escapeHtml(cid)}</span> <button class="btn btn-danger btn-sm" onclick="removeCoach('${escapeHtml(cid)}')">Remove</button>`;
+            li.innerHTML = `<span>Coach UID: ${escapeHtml(cid)}</span> <button class="btn btn-danger btn-sm">Remove</button>`;
+            li.querySelector('button').addEventListener('click', () => window.removeCoach(cid));
             list.appendChild(li);
         });
     } catch (e) {
@@ -345,7 +346,7 @@ export function bindCoachDashboard() {
                     if (Number.isFinite(count)) samples.push(count);
                 }
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${r.adjustedGross}</td><td>${diff}</td><td>${r.stats?.putts ?? '--'}</td><td>${r.stats?.fwy ?? '--'}</td><td>${r.stats?.gir ?? '--'}</td>`;
+                tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${safeNum(r.adjustedGross)}</td><td>${diff}</td><td>${safeNum(r.stats?.putts)}</td><td>${safeNum(r.stats?.fwy)}</td><td>${safeNum(r.stats?.gir)}</td>`;
                 tbodyWhs.appendChild(tr);
             });
             const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) : '--';
@@ -439,7 +440,7 @@ async function loadDrillImpact(athleteUid) {
                 if (impact) {
                     const fmt = (b, a, lowerBetter) => {
                         const better = lowerBetter ? a < b : a > b;
-                        return `${b} → <strong style="color:${better ? '#10b981' : '#ef4444'}">${a}</strong>`;
+                        return `${safeNum(b)} → <strong style="color:${better ? '#10b981' : '#ef4444'}">${safeNum(a)}</strong>`;
                     };
                     line.innerHTML = `Putts/18: ${fmt(impact.before.putts, impact.after.putts, true)}
                         · GIR/18: ${fmt(impact.before.gir, impact.after.gir, false)}

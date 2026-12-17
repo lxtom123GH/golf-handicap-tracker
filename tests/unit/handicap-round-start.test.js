@@ -38,6 +38,7 @@ vi.mock('../../src/ui.js', () => ({ UI: mocks.ui }));
 vi.mock('../../src/oncourse.js', () => mocks.oncourse);
 vi.mock('../../src/whs.js', () => ({ calculateDailyHandicap: mocks.calculateDailyHandicap }));
 vi.mock('../../src/course-data.js', () => ({
+    COURSE_DATA: {},
     holesForPar: vi.fn(() => 18),
     holesForCourse: vi.fn(() => 18),
 }));

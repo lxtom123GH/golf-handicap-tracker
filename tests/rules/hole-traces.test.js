@@ -69,7 +69,8 @@ beforeAll(async () => {
     // An admin account the isAdmin() helper can trust.
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
         await ctx.firestore().doc('users/' + ADMIN).set({ isAdmin: true, email: 'admin@test.local' });
-        await ctx.firestore().doc('users/' + ME).set({ email: 'tracer@test.local' });
+        await ctx.firestore().doc('users/' + OTHER).set({ isApproved: true });
+        await ctx.firestore().doc('users/' + ME).set({ isApproved: true, email: 'tracer@test.local' });
     });
 });
 
