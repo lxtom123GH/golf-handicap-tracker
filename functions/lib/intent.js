@@ -166,6 +166,10 @@ function sentenceFor(summary) {
     if (!summary || summary.n < MIN_SHOTS_FOR_PATTERN) {
         return `Log ${MIN_SHOTS_FOR_PATTERN} ${(summary && summary.club) || 'club'} shots with both lines to see your pattern.`;
     }
+    if (!modeOf(summary.executed.shape) || !modeOf(summary.executed.startLine)
+        || !modeOf(summary.planned.shape) || !modeOf(summary.planned.startLine)) {
+        return 'Log both flight paths to compare your planned and executed shape.';
+    }
     const phrase = (word) => (word === 'hit it straight' ? 'hit it straight' : `${word} it`);
     const pStart = START_WORD[modeOf(summary.planned.startLine)] || 'centre';
     const pShape = SHAPE_WORD[modeOf(summary.planned.shape)] || 'swing it';
@@ -273,7 +277,9 @@ function summariseShots(shots, { minShots = MIN_SHOTS_FOR_PATTERN, maxClubs = 2 
     for (const s of clubs) {
         const angle = typeof s.startAngleGapDeg === 'number' ? Math.abs(s.startAngleGapDeg) : 0;
         const long = typeof s.finish.meanLongM === 'number' ? Math.abs(s.finish.meanLongM) : 0;
-        const shapeChanged = modeOf(s.planned.shape) !== modeOf(s.executed.shape);
+        const plannedShape = modeOf(s.planned.shape);
+        const executedShape = modeOf(s.executed.shape);
+        const shapeChanged = plannedShape && executedShape && plannedShape !== executedShape;
         // One club, one lesson: rank by the biggest single gap. Degrees and
         // metres are not comparable, so each is scored against its own
         // "worth practising" threshold and the largest ratio wins.
