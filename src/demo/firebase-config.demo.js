@@ -3,6 +3,7 @@ import { initializeApp } from './fake-app.js';
 import { getAuth } from './fake-auth.js';
 import { initializeFirestore } from './fake-firestore.js';
 import { getStorage } from './fake-storage.js';
+import './banner.js';
 
 const app = initializeApp({});
 export const auth = getAuth(app);

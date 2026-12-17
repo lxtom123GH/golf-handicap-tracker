@@ -25,9 +25,6 @@ const demoSwap = () => ({
             if (path === CONFIG) return here('./src/demo/firebase-config.demo.js');
         }
         return null;
-    },
-    transformIndexHtml() {
-        return [{ tag: 'script', attrs: { type: 'module', src: '/src/demo/banner.js' }, injectTo: 'body' }];
     }
 });
 
