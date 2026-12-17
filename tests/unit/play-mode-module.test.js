@@ -197,6 +197,26 @@ describe('play mode module', () => {
         expect(h.AppState.rotateMap).toBe(true);
     });
 
+    it('the ⚙ sheet Fast card switch tears play mode down and closes the sheet', async () => {
+        $('play-settings-close').insertAdjacentHTML('beforebegin',
+            '<button id="play-setting-fast-card" data-fast-card-toggle aria-pressed="false"><strong data-fast-card-state>Off</strong></button>');
+        await on({ shotEntry: 'both' });
+        const { initFastCard } = await import('../../src/fast-card.js');
+        initFastCard(document);
+        expect(document.body.classList.contains('play-mode')).toBe(true);
+        $('btn-play-settings').click();
+        expect($('play-settings-sheet').classList.contains('hidden')).toBe(false);
+
+        $('play-setting-fast-card').click();
+        await settle();
+        expect(localStorage.getItem('fastCard')).toBe('on');
+        expect(document.body.classList.contains('fast-card')).toBe(true);
+        expect(document.body.classList.contains('play-mode')).toBe(false);
+        expect($('play-settings-sheet').classList.contains('hidden')).toBe(true);
+        expect($('btn-play-settings').getAttribute('aria-expanded')).toBe('false');
+        expect($('play-setting-fast-card').getAttribute('aria-pressed')).toBe('true');
+    });
+
     it('turns on with the round on a mapped course: physical hole, read-only, full-screen, outline, shot view', async () => {
         await on();
         expect(document.body.classList.contains('play-mode')).toBe(true);

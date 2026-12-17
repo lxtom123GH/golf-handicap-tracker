@@ -56,11 +56,14 @@ afterAll(async () => {
 
 describe('Firestore write promises while offline', () => {
     it('settles a write while ONLINE', async () => {
-        const outcome = await settledWithin(setDoc(doc(db, 'shots', 'online-1'), { a: 1 }), 8000);
+        // 20s, not 8s: the FIRST write also pays for the emulator connection
+        // coming up, and under file-parallel load that has pushed past 8s
+        // (the assertion is "the SDK ANSWERED", however slowly).
+        const outcome = await settledWithin(setDoc(doc(db, 'shots', 'online-1'), { a: 1 }), 20000);
 
         // Resolved, or rejected by the rules — either way the SDK ANSWERED.
         expect(outcome).not.toBe(PENDING);
-    }, 20000);
+    }, 30000);
 
     it('never settles setDoc, addDoc or a batch commit while OFFLINE', async () => {
         await disableNetwork(db);
