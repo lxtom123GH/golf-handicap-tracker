@@ -28,7 +28,7 @@ import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
 import { cardSideGame } from './side-games.js';
 import {
-    collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
+    collection, doc, addDoc, updateDoc, deleteDoc, getDocs, writeBatch,
     query, where, serverTimestamp
 } from "firebase/firestore";
 
@@ -87,7 +87,7 @@ const scoringFields = [
 ];
 
 /**
- * Accept a card: write it to YOUR handicap record, then mark the proposal.
+ * Accept a card: write it to YOUR handicap record and mark the proposal, in one batch.
  *
  * The uid on the written round is taken from the signed-in user and never from
  * the proposal, so a doctored pending document cannot place a round on somebody
@@ -106,7 +106,13 @@ export async function approve(pending) {
         if (Object.hasOwn(pending, field)) roundFields[field] = pending[field];
     }
 
-    await setDoc(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
+    // One batch: both writes are queued together and land together. Sent one
+    // after the other, the status change waited for the round's server ack, so
+    // a page closed in between left a signed round under a card still pending,
+    // and approving it again is refused (whs_rounds update may not change
+    // approvedAt, firestore.rules).
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
         ...roundFields,
         ...cardSideGame(uid, { sideGame, bbbAwards }),
         visibility: 'private',
@@ -115,7 +121,8 @@ export async function approve(pending) {
         attestedByName: markerName || null,
         approvedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'pending_rounds', id), { status: APPROVED });
+    batch.update(doc(db, 'pending_rounds', id), { status: APPROVED });
+    await batch.commit();
     return true;
 }
 
@@ -181,18 +188,27 @@ export async function renderPendingCards() {
         no.className = 'btn btn-secondary btn-sm';
         no.textContent = 'Decline';
 
-        yes.addEventListener('click', async () => {
+        yes.addEventListener('click', () => {
             yes.disabled = no.disabled = true;
-            yes.textContent = 'Saving...';
-            try {
-                await approve(c);
-                await renderPendingCards();
-            } catch (err) {
+            // Under persistentLocalCache a write promise settles only on the
+            // server's ack, never while it waits in the queue. Awaiting it
+            // behind "Saving..." left this button stuck for good (the F-9
+            // shape fixed in whs.js addRound and practice.js). The batch is
+            // queued now; the row goes when the server confirms it.
+            const approval = approve(c);
+            yes.textContent = 'Waiting to sync…';
+            approval.then(() => {
+                // Clear this card here: the refresh below keeps the old row on
+                // screen when the list cannot be read.
+                row.remove();
+                if (!list.children.length) panel.classList.add('hidden');
+                return renderPendingCards();
+            }, (err) => {
                 console.error('[Pending] approve failed:', err);
                 yes.disabled = no.disabled = false;
                 yes.textContent = 'Approve';
                 alert(userErrorMessage(err, 'Could not finish approving that card. Check your scoring record before trying Approve again.'));
-            }
+            }).catch(e => console.warn('[Pending] cards not refreshed:', e));
         });
         no.addEventListener('click', async () => {
             yes.disabled = no.disabled = true;

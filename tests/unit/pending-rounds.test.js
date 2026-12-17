@@ -21,6 +21,7 @@ const setDocMock = vi.fn(async () => { });
 const updateDocMock = vi.fn(async () => { });
 const deleteDocMock = vi.fn(async () => { });
 const getDocsMock = vi.fn(async () => ({ docs: [] }));
+const commitMock = vi.fn(async () => { });
 
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
@@ -30,6 +31,13 @@ vi.mock('firebase/firestore', () => ({
     updateDoc: (...a) => updateDocMock(...a),
     deleteDoc: (...a) => deleteDocMock(...a),
     getDocs: (...a) => getDocsMock(...a),
+    // A batch records its writes on the same mocks a direct write would, so
+    // the field checks below read the same; commit() is the server round trip.
+    writeBatch: vi.fn(() => ({
+        set: (...a) => { setDocMock(...a); },
+        update: (...a) => { updateDocMock(...a); },
+        commit: () => commitMock(),
+    })),
     query: vi.fn((c) => c),
     where: vi.fn(),
     serverTimestamp: vi.fn(() => 'SERVER_TS'),
@@ -45,6 +53,7 @@ const MARKER = 'markeruser0000000000000000';
 beforeEach(() => {
     addDocMock.mockClear(); setDocMock.mockClear();
     updateDocMock.mockClear(); deleteDocMock.mockClear(); getDocsMock.mockClear();
+    commitMock.mockReset().mockImplementation(async () => { });
 });
 
 const round = (extra = {}) => ({
@@ -191,6 +200,72 @@ describe('approving a card', () => {
         } finally {
             cfg.auth.currentUser = saved;
         }
+    });
+});
+
+// Demo bug, 17 Dec 2026: the marker logs out, the player logs in and taps
+// Approve, and the button reads "Saving..." for good. Under persistentLocalCache
+// a write promise settles only on the server's ack, so an awaited approval
+// parked the label; and a list reload that failed after a confirmed approval
+// left the old row on screen.
+describe('the Approve button never stays on "Saving..."', () => {
+    const flush = () => new Promise(r => setTimeout(r, 0));
+    const card = () => ({
+        id: 'pending-1',
+        data: () => ({ playerUid: ME, markerUid: MARKER, markerName: 'Alex', status: PENDING, ...round() }),
+    });
+    async function mountOneCard() {
+        document.body.innerHTML = '<section id="pending-cards" class="hidden"><div id="pending-cards-list"></div></section>';
+        getDocsMock.mockResolvedValueOnce({ docs: [card()] });
+        await renderPendingCards();
+        const [yes] = document.querySelectorAll('#pending-cards-list button');
+        expect(yes.textContent).toBe('Approve');
+        return yes;
+    }
+
+    it('does not wait on the server: an unconfirmed approval says so and has both writes queued', async () => {
+        // Offline: neither a direct write nor a batch commit ever settles.
+        setDocMock.mockReturnValueOnce(new Promise(() => { }));
+        commitMock.mockReturnValueOnce(new Promise(() => { }));
+        const yes = await mountOneCard();
+        yes.click();
+        await flush();
+        expect(yes.textContent).not.toMatch(/saving/i);
+        expect(yes.textContent).toMatch(/waiting to sync/i);
+        expect(yes.disabled).toBe(true); // still no second approval of the same card
+        // The status change is queued with the round, not after its ack.
+        expect(setDocMock).toHaveBeenCalledTimes(1);
+        expect(updateDocMock).toHaveBeenCalledTimes(1);
+        expect(updateDocMock.mock.calls[0][1]).toEqual({ status: APPROVED });
+    });
+
+    it('clears the approved card even when the list cannot be read again', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        try {
+            const yes = await mountOneCard();
+            getDocsMock.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 'unavailable' }));
+            yes.click();
+            await vi.waitFor(() => expect(getDocsMock).toHaveBeenCalledTimes(2));
+            await flush();
+            const list = document.getElementById('pending-cards-list');
+            expect(list.textContent).not.toMatch(/saving/i);
+            expect(list.querySelectorAll('button')).toHaveLength(0);
+            expect(document.getElementById('pending-cards').classList.contains('hidden')).toBe(true);
+        } finally { warn.mockRestore(); }
+    });
+
+    it('puts Approve back and explains when the approval is refused', async () => {
+        const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => { });
+        const error = vi.spyOn(console, 'error').mockImplementation(() => { });
+        try {
+            commitMock.mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'permission-denied' }));
+            const yes = await mountOneCard();
+            yes.click();
+            await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+            expect(yes.textContent).toBe('Approve');
+            expect(yes.disabled).toBe(false);
+            expect(document.getElementById('pending-cards-list').contains(yes)).toBe(true);
+        } finally { alertSpy.mockRestore(); error.mockRestore(); }
     });
 });
 
