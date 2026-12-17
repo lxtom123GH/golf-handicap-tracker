@@ -15,6 +15,7 @@ import { aggregateShotPatterns } from './analytics.js';
 import { mountHolePlanCard } from './modules/hole-plan-card.js';
 import { renderIntentPanel } from './modules/intent-render.js';
 import { escapeHtml, safeNum } from './escape.js';
+import { statsPer18 } from './round-stats.js';
 import { roundDifferential } from './differential.js';
 import { formatHandicap } from './handicap-decimal.js';
 
@@ -340,9 +341,13 @@ export function bindCoachDashboard() {
                 const number = diffNum === null ? '--' : formatHandicap(diffNum);
                 const diff = number + (r.holesPlayed === 9 ? `<small>${escapeHtml(nineHoleStatus(r, record))}</small>` : '');
                 const date = r.date?.toDate ? r.date.toDate().toLocaleDateString('en-AU') : '--';
-                if (r.stats?.putts) putts.push(r.stats.putts);
-                if (r.stats?.fwy) fwy.push(r.stats.fwy);
-                if (r.stats?.gir) gir.push(r.stats.gir);
+                // Cross-review 17 Dec (#187): untracked is not zero (old live
+                // rounds saved {0, 0, 0}), and a nine is scaled to 18 so it
+                // averages against the /14 and /18 below.
+                const per18 = statsPer18(r);
+                for (const [key, samples] of [['putts', putts], ['fwy', fwy], ['gir', gir]]) {
+                    if (per18[key] !== null) samples.push(per18[key]);
+                }
                 const tr = document.createElement('tr');
                 tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${safeNum(r.adjustedGross)}</td><td>${diff}</td><td>${safeNum(r.stats?.putts)}</td><td>${safeNum(r.stats?.fwy)}</td><td>${safeNum(r.stats?.gir)}</td>`;
                 tbodyWhs.appendChild(tr);

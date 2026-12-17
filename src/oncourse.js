@@ -18,6 +18,7 @@ import { escapeHtml, safeNum } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { computeMilestones, computeTiger5, holeStatsSanity, computePuttDiagnostics } from './insights.js';
 import { derivedGir, girOf, fairwayHit } from './play-mode.js';
+import { liveRoundStats } from './round-stats.js';
 import { fetchCurrentWeather, bearingBetween, describeShot } from './weather.js';
 import { GPS_POLICY } from './gps-capture.js';
 // S5: GPS assist — the pure bias/snap maths and the overlay frame tools.
@@ -2077,17 +2078,12 @@ async function saveRoundToDatabase() {
                 : convertStablefordToAGS(totalStableford + unplayedNetParPoints(pHoles, played.length),
                     p.dailyHandicap, parPlayed, pHoles);
 
-            let sumPutts = 0, sumGIR = 0, sumFwy = 0;
-            if (p.simpleStats) {
-                for (const h in p.simpleStats) {
-                    if (p.simpleStats[h].putts) sumPutts += p.simpleStats[h].putts;
-                    if (girOf({ par: AppState.currentCoursePars[Number(h) - 1] || 4, gross: p.scores?.[h] || 0,
-                        putts: p.simpleStats[h].putts, stored: p.simpleStats[h].gir })) sumGIR += 1;
-                    // Old rounds' editor wrote .fir, the card writes .fwy: fairwayHit
-                    // counts both (N17/BL-4.01), and par 4/5 only (simplify C25).
-                    if (fairwayHit(p.simpleStats[h], AppState.currentCoursePars[Number(h) - 1] || 4)) sumFwy += 1;
-                }
-            }
+            // Cross-review 17 Dec (#187): null, not 0, for a stat no hole
+            // recorded — a Simple-mode card with scores only used to save
+            // {0, 0, 0}, which the coach averages counted as real zeroes.
+            // fairwayHit still reads .fir and .fwy, par 4/5 only (C25).
+            const { putts: sumPutts, gir: sumGIR, fwy: sumFwy } = liveRoundStats(
+                p.simpleStats, p.scores, h => AppState.currentCoursePars[h - 1] || 4);
 
             // BL-DEC-01: compact per-hole detail — powers Tiger-5 detection
             // (doubles, par-5 bogeys, three-putts) and future hole analysis.
