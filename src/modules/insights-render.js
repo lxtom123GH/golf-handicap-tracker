@@ -51,6 +51,7 @@ export function renderIndexExplainer(index, details, rounds) {
 
 /** Bar-pair renderer for a category (you vs cohort benchmark). */
 function categoryRow(c) {
+    if (c.yours === null) return `<p><strong>${escapeHtml(c.label)}</strong> · No rounds with this stat logged.</p>`;
     const max = Math.max(c.yours, c.bench) * 1.2 || 1;
     const bar = (v, color) =>
         `<div style="height:8px; background:#f1f5f9; border-radius:4px; overflow:hidden; flex:1;">
