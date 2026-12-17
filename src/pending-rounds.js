@@ -107,7 +107,7 @@ export async function approve(pending) {
     }
 
     const batch = writeBatch(db);
-    batch.set(doc(db, 'whs_rounds', `${id}_${uid}`), {
+    batch.set(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
         ...roundFields,
         ...cardSideGame(uid, { sideGame, bbbAwards }),
         visibility: 'private',

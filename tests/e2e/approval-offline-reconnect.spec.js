@@ -14,7 +14,7 @@ test('queued card approval reconnects after closing the tab', async ({ page, con
     const [player] = await findDocs('users', 'email', email);
     const proposalId = `offline-${player._id}`;
     const proposal = `pending_rounds/${proposalId}`;
-    const round = `whs_rounds/${proposalId}_${player._id}`;
+    const round = `whs_rounds/attested_${player._id}_${proposalId}`;
     await writeDocFields(proposal, {
         playerUid: player._id, markerUid: 'synthetic-marker', markerName: 'Synthetic Marker',
         status: 'pending', course: 'Synthetic Course', adjustedGross: 84, holesPlayed: 18,

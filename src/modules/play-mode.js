@@ -27,6 +27,7 @@
 // pans, so a stray touch never draws); Actual with good GPS is one tap.
 // The pure rules are src/quick-log.js; the save is score-input.js's.
 
+import { escapeHtml } from '../escape.js';
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
 import { COURSE_DATA } from '../course-data.js';
@@ -480,7 +481,7 @@ function renderClubs() {
         btn.dataset.val = c.val;
         btn.classList.toggle('sel', first + i === sel);
         btn.setAttribute('aria-pressed', String(first + i === sel));
-        btn.innerHTML = `${shortClubLabel(c.val)}${c.carry ? `<small>${c.carry}m</small>` : ''}`;
+        btn.innerHTML = `${escapeHtml(shortClubLabel(c.val))}${c.carry ? `<small>${escapeHtml(c.carry)}m</small>` : ''}`;
         btn.setAttribute('aria-label', `${c.val}${c.carry ? `, about ${c.carry} metres` : ''}${first + i === sug ? ', suggested' : ''}`);
     });
     const up = el('btn-pc-up'), down = el('btn-pc-down');
@@ -491,8 +492,8 @@ function renderClubs() {
         // Mock A: one club, a 'likely' badge (or ↺ the likely one), and the
         // next club up / down named on ▲ / ▼.
         if (s) s.textContent = sel === sug ? 'likely' : (ladder[sug] ? `↺ ${shortClubLabel(ladder[sug].val)}` : '');
-        if (up) up.innerHTML = `▲<small>${ladder[sel - 1] ? shortClubLabel(ladder[sel - 1].val) : ''}</small>`;
-        if (down) down.innerHTML = `<small>${ladder[sel + 1] ? shortClubLabel(ladder[sel + 1].val) : ''}</small>▼`;
+        if (up) up.innerHTML = `▲<small>${escapeHtml(ladder[sel - 1] ? shortClubLabel(ladder[sel - 1].val) : '')}</small>`;
+        if (down) down.innerHTML = `<small>${escapeHtml(ladder[sel + 1] ? shortClubLabel(ladder[sel + 1].val) : '')}</small>▼`;
     } else {
         if (s) s.textContent = sel === sug ? 'SUGGESTED' : (ladder[sug] ? `SUGG. ${shortClubLabel(ladder[sug].val)}` : '');
         if (up && up.textContent !== '▲') up.textContent = '▲';

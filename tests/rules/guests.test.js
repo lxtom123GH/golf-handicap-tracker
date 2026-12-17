@@ -40,7 +40,17 @@ beforeAll(async () => {
     });
 });
 
-beforeEach(async () => { await testEnv.clearFirestore(); });
+beforeEach(async () => {
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        // Content writes now need an approved account; these are all approved.
+        await db.doc('users/' + HOST).set({ isApproved: true });
+        await db.doc('users/' + OTHER).set({ isApproved: true });
+        await db.doc('users/' + VICTIM).set({ isApproved: true });
+    });
+});
+
 afterAll(async () => { await testEnv.cleanup(); });
 
 const db = (uid) => testEnv.authenticatedContext(uid).firestore();
@@ -179,6 +189,17 @@ describe('Guest golfers — logging their rounds', () => {
         );
     });
 
+    it('lets the host list rounds for their guest', async () => {
+        await seedGuest();
+        const ref = await db(HOST).collection('whs_rounds').add(round(GUEST, { guestOwnerUid: HOST }));
+        // A re-registered guest id can span hosts. Firestore must be able
+        // to prove ownership for every result from the query constraints.
+        const rounds = db(HOST).collection('whs_rounds').where('uid', '==', GUEST);
+        await assertFails(rounds.get());
+        const snap = await assertSucceeds(rounds.where('guestOwnerUid', '==', HOST).get());
+        expect(snap.docs.map(d => d.id)).toEqual([ref.id]);
+    });
+
     it('lets the host read back and correct their guest\'s rounds', async () => {
         await seedGuest();
         let id;
@@ -221,6 +242,56 @@ describe('Guest golfers — logging their rounds', () => {
         });
         const ref = db(HOST).collection('whs_rounds').doc('legacy');
         await assertFails(op === 'update' ? ref.update({ adjustedGross: 84 }) : ref[op]());
+    });
+
+    it('keeps the historical owner in charge of a removed guest\'s rounds', async () => {
+        // deleteGuest (src/guests.js) deliberately keeps the rounds; the rules
+        // must not orphan them. guestOwnerUid can only ever name the account
+        // that created the round, so a deleted guest document cannot hand the
+        // round to a different account.
+        await seedGuest();
+        const ref = await db(HOST).collection('whs_rounds').add(round(GUEST, { guestOwnerUid: HOST }));
+        await db(HOST).doc(`guests/${GUEST}`).delete();
+        await assertSucceeds(ref.get());
+        await assertSucceeds(ref.update({ adjustedGross: 85 }));
+        await assertSucceeds(ref.delete());
+    });
+
+    it('keeps the historical owner in charge even when the guest id is re-registered', async () => {
+        // Another account re-creates guests/<id> after the removal; the live
+        // guest document must not decide who may still touch the old rounds.
+        await seedGuest();
+        const id = db(HOST).collection('whs_rounds').doc().id;
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('whs_rounds').doc(id)
+                .set(round(GUEST, { guestOwnerUid: HOST }));
+        });
+        await db(HOST).doc(`guests/${GUEST}`).delete();
+        await db(OTHER).doc(`guests/${GUEST}`).set({ ownerUid: OTHER, displayName: 'Reborn' });
+        const orphan = db(HOST).collection('whs_rounds').doc(id);
+        await assertSucceeds(orphan.get());
+        await assertSucceeds(orphan.update({ adjustedGross: 86 }));
+        await assertSucceeds(orphan.delete());
+    });
+
+    it('still refuses a removed guest\'s round to any other account', async () => {
+        // guestOwnerUid can only ever name the round's creator, so another
+        // account - even one that re-registers the freed guest id - cannot
+        // read, update or delete the historical rounds.
+        await seedGuest();
+        const id = db(HOST).collection('whs_rounds').doc().id;
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('whs_rounds').doc(id)
+                .set(round(GUEST, { guestOwnerUid: HOST }));
+        });
+        await db(HOST).doc(`guests/${GUEST}`).delete();
+        await db(OTHER).doc(`guests/${GUEST}`).set({ ownerUid: OTHER, displayName: 'Reborn' });
+        await assertFails(db(OTHER).collection('whs_rounds')
+            .where('uid', '==', GUEST).where('guestOwnerUid', '==', HOST).get());
+        const stolen = db(OTHER).collection('whs_rounds').doc(id);
+        await assertFails(stolen.get());
+        await assertFails(stolen.update({ adjustedGross: 85 }));
+        await assertFails(stolen.delete());
     });
 
     it('the host\'s OWN round still works exactly as before', async () => {

@@ -128,7 +128,7 @@ describe('approving a card', () => {
         expect(data.sideGame).toBe('bbb');
         expect(data.bbbAwards).toEqual({ 3: { bingo: ME } });
         expect(data.visibility).toBe('private');
-        expect(String(setDocMock.mock.calls[0][0].id)).toBe(`pending-1_${ME}`);
+        expect(String(setDocMock.mock.calls[0][0].id)).toBe(`attested_${ME}_pending-1`);
         for (const field of ['guestOwnerUid', 'roundId', 'extraField']) {
             expect(data).not.toHaveProperty(field);
         }
@@ -153,7 +153,7 @@ describe('approving a card', () => {
         document.querySelector('#pending-cards-list button').click();
         await vi.waitFor(() => expect(batchCommitMock).toHaveBeenCalled());
         const [ref, data] = setDocMock.mock.calls[0];
-        expect.soft(ref.id).toBe(`pending-1_${ME}`);
+        expect.soft(ref.id).toBe(`attested_${ME}_pending-1`);
         expect.soft(data).toMatchObject({ adjustedGross: 84, totalGross: 90, visibility: 'private', course: 'Keperra' });
         for (const field of ['guestOwnerUid', 'roundId', 'extraField']) expect.soft(data).not.toHaveProperty(field);
         expect.soft(batchUpdateMock.mock.calls[0][0].id).toBe('pending-1');
@@ -179,7 +179,7 @@ describe('approving a card', () => {
         expect(setDocMock).toHaveBeenCalledTimes(1);
         const [ref, data] = batchUpdateMock.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
-        expect(data.status).toBe(APPROVED);
+        expect(data).toEqual({ status: APPROVED });
         expect(batchCommitMock).toHaveBeenCalledTimes(1);
         expect(updateDocMock).not.toHaveBeenCalled();
     });
@@ -189,7 +189,7 @@ describe('approving a card', () => {
         await expect(approve(pending())).rejects.toThrow('Temporary save failure');
         await expect(approve(pending())).resolves.toBe(true);
         expect(setDocMock.mock.calls.map(([ref]) => ref.id))
-            .toEqual([`pending-1_${ME}`, `pending-1_${ME}`]);
+            .toEqual([`attested_${ME}_pending-1`, `attested_${ME}_pending-1`]);
         expect(batchUpdateMock).toHaveBeenCalledTimes(2);
         expect(batchCommitMock).toHaveBeenCalledTimes(2);
         expect(updateDocMock).not.toHaveBeenCalled();
@@ -219,7 +219,7 @@ describe('declining and clearing', () => {
     it('declining marks the card without writing a round', async () => {
         await decline('pending-1');
         expect(setDocMock).not.toHaveBeenCalled();
-        expect(updateDocMock.mock.calls[0][1].status).toBe(DECLINED);
+        expect(updateDocMock.mock.calls[0][1]).toEqual({ status: DECLINED });
     });
 
     it('dismissing removes the proposal', async () => {
