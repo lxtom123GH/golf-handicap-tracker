@@ -49,11 +49,9 @@ was not verified on this Headless Shell machine. The verified `--check` mode is
 the same fixture journey without the final hold. These phone profiles do not
 establish real WebKit/iOS behaviour or outdoor GPS.
 
-Open fleet PR#4 independently adds a four-persona smoke harness and extra guards.
-This branch does not edit that work: it fills the brief's missing26-round/zero-round
-split, verified pending state, coach linkage and walkthrough entrypoint on current
-main. The fleet can consolidate entrypoints during review. See
-[setup, safety and command details](../LOCAL-UX-HARNESS.md).
+At review time PR #4 proposed a separate four-persona smoke harness.
+Both commands are now available. See the [local UX guide](../LOCAL-UX-HARNESS.md)
+for the walkthrough and screenshot commands and their output directories.
 
 No task098–101 application fixes are silently included. These are baseline
 screens, not evidence those independent candidates are merged. Remote CI and
