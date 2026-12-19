@@ -486,7 +486,8 @@ describe('F-10 strategy periods run on the player\'s day', () => {
         expect(lastUpdateDoc.data.strategyPeriods[0].end).toBe('2026-09-11');
     });
 
-    it('scrolls to Strategy Periods after the tab switch handler completes', async () => {
+    it.each([[false, 'smooth'], [true, 'instant']])('scrolls to Strategy Periods after the tab switch (reduced motion %s)', async (reduce, behavior) => {
+        vi.stubGlobal('matchMedia', query => ({ matches: reduce && query === '(prefers-reduced-motion: reduce)' }));
         const { initStrategy } = await import('../../src/strategy.js');
         const section = document.getElementById('strategy-section');
         const tab = document.querySelector('.tab-btn');
@@ -504,8 +505,9 @@ describe('F-10 strategy periods run on the player\'s day', () => {
         expect(section.scrollIntoView).not.toHaveBeenCalled();
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(order).toEqual(['tab']);
-        expect(section.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+        expect(section.scrollIntoView).toHaveBeenCalledWith({ behavior, block: 'start' });
     });
+    afterEach(() => vi.unstubAllGlobals());
 });
 
 // --------------------------------------------------------------------------
