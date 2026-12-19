@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { computePuttDiagnostics, overallMissBias } from '../../src/insights.js';
+import {
+    computeClubTendencies, computeDrillImpact, computeMilestones, computePuttDiagnostics,
+    computeStrategyComparison, overallMissBias,
+} from '../../src/insights.js';
 
 describe('approach miss sample', () => {
     const shots = (count, missPattern, club = '7i') =>
@@ -42,5 +45,55 @@ describe('putts tagged for line, read or both', () => {
         expect(computePuttDiagnostics(Array(6).fill(read))).toEqual({
             taps: 6, onLinePct: null, goodReadPct: 100, verdict: null,
         });
+    });
+});
+
+it('requires five played shots with a club before reporting a tendency', () => {
+    const fade = { club: '7i', shape: 'Fade', startLine: 'Right' };
+    const shots = [null, {}, { ...fade, planned: true }, ...Array(4).fill(fade)];
+    expect(computeClubTendencies(shots)).toEqual([]);
+    expect(computeClubTendencies([...shots, { club: '7i', startLine: 'Straight' }])).toMatchObject([
+        { club: '7i', count: 5, straightPct: 20, topMiss: 'Right', lines: { Right: 4, Straight: 1 } },
+    ]);
+});
+
+describe('round samples', () => {
+    const completed = new Date(2026, 6, 10, 12).getTime();
+    const timestamp = days => ({ toDate: () => new Date(completed + days * 86400000) });
+    const nine = (days, putts) => ({
+        holesPlayed: 9, date: timestamp(days), stats: { putts, gir: 2, fwy: 3 },
+    });
+
+    it('uses the closest eligible rounds and puts a round at drill completion in the after group', () => {
+        const rounds = [
+            nine(5, 23), nine(-3, 19), null, nine(-4, 21), nine(0, 14),
+            { ...nine(2, 15), totalStableford: 17 }, nine(-6, 22),
+            { ...nine(-1, 10), notCounting: true }, { date: timestamp(1) }, nine(-2, 0),
+        ];
+        expect(computeDrillImpact(rounds, completed, 2)).toEqual({
+            before: { rounds: 2, putts: 40, gir: 4, fwy: 6, stableford: null },
+            after: { rounds: 2, putts: 29, gir: 4, fwy: 6, stableford: 34 },
+        });
+    });
+
+    it('averages strategy metrics over their own samples and scales nines to eighteen', () => {
+        const rounds = [
+            nine(0, 15), { date: timestamp(1), totalStableford: 36 },
+            { ...nine(2, 18), totalStableford: 16 }, { date: timestamp(3), stats: {} },
+            null, { totalStableford: 1 }, { ...nine(1, 25), notCounting: true },
+        ];
+        const [row] = computeStrategyComparison(rounds, [{ name: 'July', start: '2026-07-01' }]);
+        expect(row).toMatchObject({ rounds: 4, putts: 33, stableford: 34, tiger5: null, tiger5Rounds: 0 });
+    });
+
+    it('compares nine-hole points only against other nines without awarding missing gross or stats', () => {
+        const prior = [
+            { holesPlayed: 18, totalStableford: 40 },
+            { ...nine(-2, 17), totalGross: 47, totalStableford: 15 },
+            { holesPlayed: 9 },
+        ];
+        const current = { holesPlayed: 9, totalStableford: 18 };
+        expect(computeMilestones(current, prior)).toEqual([expect.stringContaining('18 points')]);
+        expect(computeMilestones({ ...current, totalStableford: 0 }, prior)).toEqual([]);
     });
 });
