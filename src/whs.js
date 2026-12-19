@@ -12,7 +12,7 @@ import { escapeHtml } from './escape.js';
 import { renderIndexExplainer } from './modules/insights-render.js';
 import { coldStartPreview } from './cold-start.js';
 import { countCountingHoles, INITIAL_INDEX_HOLES } from './round-validity.js';
-import { parseLocalDate } from './dates.js';
+import { parseLocalDate, trendDateLabels } from './dates.js';
 import { privateHandicapPath, mergeIndexHistories } from './index-history.js';
 import { strokesReceived } from './stroke-allocation.js';
 import { gaScoreRecord } from './ga-score-record.js';
@@ -517,10 +517,7 @@ export function renderTrendChart(rounds) {
     canvas.style.display = '';
     if (noData) noData.classList.add('hidden');
 
-    const labels = counting.map(r => {
-        const d = r.date?.toDate ? r.date.toDate() : new Date(r.date);
-        return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
-    });
+    const labels = trendDateLabels(counting);
     // F-6: the chart plotted the raw nine-hole figure while the index used the
     // scaled one, so a player mixing nines and eighteens saw a saw-tooth that
     // was an artefact of the display rather than of their golf.

@@ -1,5 +1,6 @@
 import { playerHandicapCategory, setPlayerHandicapCategory } from './handicap-category.js';
 import { gaScoreRecord, nineHoleStatus } from './ga-score-record.js';
+import { trendDateLabels } from './dates.js';
 // ==========================================
 // Centralized DOM Element Caching & UI Helpers
 // ==========================================
@@ -744,10 +745,7 @@ export function renderTrendChart(rounds = AppState.currentRounds) {
     canvas.style.display = '';
     if (noData) noData.classList.add('hidden');
 
-    const labels = counting.map(r => {
-        const d = r.date?.toDate ? r.date.toDate() : new Date(r.date);
-        return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
-    });
+    const labels = trendDateLabels(counting);
     const diffs = counting.map(r => r.diff);
 
     if (_trendChart) { _trendChart.destroy(); _trendChart = null; }
