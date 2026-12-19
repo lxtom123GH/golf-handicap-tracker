@@ -40,3 +40,48 @@ the arguments or files could not be read as expected. A changed commit needs
 fresh evidence even if the tree matches. `READY` means the submitted records
 are consistent. Reviewers still need to verify the inventory, original
 artifacts and reviewer independence before making a release decision.
+
+## Propose an inventory before collecting results
+
+From a local repository with the candidate commit and trees already present,
+use Git with `--no-lazy-fetch` support. Supply a private classification file
+pinned to the same full SHA. This example shows synthetic entries.
+
+```json
+{
+  "plan": "Planned by Claude Opus 5.5 (fable). Executed by Codex.",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "author": "example-author",
+  "files": [
+    { "file": "tests/unit/example.test.js", "suite": "unit", "tests": 3 },
+    { "file": "tests/oncourse.test.js", "suite": "unit", "tests": 2 },
+    { "file": "tests/rules/example.test.js", "suite": "firestore", "tests": 7 },
+    { "file": "tests/rules/storage.test.js", "suite": "storage", "tests": 8 },
+    { "file": "tests/browser/example.spec.js", "suite": "excluded" }
+  ]
+}
+```
+
+List each tracked `.test` or `.spec` JS/TS file exactly once, including
+JSX, TSX and module variants. Use the suites above and supply positive
+**expected** counts from independent inspection. Use `excluded` without a
+count for other tests outside the three suites. Files under `tests/unit/`
+and `tests/rules/` and the oncourse file cannot be excluded. If a new path
+in these suites falls outside the checker's format, resolve that mismatch
+before proceeding.
+
+```sh
+node scripts/propose-release-inventory.mjs "$sha" "$private/classes.json" \
+  > "$private/proposal.json"
+```
+
+The command reads paths from the pinned tree, ignoring the working directory,
+index and replacement objects. It prints a sorted `PROPOSED` document or
+exits 1 with `HOLD` on stderr. No tests run and no pass counts are generated.
+
+Have an independent reviewer compare the proposal and classifications with
+the tree, runner selection, exclusions and expected counts. After explicit
+approval, save only the nested `inventory` object as a separate private file
+and retain the approval with the originals. The checker rejects the whole
+proposal. Supply the approved inventory and separately collected evidence
+to the checker as above. The proposal supplies no review receipt.
