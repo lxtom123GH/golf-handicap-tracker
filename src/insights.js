@@ -7,6 +7,7 @@
 // Room milestone chips.
 
 import { isPerformanceRound } from './round-validity.js';
+import { toLocalDateString } from './dates.js';
 
 /**
  * Approximate amateur cohort benchmarks by handicap band, per 18 holes.
@@ -324,16 +325,16 @@ export function computeTiger5(round) {
  *   stableford, putts, tiger5, tiger5Rounds} (nulls where no data).
  */
 export function computeStrategyComparison(rounds, periods) {
-    const ms = r => {
-        if (!r.date) return NaN;
-        return (r.date.toDate ? r.date.toDate() : new Date(r.date)).getTime();
-    };
-    const usable = (rounds || []).filter(r => r && r.notCounting !== true && Number.isFinite(ms(r)));
+    // Match the banner's inclusive calendar days, including the last
+    // millisecond of a 23- or 25-hour day. Convert each round only once.
+    const usable = (rounds || [])
+        .filter(r => r?.date && r.notCounting !== true)
+        .map(r => ({ round: r, day: toLocalDateString(r.date.toDate?.() ?? r.date) }));
 
     return (periods || []).map(p => {
-        const startMs = new Date(p.start + 'T00:00:00').getTime();
-        const endMs = p.end ? new Date(p.end + 'T23:59:59').getTime() : Infinity;
-        const inPeriod = usable.filter(r => ms(r) >= startMs && ms(r) <= endMs);
+        const inPeriod = usable
+            .filter(({ day }) => day && day >= p.start && (!p.end || day <= p.end))
+            .map(({ round }) => round);
 
         let stb = 0, stbN = 0, putts = 0, puttsN = 0, t5 = 0, t5N = 0;
         inPeriod.forEach(r => {

@@ -45,8 +45,23 @@ it.each([
     expect(addDoc).toHaveBeenCalledTimes(1);
     expect(addDoc).toHaveBeenCalledWith('whs_rounds', expect.objectContaining({
         uid: 'first', course, holes: 18, adjustedGross: 83, rating: 72, slope: 113,
-        notCounting: true, date: new Date('2026-01-18'), importedAt: 'now',
+        notCounting: true, date: new Date(2026, 0, 18), importedAt: 'now',
     }));
+});
+
+it('skips impossible or ambiguous days and keeps the next leap-day round intact', async () => {
+    await importCsv(...['2023-02-29', '2100-02-29', '2024-02-30', '03/04/2024', '2024-02-29']
+        .map(day => `${day},"São João, 東京",18,83,72,113,true`));
+    expect(message.textContent).toContain('1 rounds added, 4 rows skipped');
+    expect(addDoc).toHaveBeenCalledTimes(1);
+    expect(addDoc.mock.calls[0][1]).toMatchObject({
+        date: new Date(2024, 1, 29), course: 'São João, 東京', importedAt: 'now',
+    });
+});
+
+it('preserves the instant when an import supplies a time and offset', async () => {
+    await importCsv(plain.replace('2026-01-18', '2026-01-01T00:30:00+11:00'));
+    expect(addDoc.mock.calls[0][1].date.toISOString()).toBe('2025-12-31T13:30:00.000Z');
 });
 
 it('counts each malformed or mismatched row once and continues with the next round', async () => {

@@ -1,3 +1,5 @@
+import { parseLocalDate } from './dates.js';
+
 // Each match consumes exactly one field and its delimiter. Inside quotes,
 // commas and line breaks are data and two double quotes represent one.
 export function* csvRows(text) {
@@ -27,8 +29,15 @@ export function* csvRows(text) {
 }
 
 export function buildCsvRound(uid, row, { rating, slope, adjustedGross, holes }, importedAt) {
+    // The template supplies a calendar day. Keep explicit ISO timestamps
+    // intact and let the importer's per-row error handling report bad dates.
+    const match = /^(\d{4}-\d{2}-\d{2})(T.+)?$/i.exec(row.date.trim());
+    const day = parseLocalDate(match?.[1]);
+    const date = match?.[2] ? new Date(match[0]) : day;
+    if (!day || Number.isNaN(date.getTime())) throw new RangeError('Invalid CSV round date');
+
     return {
         uid, course: row.course, rating, slope, adjustedGross, holes,
-        notCounting: row.isCounting === 'false', date: new Date(row.date), importedAt,
+        notCounting: row.isCounting === 'false', date, importedAt,
     };
 }

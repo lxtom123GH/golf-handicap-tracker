@@ -209,6 +209,17 @@ describe('timezone fixture matches native Date at DST transitions', () => {
 });
 
 describe('localToday — the boundaries the UTC day gets wrong', () => {
+    it.each([
+        ['Australia/Brisbane', '2025-12-31', true],
+        ['Australia/Sydney', '2026-01-01', false],
+    ])('checks New Year in %s at the same UTC instant', async (zone, today, future) => {
+        const { localToday, isRoundDateInFuture } = await import('../../src/dates.js');
+        at(zone, '2025-12-31T13:30:00Z', () => {
+            expect(localToday()).toBe(today);
+            expect(isRoundDateInFuture('2026-01-01')).toBe(future);
+        });
+    });
+
     it('is the local day at local midnight (UTC+10: the UTC day is still yesterday)', async () => {
         const { localToday } = await import('../../src/dates.js');
         // 2026-09-11T00:00+10:00 === 2026-09-10T14:00Z
@@ -269,6 +280,22 @@ describe('localToday — the boundaries the UTC day gets wrong', () => {
 });
 
 describe('parseLocalDate — a picked YYYY-MM-DD is local midnight', () => {
+    it.each(['0000-02-29', '0042-01-05', '0999-12-31', '2000-02-29', '2024-02-29'])(
+        'round-trips %s as a four-digit calendar year', async day => {
+            const { parseLocalDate, toLocalDateString } = await import('../../src/dates.js');
+            at('UTC', '2026-01-01T00:00:00Z', () => {
+                const date = parseLocalDate(day);
+                expect(date).toBeInstanceOf(Date);
+                expect(toLocalDateString(date)).toBe(day);
+            });
+        });
+
+    it.each(['1900-02-29', '2023-02-29', '2024-02-30', '2100-02-29'])(
+        'rejects %s instead of rolling into March', async day => {
+            const { parseLocalDate } = await import('../../src/dates.js');
+            expect(parseLocalDate(day)).toBeNull();
+        });
+
     it.each(['0000', '0001', '0042', '0099'])('preserves year %s through the timezone fixture', async year => {
         const { parseLocalDate } = await import('../../src/dates.js');
         at('UTC', '2026-01-01T00:00:00Z', () => {
@@ -309,6 +336,19 @@ describe('parseLocalDate — a picked YYYY-MM-DD is local midnight', () => {
         expect(parseLocalDate(null)).toBeNull();
         expect(parseLocalDate('not-a-date')).toBeNull();
         expect(parseLocalDate('2026-13-40')).toBeNull();
+    });
+});
+
+it.each([
+    ['Australia/Sydney', '2025-12-31T13:00:00.000Z'],
+    ['Australia/Brisbane', '2025-12-31T14:00:00.000Z'],
+    ['America/New_York', '2026-01-01T05:00:00.000Z'],
+])('imports a New Year CSV round at local midnight in %s', async (zone, midnight) => {
+    const { buildCsvRound } = await import('../../src/csv-rows.js');
+    at(zone, midnight, () => {
+        const round = buildCsvRound('player', { date: '2026-01-01', course: 'München' },
+            { rating: 72, slope: 113, adjustedGross: 82, holes: 18 }, 'now');
+        expect(round.date.toISOString()).toBe(midnight);
     });
 });
 
@@ -423,6 +463,27 @@ describe('F-8 addRound files the round on the date played', () => {
 // --------------------------------------------------------------------------
 
 describe('F-10 strategy periods run on the player\'s day', () => {
+    it.each([
+        ['Australia/Sydney', '2026-10-04', '2026-10-03T14:00Z', '2026-10-04T13:00Z'],
+        ['Australia/Sydney', '2026-04-05', '2026-04-04T13:00Z', '2026-04-05T14:00Z'],
+        ['Australia/Brisbane', '2026-10-04', '2026-10-03T14:00Z', '2026-10-04T14:00Z'],
+        ['Australia/Brisbane', '2026-04-05', '2026-04-04T14:00Z', '2026-04-05T14:00Z'],
+        ['America/New_York', '2024-02-29', '2024-02-29T05:00Z', '2024-03-01T05:00Z'],
+    ])('includes the entire local day in %s on %s', async (zone, day, start, next) => {
+        const { computeStrategyComparison } = await import('../../src/insights.js');
+        at(zone, start, () => {
+            const rounds = [
+                { date: new Date(Date.parse(start) - 1), totalStableford: 10 },
+                { date: start, totalStableford: 30 },
+                { date: day, totalStableford: 33 },
+                { date: { toDate: () => new Date(Date.parse(next) - 1) }, totalStableford: 36 },
+                { date: next, totalStableford: 50 },
+            ];
+            const [result] = computeStrategyComparison(rounds, [{ name: '試合', start: day, end: day }]);
+            expect(result).toMatchObject({ name: '試合', rounds: 3, stableford: 33 });
+        });
+    });
+
     const strategyDom = () => {
         document.body.innerHTML = `
             <div id="strategy-banner" class="hidden"><span id="strategy-banner-text"></span></div>
