@@ -137,6 +137,15 @@ describe('round storage failures', () => {
         expect(snapshot().currentHole).toBe(6);
     });
 
+    it('stops pruning as soon as a quota retry succeeds', () => {
+        vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementationOnce(() => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        });
+        saveRoundState();
+        expect(localStorage.getItem('round_backup_1')).toBeNull();
+        expect(localStorage.getItem('round_backup_2')).toBe('backup 2');
+    });
+
     it('can start and end a round when storage access is denied', () => {
         const denied = () => { throw new DOMException('Storage unavailable', 'SecurityError'); };
         const proto = Object.getPrototypeOf(localStorage);
@@ -145,6 +154,27 @@ describe('round storage failures', () => {
         expect(loadRoundState()).toBe(false);
         expect(() => clearRoundState()).not.toThrow();
         expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/clear.*round/i));
+    });
+
+    it('keeps all backups and reports unavailable storage when a write is denied', () => {
+        vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => {
+            throw new DOMException('Storage unavailable', 'SecurityError');
+        });
+        saveRoundState();
+        expect(localStorage.getItem('round_backup_1')).toBe('backup 1');
+        expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/storage.*unavailable/i));
+    });
+
+    it('keeps unsynced backups and warns once during repeated quota failures', () => {
+        const pending = JSON.stringify({ synced: false, roundId: 'pending' });
+        localStorage.setItem('round_backup_1', pending);
+        vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        });
+        saveRoundState();
+        saveRoundState();
+        expect(localStorage.getItem('round_backup_1')).toBe(pending);
+        expect(window.alert).toHaveBeenCalledTimes(1);
     });
 
     it('preserves backups when a replacement cannot be saved', () => {

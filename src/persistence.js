@@ -171,34 +171,41 @@ export function saveRoundState() {
         stateToSave[field] = AppState[field];
     });
 
-    // F-14: this write was bare, and it runs inside a stateChange listener —
-    // a QuotaExceededError here is swallowed by dispatchEvent, so the round
-    // silently stopped being saved with no error and no UI change. Prune the
-    // stale end-of-round backups (the things filling the quota) and retry once.
-    const payload = JSON.stringify(stateToSave);
     try {
-        localStorage.setItem(GOLF_APP_STATE_KEY, payload);
-    } catch (e) {
-        console.warn("[Persistence] Round state write failed; pruning backups and retrying.", e);
-        // The flight recorder's small fallback copy is given up first, before
-        // any round backup is pruned. It only exists when IndexedDB failed.
-        if (releaseRecorderStorage()) {
-            try {
-                localStorage.setItem(GOLF_APP_STATE_KEY, payload);
-                console.log("[Persistence] Round state saved after releasing diagnostics storage.");
-                return;
-            } catch { /* still full: prune backups below */ }
+        const payload = JSON.stringify(stateToSave);
+        try {
+            writeWithRecorderRetry(GOLF_APP_STATE_KEY, payload);
+        } catch (error) {
+            if (error.name !== 'QuotaExceededError') throw error;
+            retryAfterPruning(payload, error);
         }
-        pruneRoundBackups(0);
+        warnedRoundId = null;
+    } catch (error) {
+        console.error("[Persistence] Round state not saved:", error);
+        if (warnedRoundId === AppState.activeRoundId) return;
+        warnedRoundId = AppState.activeRoundId;
+        const reason = error.name === 'QuotaExceededError' ? 'full' : 'unavailable';
+        alert(`Device storage is ${reason}. This round cannot be saved automatically. Finish and save before closing the app.`);
+    }
+}
+
+let warnedRoundId = null;
+
+function retryAfterPruning(payload, error) {
+    for (const key of listRoundBackups()) {
+        const raw = localStorage.getItem(key);
+        // An unsynced round may have no other copy.
+        try { if (JSON.parse(raw)?.synced === false) continue; }
+        catch { /* unreadable backup */ }
+        localStorage.removeItem(key);
         try {
             localStorage.setItem(GOLF_APP_STATE_KEY, payload);
-        } catch (e2) {
-            console.error("[Persistence] Round state STILL not saved — device storage is full.", e2);
-            alert("Your phone's storage is full, so this round can no longer be saved automatically. Finish and save the round, or free up space.");
             return;
+        } catch (retryError) {
+            if (retryError.name !== 'QuotaExceededError') throw retryError;
         }
     }
-    console.log("[Persistence] Round state saved to localStorage.");
+    throw error;
 }
 
 let restoringRound = false;
