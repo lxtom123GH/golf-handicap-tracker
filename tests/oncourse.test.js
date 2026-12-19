@@ -1,7 +1,15 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { AppState } from '../src/state.js';
 import { bindHoleNav, loadHole, parForHolesPlayed } from '../src/oncourse.js';
+import { quickLogReady, quickLogWanted, startNewShotInput } from '../src/modules/score-input.js';
+
+vi.mock('../src/modules/score-input.js', () => ({
+    refreshTrackButtonLabel: vi.fn(),
+    quickLogWanted: vi.fn(),
+    quickLogReady: vi.fn(),
+    startNewShotInput: vi.fn(),
+}));
 
 vi.mock('../src/firebase-config.js', () => ({
     db: {},
@@ -132,5 +140,110 @@ describe('Group score cards', () => {
         expect(select('.is-primary .oc-card-name').textContent).toBe('guest A');
         select('.is-primary .btn-grid-plus').click();
         expect(AppState.liveRoundGroups.map(p => p.scores)).toEqual([{ 1: 1 }, {}]);
+    });
+});
+
+describe('Hole navigation', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.clearAllMocks();
+        document.body.classList.remove('active-wizard-mode');
+    });
+
+    it('keeps shots through score changes and a cancelled skip, then clears them on moving on', () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        bindHoleNav();
+        loadHole();
+        AppState.currentHoleShots = [{ id: 'drive', hole: 1 }];
+        select('.btn-grid-plus').click();
+        select('.btn-grid-minus').click();
+        select('#btn-oc-next-hole').click();
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(AppState.currentHole).toBe(1);
+        expect(AppState.currentHoleShots).toEqual([{ id: 'drive', hole: 1 }]);
+
+        select('#btn-oc-next-hole').click();
+        expect(AppState.currentHole).toBe(2);
+        expect(AppState.currentHoleShots).toEqual([]);
+        expect(startNewShotInput).not.toHaveBeenCalled();
+    });
+
+    it('accepts a guest score and only prompts to finish on the last blank hole in play order', () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        AppState.currentRoundStartHole = 3;
+        AppState.liveRoundGroups = [player('me'), player('guest', { 1: 4 })];
+        bindHoleNav();
+        loadHole();
+        select('#btn-oc-next-hole').click();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(AppState.currentHole).toBe(2);
+        select('#btn-oc-next-hole').click();
+        expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/hole 2.*finish/i));
+        expect(AppState.currentHole).toBe(2);
+    });
+
+    it('only navigates once for a sideways swipe on the hub after rebinding', () => {
+        document.body.insertAdjacentHTML('beforeend',
+            '<div id="oncourse-hub"><button><span>Score</span></button></div>');
+        AppState.liveRoundGroups = [player('me', { 1: 4, 2: 5 })];
+        bindHoleNav();
+        bindHoleNav();
+        loadHole();
+        const hub = select('#oncourse-hub');
+        function swipe(target, dx, dy) {
+            target.dispatchEvent(new TouchEvent('touchstart', {
+                bubbles: true, touches: [{ clientX: 150, clientY: 150 }],
+            }));
+            target.dispatchEvent(new TouchEvent('touchend', {
+                bubbles: true, changedTouches: [{ clientX: 150 + dx, clientY: 150 + dy }],
+            }));
+        }
+        swipe(hub.querySelector('span'), -100, 0);
+        swipe(hub, -69, 0);
+        swipe(hub, -100, 61);
+        expect(AppState.currentHole).toBe(1);
+        swipe(hub, -100, 10);
+        expect(AppState.currentHole).toBe(2);
+        swipe(hub, 100, 0);
+        expect(AppState.currentHole).toBe(1);
+    });
+
+    it('opens the wizard once on the next detailed hole when map logging is off', () => {
+        AppState.currentTrackingMode = 'detailed';
+        AppState.liveRoundGroups = [player('me', { 1: 4 })];
+        quickLogWanted.mockReturnValueOnce(false);
+        bindHoleNav();
+        bindHoleNav();
+        loadHole();
+        select('#btn-oc-next-hole').click();
+        expect(AppState.currentHole).toBe(2);
+        expect(startNewShotInput).toHaveBeenCalledOnce();
+        expect(quickLogReady).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['the new hole has no map', false, () => {}, 1],
+        ['the map is ready', true, () => {}, 0],
+        ['the player went back', false, () => select('#btn-oc-prev-hole').click(), 0],
+        ['a shot was logged', false, () => { AppState.currentHoleShots = [{ id: 'drive', hole: 2 }]; }, 0],
+        ['the wizard is already open', false, () => document.body.classList.add('active-wizard-mode'), 0],
+    ])('handles a delayed map check when %s', async (_, mapped, whileWaiting, expectedOpens) => {
+        AppState.currentTrackingMode = 'detailed';
+        AppState.liveRoundGroups = [player('me', { 1: 4 })];
+        const map = Promise.withResolvers();
+        quickLogWanted.mockReturnValueOnce(true);
+        quickLogReady.mockReturnValueOnce(map.promise);
+        bindHoleNav();
+        loadHole();
+        select('#btn-oc-next-hole').click();
+        await vi.waitFor(() => expect(quickLogReady).toHaveBeenCalledOnce());
+        expect(AppState.currentHole).toBe(2);
+        expect(startNewShotInput).not.toHaveBeenCalled();
+
+        whileWaiting();
+        map.resolve(mapped);
+        // Let the navigation handler consume the map result before checking for no calls.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(startNewShotInput).toHaveBeenCalledTimes(expectedOpens);
     });
 });
