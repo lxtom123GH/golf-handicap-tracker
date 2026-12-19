@@ -365,14 +365,12 @@ export function overallMissBias(shots) {
     const counts = {};
     let n = 0;
     (shots || []).forEach(s => {
-        if (!s || !s.missPattern || s.missPattern === 'Unseen' || s.missPattern === 'On Target') {
-            if (s && s.missPattern === 'On Target') n++;
-            return;
-        }
+        if (!s || !s.missPattern || s.missPattern === 'Unseen') return;
         const g = clubGroup(s.club);
         if (g === 'putter' || g === 'driver') return; // green-attack clubs only
-        counts[s.missPattern] = (counts[s.missPattern] || 0) + 1;
         n++;
+        if (s.missPattern === 'On Target') return;
+        counts[s.missPattern] = (counts[s.missPattern] || 0) + 1;
     });
     if (n < 10) return null;
     const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
