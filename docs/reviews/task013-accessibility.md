@@ -39,7 +39,7 @@ The Feed permission-error contract and pending-approval refresh discovered in ta
 
 ## Evidence
 
-Screenshots contain fictional data only. Paired normal-size screenshots are under `task013/`, with `phone-` and `iphone-se-` prefixes:
+Screenshots contain fictional data only. Paired normal-size screenshots are in [the evidence directory](task013/), with `phone-` and `iphone-se-` prefixes:
 
 - `before-registration.png` / `after-registration.png`: original warning obstruction versus scrollable safe space.
 - `before-tab-feed.png` / `after-tab-feed.png`: implicit-grid overflow versus stacked cards.
@@ -48,7 +48,7 @@ Screenshots contain fictional data only. Paired normal-size screenshots are unde
 - `after-registration-text-200.png`: enlarged registration remains operable.
 - `after-finish-contrast.png`: final solid-colour summary actions.
 
-`*-before-axe.json` / `*-after-axe.json` retain targets and incomplete counts, not private account data or raw browser traces. Full census and text-resize diagnostics are saved separately alongside this report.
+`*-before-axe.json` / `*-after-axe.json` retain targets and incomplete counts, not private account data or raw browser traces. The [summary](task013/census-summary.json), [phone census](task013/phone-full-census.json) and [small-phone census](task013/iphone-se-full-census.json) are in the same directory.
 
 ## Fleet acceptance checklist
 
@@ -61,7 +61,7 @@ Screenshots contain fictional data only. Paired normal-size screenshots are unde
 
 ## Test record
 
-Frozen application checkpoint: `e810367`. All 76 application files in the separate census checkout were verified byte-identical to the candidate. No application changes after this freeze.
+Frozen application checkpoint: `e810367`. All 76 application files in the separate census checkout were verified byte-identical to the candidate. No application changes after this freeze. The four log filenames below identify local run output. The [committed evidence](task013/) contains screenshots and JSON reports.
 
 - Final unit run: **138 files / 1,338 tests passed**, 154.38 s (`golf-013-frozen-unit.log`). Includes six new colour/gradient/excluded-row guards.
 - Final focused browser run: **6/6 passed**, 52.5 s, phone/SE/desktop (`golf-013-release-focused.log`). Zero scoped AA violations in the checked content states; zero enhanced-contrast violations or incompletes on Finish/Back/Save. Image/gradient incompletes elsewhere are retained in JSON.
