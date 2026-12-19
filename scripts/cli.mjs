@@ -50,6 +50,23 @@ export function readJson(file) {
     }
 }
 
+export function readEmulatorConfig(file) {
+    const config = readJson(file);
+    const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
+    if (!isObject(config) || ('emulators' in config && !isObject(config.emulators))) {
+        fail(`Invalid config ${file}: expected a JSON object with an optional emulators object`);
+    }
+    return config;
+}
+
+export function portOverride(name, min = 1, max = 65535) {
+    const raw = process.env[name];
+    if (!raw) return undefined;
+    const port = Number(raw);
+    if (!/^\d+$/.test(raw) || port < min || port > max) fail(`${name} must be an integer from ${min} to ${max}`);
+    return port;
+}
+
 export function checkSlug(slug, invalid) {
     if (!/^[a-z0-9][a-z0-9_-]*$/i.test(slug)) invalid('Expected a course slug (letters, digits, hyphens or underscores)');
 }
