@@ -4,6 +4,7 @@
 // ==========================================
 
 import { starterBag } from './bag.js';
+import { explicitExclusionReason } from './round-validity.js';
 import { cardSideGame } from './side-games.js';
 
 const initialState = {
@@ -179,6 +180,7 @@ export function normalizeRoundDoc(raw = {}) {
     const uid = raw.uid ?? raw.userId ?? null;
     const course = raw.course ?? raw.courseName ?? '';
     const adjustedGross = finiteNumberOrNull(raw.adjustedGross);
+    const reason = explicitExclusionReason(raw);
     const holesPlayed = raw.holesPlayed === 9 || raw.holesPlayed === 18
         ? raw.holesPlayed
         : null;
@@ -193,7 +195,8 @@ export function normalizeRoundDoc(raw = {}) {
         adjustedGross,
         holesPlayed,
         date: raw.date || null,
-        notCounting: raw.notCounting === true,
+        notCounting: raw.notCounting === true || !!reason,
+        ...(reason ? { notCountingReason: reason } : {}),
         // Compatibility aliases for older callers/imported documents.
         score: finiteNumberOrNull(raw.score),
         courseName: raw.courseName ?? course,
