@@ -287,8 +287,8 @@ export async function findDocs(collection, field, value) {
         return v;
     };
     return (await res.json()).filter((row) => row.document).map((row) => ({
-        _id: row.document.name.split('/').pop(),
         ...Object.fromEntries(Object.entries(row.document.fields || {}).map(([k, x]) => [k, decode(x)])),
+        _id: row.document.name.split('/').pop(),
     }));
 }
 
@@ -318,6 +318,7 @@ export async function patchDocFields(docPath, fields) {
     const encode = (v) => (typeof v === 'boolean' ? { booleanValue: v }
         : typeof v === 'number' ? { doubleValue: v } : { stringValue: String(v) });
     const mask = Object.keys(fields).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+    if (!mask) return; // An unmasked PATCH would replace the whole document.
     const res = await fetchEmulator(`${DOCS}/${docPath}?${mask}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
@@ -371,6 +372,7 @@ export async function readDoc(docPath) {
  */
 export async function writeDocFields(docPath, fields) {
     const mask = Object.keys(fields).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+    if (!mask) return; // An unmasked PATCH would replace the whole document.
     const res = await fetchEmulator(`${DOCS}/${docPath}?${mask}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
