@@ -3,6 +3,7 @@
 // scripts/merge-traced-holes.mjs — the human merge step for traced holes
 // ==========================================
 //
+// After generating, validating and reviewing the trace file, for example:
 //   node scripts/merge-traced-holes.mjs public/courses/keperra.traced.json \
 //        --into public/courses/keperra.json --kinds green,bunker --holes 10,15,24
 //

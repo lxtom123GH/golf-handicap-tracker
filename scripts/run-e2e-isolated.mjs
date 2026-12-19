@@ -1,6 +1,6 @@
 // Run Playwright against emulators on PRIVATE ports, so a local run never
-// collides with the dev emulators (8080/9099/4300) or the self-hosted CI
-// runner on this box (firebase.ci.json, 18080/19099/14300).
+// collides with the dev emulators (8080/9099/4300) or the CI
+// configuration (firebase.ci.json, 18080/19099/14300).
 //
 // Usage: node scripts/run-e2e-isolated.mjs [playwright args...]
 // Base port via E2E_PORT_BASE (default 30000): firestore +8080, auth +9099,

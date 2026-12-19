@@ -30,9 +30,9 @@ export function channelsForPr(pr, channelNames) {
 }
 
 function firebase(args) {
-    // npx is a .cmd on Windows (the self-hosted runner), so go through the shell.
+    // The cleanup workflow uses npx without a local install. Windows uses a .cmd shim.
     return execFileSync('npx', ['--yes', 'firebase-tools@15', ...args, '--project', PROJECT, '--non-interactive'],
-        { encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
+        { encoding: 'utf8', shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
 function main() {

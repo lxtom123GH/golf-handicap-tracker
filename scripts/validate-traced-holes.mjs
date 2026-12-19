@@ -5,7 +5,7 @@
 //
 //   node scripts/validate-traced-holes.mjs public/courses/keperra.traced.json
 //
-// The gate for machine-traced holes (docs/agent-briefs/HERMES-hole-tracing-brief.md).
+// Supply a generated trace file. Only the base course JSON ships in the checkout.
 // Exit 0 = every hole passes; otherwise each failure is printed with the
 // hole number and the rule. Rules are geometric, not aesthetic: a human
 // still eyeballs the PNGs before anything is merged.

@@ -81,3 +81,21 @@ it('reports a held port without requiring a Windows shell', async () => {
         server.close();
     }
 });
+
+it('uses a shell for the preview workflow npx shim only on Windows', () => {
+    const { run, path, write } = runnerFixture();
+    write('stub.mjs', `
+        import child from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        child.execFileSync = (exe, args, options) => {
+            console.log(JSON.stringify({ exe, shell: options.shell }));
+            return '{"result":{"channels":[]}}';
+        };
+        syncBuiltinESMExports();
+    `);
+    const result = run('delete-pr-preview.mjs', ['42'], {
+        TMPDIR: path(), TEMP: path(), TMP: path(), FIREBASE_SA_JSON: '{}', FIREBASE_PROJECT: 'demo-golf-tracker',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout.split('\n')[0])).toEqual({ exe: 'npx', shell: process.platform === 'win32' });
+});
