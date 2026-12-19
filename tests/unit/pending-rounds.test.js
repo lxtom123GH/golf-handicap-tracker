@@ -228,3 +228,55 @@ describe('listing', () => {
         }
     });
 });
+
+describe('replaying pending cards', () => {
+    const snapshot = ids => ({
+        docs: ids.map(id => ({
+            id,
+            data: () => Object.freeze(round({ id: 'shared', playerUid: ME, course: id }))
+        }))
+    });
+
+    beforeEach(() => {
+        document.body.innerHTML = '<section id="pending-cards"><div id="pending-cards-list"></div></section>';
+    });
+
+    it('keeps snapshot order, replaces old rows and reuses one round path per proposal', async () => {
+        const ids = ['p2', 'p10', 'p1'];
+        const list = document.getElementById('pending-cards-list');
+        for (let start = 0; start < ids.length; start++) {
+            const order = [...ids.slice(start), ...ids.slice(0, start)];
+            const snap = snapshot(order);
+            getDocsMock.mockResolvedValueOnce(snap);
+            const cards = await listPendingForMe();
+            expect(cards.map(card => card.id)).toEqual(order);
+            for (let pass = 0; pass < 2; pass++) {
+                getDocsMock.mockResolvedValueOnce(snap);
+                expect(await renderPendingCards()).toBe(order.length);
+                expect(Array.from(list.children, row => row.querySelector('strong').textContent))
+                    .toEqual(order.map(id => 'Someone marked your card at ' + id));
+                for (const card of cards) await approve(Object.freeze(card));
+            }
+        }
+        const writes = new Map(setDocMock.mock.calls.map(([ref, data]) => [ref.id, data.course]));
+        expect(writes).toEqual(new Map(ids.map(id => ['attested_' + ME + '_' + id, id])));
+        expect(updateDocMock.mock.calls.map(([ref]) => ref.id))
+            .toEqual(setDocMock.mock.calls.map(([, data]) => data.course));
+    });
+
+    it('does not put settled cards back when an older refresh finishes last', async () => {
+        const list = document.getElementById('pending-cards-list');
+        for (const remaining of [['p2'], []]) {
+            let finish;
+            getDocsMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+            const older = renderPendingCards();
+            getDocsMock.mockResolvedValueOnce(snapshot(remaining));
+            await renderPendingCards();
+            finish(snapshot(['p1', 'p2']));
+            await older;
+            expect(list.childElementCount).toBe(remaining.length);
+            expect(list.textContent).not.toContain('p1');
+            expect(document.getElementById('pending-cards').classList.contains('hidden')).toBe(!remaining.length);
+        }
+    });
+});

@@ -3,7 +3,7 @@
 // Centralized, Reactive Application State
 // ==========================================
 
-import { starterBag } from './bag.js';
+import { BAG_KEY, starterBag } from './bag.js';
 import { cardSideGame } from './side-games.js';
 
 const initialState = {
@@ -49,7 +49,7 @@ const initialState = {
     currentHoleShots: [],
     activeRoundId: null,
     currentRoundDate: null,
-    playerClubs: null,
+    playerClubs: starterBag(),
     // Owner 2026-10-06 (Play mode): { roundId, hole, shotNumber, club,
     // routinePre } from the map's club strip / Routine chip; the next new
     // shot with the same round+hole+number starts from it. Never persisted.
@@ -95,11 +95,13 @@ try {
 }
 
 try {
-    const savedClubs = localStorage.getItem('golfAppClubs');
-    if (savedClubs) {
-        initialState.playerClubs = JSON.parse(savedClubs);
-    } else {
-        initialState.playerClubs = starterBag();
+    const savedClubs = localStorage.getItem(BAG_KEY);
+    const bag = savedClubs && JSON.parse(savedClubs);
+    if (bag && typeof bag === 'object' && !Array.isArray(bag)
+        && ['driver', 'putter'].every(key => bag[key] === undefined || typeof bag[key] === 'boolean')
+        && ['woods', 'irons', 'wedges'].every(key => bag[key] === undefined
+            || (Array.isArray(bag[key]) && bag[key].every(club => typeof club === 'string')))) {
+        initialState.playerClubs = bag;
     }
 } catch (e) {
     console.warn("Failed to parse playerClubs from localStorage", e);
