@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished } from 'vitest';
@@ -7,7 +7,7 @@ import { onTestFinished } from 'vitest';
 // Exercise real Node resolution from a different working directory, including
 // paths with spaces. Only fixture files and stub packages live in this tree.
 export function scriptFixture(files) {
-    const cwd = mkdtempSync(join(tmpdir(), 'script test '));
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'script test ')));
     onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     const root = join(cwd, 'checkout');
     const path = (...parts) => join(root, ...parts);

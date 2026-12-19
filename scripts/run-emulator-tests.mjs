@@ -19,7 +19,7 @@
 // FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST when applicable, so
 // tests read ports from env (see tests reading EMU_FIRESTORE_PORT).
 //
-// A generated config (.firebase.emu-run.json, deleted afterwards) carries the
+// A generated config (.firebase.emu-run.<pid>.json, deleted afterwards) carries the
 // chosen ports; the base config file is never modified.
 
 import { cliUsage } from './lib/cli.js';
@@ -27,14 +27,15 @@ import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { repoRoot as REPO } from './lib/paths.js';
 
 cliUsage(import.meta.url, '[--config firebase.json] [--project <id>] --only <services> -- "<test command>"',
     'Run a command with local emulators. Use comma-separated services and EMU_<SERVICE>_PORT to pin a port.');
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
 const RUN_ID = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-const GEN_CFG = resolve(REPO, '.firebase.emu-run.json');
+const GEN_CFG = resolve(REPO, `.firebase.emu-run.${process.pid}.json`);
 const SERVICES = ['firestore', 'auth', 'functions', 'storage', 'hosting', 'database', 'ui'];
 const EXIT_PORT_HELD = 42;
 
@@ -78,6 +79,7 @@ function pickFreePort() {
 }
 
 function pidListeningOn(port) {
+  if (process.platform !== 'win32') return null;
   try {
     const out = execSync('netstat -ano -p tcp', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     for (const line of out.split('\n')) {
@@ -90,7 +92,7 @@ function pidListeningOn(port) {
   return null;
 }
 
-async function allocatePorts(onlyList, cfg) {
+async function allocatePorts(onlyList) {
   const ports = {};
   for (const svc of onlyList) {
     const envName = `EMU_${svc.toUpperCase()}_PORT`;
@@ -147,7 +149,9 @@ function generateConfig(basePath, onlyList, ports) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const onlyList = opts.only.split(',').map((s) => s.trim());
-  const ports = await allocatePorts(onlyList, opts.config);
+  const ports = await allocatePorts(onlyList);
+  const manifest = require.resolve('firebase-tools/package.json');
+  const cli = resolve(dirname(manifest), require(manifest).bin.firebase);
   generateConfig(opts.config, onlyList, ports);
 
   const portSummary = onlyList.map((s) => `${s}=${ports[s]}`).join(' ');
@@ -162,17 +166,17 @@ async function main() {
 
   const innerCmd = opts.cmd.join(' ');
   const fbArgs = [
-    'firebase', 'emulators:exec',
+    cli, 'emulators:exec',
     '--config', GEN_CFG,
     ...(opts.project ? ['--project', opts.project] : []),
     '--only', opts.only,
-    `"${innerCmd}"`,
+    innerCmd,
   ];
 
   let code = 1;
   try {
-    const child = spawn('npx', fbArgs, { cwd: REPO, stdio: 'inherit', shell: true, env: childEnv });
-    code = await new Promise((res) => child.on('exit', res));
+    const child = spawn(process.execPath, fbArgs, { cwd: REPO, stdio: 'inherit', env: childEnv });
+    code = await new Promise((res, rej) => child.once('error', rej).once('exit', res));
   } finally {
     try { unlinkSync(GEN_CFG); } catch { /* already gone */ }
   }
