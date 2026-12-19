@@ -29,6 +29,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FIREBASE_CLI = fileURLToPath(import.meta.resolve('firebase-tools/lib/bin/firebase.js'));
 const RUN_ID = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
 const GEN_CFG = resolve(REPO, '.firebase.emu-run.json');
 const SERVICES = ['firestore', 'auth', 'functions', 'storage', 'hosting', 'database', 'ui'];
@@ -158,17 +159,17 @@ async function main() {
 
   const innerCmd = opts.cmd.join(' ');
   const fbArgs = [
-    'firebase', 'emulators:exec',
+    FIREBASE_CLI, 'emulators:exec',
     '--config', GEN_CFG,
     ...(opts.project ? ['--project', opts.project] : []),
     '--only', opts.only,
-    `"${innerCmd}"`,
+    innerCmd,
   ];
 
   let code = 1;
   try {
-    const child = spawn('npx', fbArgs, { cwd: REPO, stdio: 'inherit', shell: true, env: childEnv });
-    code = await new Promise((res) => child.on('exit', res));
+    const child = spawn(process.execPath, fbArgs, { cwd: REPO, stdio: 'inherit', env: childEnv });
+    code = await new Promise((res, rej) => child.once('error', rej).once('exit', res));
   } finally {
     try { unlinkSync(GEN_CFG); } catch { /* already gone */ }
   }

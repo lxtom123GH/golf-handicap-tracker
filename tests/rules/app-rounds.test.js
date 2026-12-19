@@ -22,7 +22,7 @@ const roundId = 'round123';
 
 beforeAll(async () => {
     env = await initializeTestEnvironment({
-        projectId: 'demo-golf-tracker',
+        projectId: 'demo-golf',
         firestore: {
             rules: readFileSync('firestore.rules', 'utf8'),
             host: '127.0.0.1',
