@@ -5,6 +5,20 @@ import { browser, fixture, show } from './browser.mjs';
 
 after(() => browser.close());
 
+async function audit(page, state) {
+    const { violations, incomplete } = await page.evaluate(async () => {
+        const result = await axe.run(document, {
+            runOnly: { type: 'tag', values: [
+                'wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice',
+            ] },
+        });
+        const summary = items => items.map(({ id, nodes }) => [id, nodes.length, nodes[0].target]);
+        return { violations: summary(result.violations), incomplete: summary(result.incomplete) };
+    });
+    console.log(state, JSON.stringify({ violations, incomplete }));
+    return violations;
+}
+
 for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 }]) {
     describe(`${viewport.width} × ${viewport.height}`, () => {
         let page;
@@ -50,6 +64,18 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 
             assert.ok(parseFloat(motion.fade) < 0.001 && parseFloat(motion.transition) < 0.001);
             await page.locator('#oc-course-select').focus();
             assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
+        });
+
+        it('exposes one main heading and landmark per screen with no axe violations', async () => {
+            const failures = {};
+            for (const tab of ['login', 'tab-whs', 'tab-settings', 'tab-practice', 'tab-insights', 'tab-oncourse']) {
+                if (tab !== 'login') await show(page, tab);
+                const issues = await audit(page, tab);
+                if (await page.getByRole('heading', { level: 1 }).count() !== 1) issues.push('h1');
+                if (await page.getByRole('main').count() !== 1) issues.push('main');
+                if (issues.length) failures[tab] = issues;
+            }
+            assert.deepEqual(failures, {});
         });
     });
 }

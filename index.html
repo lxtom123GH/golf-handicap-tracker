@@ -67,9 +67,9 @@
     </div>
 
     <!-- Authentication Overlay -->
-    <div id="auth-overlay" class="auth-overlay">
+    <div id="auth-overlay" class="auth-overlay" role="main">
         <div class="auth-card card">
-            <h2>Welcome to Golf Tracker</h2>
+            <h1>Welcome to Golf Tracker</h1>
             <p>Log in to track your rounds, handicap and practice.</p>
             <div id="auth-error" class="error-text hidden" role="alert"></div>
 
@@ -181,7 +181,7 @@
     </div>
 
 
-    <div class="app-container hidden" id="main-app">
+    <main class="app-container hidden" id="main-app">
 
         <!-- Top Status Bar -->
         <div class="player-management-bar"
@@ -628,7 +628,7 @@
 
             <!-- Setup Screen -->
             <div id="oncourse-setup" class="card">
-                <h2 style="margin-bottom:20px;">⛳ Start New Round</h2>
+                <h1 style="margin-bottom:20px;">⛳ Start New Round</h1>
 
                 <!-- Quick start reuses a saved round setup when it remains available. -->
                 <div id="oc-quick-start" class="oc-quick-start hidden" aria-labelledby="oc-quick-start-title">
@@ -1540,14 +1540,14 @@
                 <div class="dashboard-grid"
                     style="gap:15px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                     <div>
-                        <h4 style="margin-bottom:10px;">Woods & Driver</h4>
+                        <h3>Woods & Driver</h3>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="driver" data-val="Driver" checked> Driver</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="woods" data-val="3 Wood" checked> 3&nbsp;Wood</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="woods" data-val="Short Woods"> Short&nbsp;Woods (7w, 9w)</label>
                     </div>
 
                     <div>
-                        <h4 style="margin-bottom:10px;">Irons</h4>
+                        <h3>Irons</h3>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="irons" data-val="Driving Iron"> Driving&nbsp;Iron</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="irons" data-val="Long Irons" checked> Long (5i, 6i)</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="irons" data-val="Mid Irons" checked> Mid (7i, 8i)</label>
@@ -1555,7 +1555,7 @@
                     </div>
 
                     <div>
-                        <h4 style="margin-bottom:10px;">Wedges</h4>
+                        <h3>Wedges</h3>
                         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
                             <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="wedges" data-val="45°"> 45°</label>
                             <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="wedges" data-val="50°"> 50°</label>
@@ -1568,7 +1568,7 @@
                     </div>
 
                     <div>
-                        <h4 style="margin-bottom:10px;">Putter</h4>
+                        <h3>Putter</h3>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="putter" data-val="Standard" checked> Putter</label>
                     </div>
                 </div>
@@ -1985,7 +1985,7 @@
                                 <th>Course</th>
                                 <th>Score</th>
                                 <th>Diff</th>
-                                <th class="col-action" aria-label="Actions"></th>
+                                <th class="col-action"><span class="visually-hidden">Actions</span></th>
                             </tr>
                         </thead>
                         <tbody id="history-tbody">
@@ -2984,6 +2984,7 @@
             </div>
             <footer><span><span id="big-mode">fixed</span> · Tap anywhere to close</span><button type="button">Back</button></footer>
         </div>
+    </main>
         <script type="module" src="/src/app-v4.js"></script>
         <script type="module">
             if ('serviceWorker' in navigator) {
