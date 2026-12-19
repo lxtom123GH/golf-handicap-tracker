@@ -4,7 +4,8 @@
 // ==========================================
 
 import { db } from './firebase-config.js';
-import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
+import { createCsvImporter } from './csv-import.js';
 import { csvRows, buildCsvRound } from './csv-rows.js';
 import { escapeHtml } from './escape.js';
 
@@ -189,11 +190,12 @@ export function bindAdminInvite() {
             }
             const rows = csvRows(text);
             const headers = rows.next().value;
-            let imported = 0, errors = 0;
+            const importRound = createCsvImporter(db);
+            let imported = 0, existing = 0, invalid = 0, failed = 0;
 
             for (const values of rows) {
                 if (!headers || !values || values.length !== headers.length) {
-                    errors++;
+                    invalid++;
                     continue;
                 }
                 const row = Object.fromEntries(headers.map((header, i) => [header, values[i]]));
@@ -208,21 +210,27 @@ export function bindAdminInvite() {
                     const par = parseInt(row.par) || 72;
                     if (!isNaN(stbf) && !isNaN(dh)) gross = par + dh + 36 - stbf;
                 }
-                if (!row.date || !row.course || isNaN(gross) || isNaN(cr) || isNaN(sr)) {
-                    errors++;
+                if (!row.date || !row.course || !Number.isFinite(Date.parse(row.date)) ||
+                    ![gross, cr, sr, holes].every(Number.isFinite) || gross <= 0 || gross > 200) {
+                    invalid++;
                     continue;
                 }
 
                 try {
-                    await addDoc(collection(db, 'whs_rounds'), buildCsvRound(
+                    const created = await importRound(buildCsvRound(
                         targetUid, row, { rating: cr, slope: sr, adjustedGross: gross, holes }, serverTimestamp()
                     ));
-                    imported++;
-                } catch (_) { errors++; }
+                    if (created) imported++;
+                    else existing++;
+                } catch { failed++; }
             }
 
-            importMsgEl.textContent = `✅ Import complete: ${imported} rounds added${errors > 0 ? `, ${errors} rows skipped (invalid data)` : ''}.`;
-            importMsgEl.style.color = errors > 0 ? '#92400e' : 'var(--success-readable)';
+            const summary = [`${imported} rounds added`];
+            if (existing) summary.push(`${existing} already imported`);
+            if (invalid) summary.push(`${invalid} rows skipped (invalid data)`);
+            if (failed) summary.push(`${failed} failed to save. Retry the same file to finish`);
+            importMsgEl.textContent = `Import complete: ${summary.join(', ')}.`;
+            importMsgEl.style.color = failed || invalid ? '#92400e' : 'var(--success-readable)';
         }
 
         btnImport.addEventListener('click', async () => {
