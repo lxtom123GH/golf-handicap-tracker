@@ -41,6 +41,14 @@ Stores granular tracking data for live rounds.
 - `outcome`: The result of the shot (e.g., Fairway, Green, Miss-Left).
 - `coordX / coordY`: Visual coordinates for shot plotting.
 
+## Checking the documentation
+
+Run `node scripts/check-doc-links.mjs` from the repository root with Node 22.
+It checks local Markdown links and images, agent file imports, npm script names
+and common repository paths in this README, the agent guides and `docs/`.
+It runs offline without installing packages. It skips URL fragments and
+external links and never runs the example commands.
+
 ## Local UX harness
 
 Run the demo-only UX views from the repository root in PowerShell or Git Bash:
