@@ -14,7 +14,8 @@
 // per-feature provenance so the wizard's attribution line can say where a
 // polygon came from.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { lockCourseWrites, writeAtomic } from './course-files.mjs';
+import { readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const src = args[0];
@@ -26,6 +27,7 @@ const only = holesArg ? new Set(holesArg.split(',').map(Number)) : null;
 const allowNew = args.includes('--allow-new');
 if (!src || !into) { console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]'); process.exit(2); }
 
+const lock = lockCourseWrites();
 const traced = JSON.parse(readFileSync(src, 'utf8'));
 const course = JSON.parse(readFileSync(into, 'utf8'));
 course.holes ||= {};
@@ -38,6 +40,18 @@ for (const [k, th] of Object.entries(traced.holes || {})) {
         if (!allowNew) { report.push(`hole ${n}: not in target, skipped (use --allow-new to copy the whole hole)`); continue; }
         ch = course.holes[n] = { ...th, features: { type: 'FeatureCollection', features: [] } };
     }
+    const previous = JSON.stringify(ch);
+    function recordMerge() {
+        const tracedSource = {
+            provider: traced.source?.provider, licence: traced.source?.licence,
+            attribution: traced.source?.attribution, kinds: [...kinds],
+            mergedAt: ch.featuresSource?.traced?.mergedAt,
+        };
+        ch.featuresSource = { ...ch.featuresSource, traced: tracedSource };
+        if (!tracedSource.mergedAt || JSON.stringify(ch) !== previous) {
+            tracedSource.mergedAt = new Date().toISOString().slice(0, 10);
+        }
+    }
     // `fairwayLine` is a hole-level field (brief §7b.2), merged by name like a kind.
     let copiedLine = false;
     if (kinds.has('fairwayLine') && Array.isArray(th.fairwayLine) && th.fairwayLine.length >= 3) {
@@ -46,10 +60,11 @@ for (const [k, th] of Object.entries(traced.holes || {})) {
     }
     const incoming = (th.features?.features || []).filter(f => kinds.has(f.properties?.golf));
     if (!incoming.length && !copiedLine) { report.push(`hole ${n}: no ${[...kinds].join('/')} in the traced file, skipped`); continue; }
-    if (!incoming.length) { report.push(`hole ${n}: fairwayLine copied (${ch.fairwayLine.length} pts)`); ch.featuresSource = { ...(ch.featuresSource || {}), traced: { provider: traced.source?.provider, licence: traced.source?.licence, attribution: traced.source?.attribution, kinds: [...kinds], mergedAt: new Date().toISOString().slice(0, 10) } }; continue; }
+    if (!incoming.length) { report.push(`hole ${n}: fairwayLine copied (${ch.fairwayLine.length} pts)`); recordMerge(); continue; }
     ch.features ||= { type: 'FeatureCollection', features: [] };
     const before = (ch.features.features || []).length;
-    const kept = (ch.features.features || []).filter(f => !kinds.has(f.properties?.golf));
+    const supplied = new Set(incoming.map(f => f.properties.golf));
+    const kept = (ch.features.features || []).filter(f => !supplied.has(f.properties?.golf));
     const replaced = before - kept.length;
     const stamped = incoming.map(f => ({
         ...f,
@@ -61,10 +76,11 @@ for (const [k, th] of Object.entries(traced.holes || {})) {
         },
     }));
     ch.features.features = [...kept, ...stamped];
-    ch.featuresSource = { ...(ch.featuresSource || {}), traced: { provider: traced.source?.provider, licence: traced.source?.licence, attribution: traced.source?.attribution, kinds: [...kinds], mergedAt: new Date().toISOString().slice(0, 10) } };
+    recordMerge();
     report.push(`hole ${n}: +${stamped.length} ${[...kinds].join('/')} (replaced ${replaced} existing)`);
 }
 course.attributions = Array.from(new Set([...(course.attributions || []), course.source?.attribution, traced.source?.attribution].filter(Boolean)));
-writeFileSync(into, JSON.stringify(course));
+writeAtomic(into, JSON.stringify(course));
+lock.close();
 console.log(report.join('\n'));
 console.log(`wrote ${into} (${Math.round(JSON.stringify(course).length / 1024)} KB)`);

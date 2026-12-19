@@ -14,7 +14,8 @@
 // ODbL (https://www.openstreetmap.org/copyright) — keep the attribution in
 // the app.
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { lockCourseWrites, writeAtomic } from './course-files.mjs';
+import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { assignFeaturesToHole, bboxWGS84, centroid, distanceM, greenFrontBack, makeFrame } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
 
@@ -146,7 +147,27 @@ out tags geom;
     console.log(`  holes ${nums[0]}-${nums[nums.length - 1]} (${nums.length}), ${withPolys} with polygons`);
     mkdirSync('public/courses', { recursive: true });
     const path = `public/courses/${slug}.json`;
-    writeFileSync(path, JSON.stringify(out));
+    if (!nums.length || res.remark) throw new Error(`Incomplete OSM response for ${slug}`);
+    const lock = lockCourseWrites();
+    try {
+        if (existsSync(path)) {
+            const current = JSON.parse(readFileSync(path, 'utf8'));
+            const prior = { ...out, source: { ...out.source, fetchedAt: current.source?.fetchedAt } };
+            if (JSON.stringify(prior) === JSON.stringify(current)) {
+                console.log(`  unchanged ${path}`);
+                return;
+            }
+            const missing = Object.keys(current.holes).filter(n => !out.holes[n]);
+            const enriched = current.contextImagery || current.attributions?.length ||
+                Object.values(current.holes).some(h => h.imagery || h.featuresSource || h.fairwayLine || h.features?.source);
+            if (missing.length || enriched) {
+                throw new Error(`Rebuild would discard holes or merged data in ${path}. Build in a separate directory and compare.`);
+            }
+        }
+        writeAtomic(path, JSON.stringify(out));
+    } finally {
+        lock.close();
+    }
     console.log(`  wrote ${path} (${Math.round(JSON.stringify(out).length / 1024)} KB)`);
 }
 
