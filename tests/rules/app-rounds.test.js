@@ -205,8 +205,8 @@ it.each(['player', 'guest', 'proposal'])('checks award ownership on a %s card', 
     }
 });
 
-async function signedGame() {
-    const marker = signIn(host);
+async function signedGame(markerUid = host) {
+    const marker = signIn(markerUid);
     const id = await proposeRound({ playerUid: player, round: { ...round(player), ...game(player) } });
     const db = signIn(player);
     const pending = await db.doc('pending_rounds/' + id).get();
@@ -217,11 +217,12 @@ async function signedGame() {
     return { ref, marker: marker.doc(path) };
 }
 
-it('keeps the signed round under the player account', async () => {
-    const { ref, marker } = await signedGame();
-    await assertFails(marker.update({ notCounting: true }));
-    await assertFails(marker.delete());
-    expect((await ref.get()).exists).toBe(true);
+describe.each([host, admin])('player record signed with marker %s', uid => {
+    it.each(['update', 'delete'])('reserves %s for the player', async action => {
+        const { ref, marker } = await signedGame(uid);
+        await assertFails(action === 'update' ? marker.update({ notCounting: true }) : marker.delete());
+        expect((await ref.get()).exists).toBe(true);
+    });
 });
 
 it.each([
@@ -268,4 +269,17 @@ it('keeps historical signatures separate from guest permissions', async () => {
     await assertFails(ref.update({ notCounting: true }));
     await assertFails(ref.delete());
     await assertFails(signIn(player).doc(path).get());
+});
+
+it('accepts a complete 18-hole award map through approval', async () => {
+    const bbbAwards = Object.fromEntries(Array.from({ length: 18 }, (_, i) => [
+        i + 1, { bingo: player, bango: player, bongo: player },
+    ]));
+    signIn(host);
+    const id = await proposeRound({ playerUid: player, round: { ...round(player), sideGame: 'bbb', bbbAwards } });
+    const db = signIn(player);
+    const proposal = await db.doc('pending_rounds/' + id).get();
+    await assertSucceeds(approve({ ...proposal.data(), id }));
+    const saved = await db.doc(`whs_rounds/attested_${player}_${id}`).get();
+    expect(saved.data().bbbAwards).toEqual(bbbAwards);
 });

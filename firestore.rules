@@ -449,7 +449,8 @@ service cloud.firestore {
       }
 
       function canEditRound() {
-        return resource.data.uid == request.auth.uid || isAdmin()
+        return resource.data.uid == request.auth.uid
+          || (resource.data.get('attestedBy', null) != request.auth.uid && isAdmin())
           || (!isAttested(resource.data) && keepsHistoricalGuestAccess(resource.data));
       }
 
