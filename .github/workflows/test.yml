@@ -58,6 +58,11 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
+    - name: Check app and Functions lockfiles
+      run: |
+        node scripts/check-lockfiles.mjs
+        npm --prefix functions ci --dry-run --ignore-scripts --no-audit --no-fund
+
     - name: Install Dependencies
       run: npm ci
 
