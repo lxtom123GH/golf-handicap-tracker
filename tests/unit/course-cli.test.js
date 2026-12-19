@@ -79,3 +79,25 @@ it('identifies a malformed destination before changing it', () => {
     expect(result.stderr).toMatch(/course.json.*holes/);
     expect(read('course.json')).toBe(bad);
 });
+
+it.each(['write', 'rename'])('keeps the old course after a failed %s and cleans up', failure => {
+    const result = merge([], `
+        import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        const write = fs.writeFileSync;
+        if ('${failure}' === 'write') {
+            fs.writeFileSync = (file, text, opts) => {
+                write(file, text.slice(0, 5), opts);
+                throw new Error('ENOSPC');
+            };
+        } else {
+            fs.renameSync = () => { throw new Error('EACCES'); };
+        }
+        syncBuiltinESMExports();
+    `);
+    expect(read('course.json')).toBe(original);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('course.json');
+    expect(result.stderr).toContain(failure === 'write' ? 'ENOSPC' : 'EACCES');
+    expect(readdirSync(cwd).sort()).toEqual(['course.json', 'setup.mjs', 'trace.json']);
+});

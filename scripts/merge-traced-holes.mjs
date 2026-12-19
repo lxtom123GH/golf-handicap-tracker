@@ -14,8 +14,7 @@
 // per-feature provenance so the wizard's attribution line can say where a
 // polygon came from.
 
-import { writeFileSync } from 'node:fs';
-import { readCourse } from './course-file.mjs';
+import { readCourse, replaceCourseFile } from './course-file.mjs';
 
 function usage() {
     console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]');
@@ -89,6 +88,7 @@ if (!changed) {
     process.exit(0);
 }
 course.attributions = Array.from(new Set([...(course.attributions || []), course.source?.attribution, traced.source?.attribution].filter(Boolean)));
-writeFileSync(into, JSON.stringify(course));
+const contents = JSON.stringify(course);
+replaceCourseFile(into, contents);
 console.log(report.join('\n'));
-console.log(`wrote ${into} (${Math.round(JSON.stringify(course).length / 1024)} KB)`);
+console.log(`wrote ${into} (${Math.round(contents.length / 1024)} KB)`);

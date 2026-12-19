@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const point = p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
@@ -50,4 +51,22 @@ export function readCourse(path, { traced = false } = {}) {
         }
     }
     return course;
+}
+
+// Keep the previous file readable until the complete replacement is ready.
+// A sibling temporary file keeps the rename on the same filesystem.
+export function replaceCourseFile(path, contents) {
+    const temp = `${path}.${randomUUID()}.tmp`;
+    try {
+        writeFileSync(temp, contents, { flag: 'wx', flush: true });
+        renameSync(temp, path);
+    } catch (error) {
+        if (error.code !== 'EEXIST') {
+            try { unlinkSync(temp); } catch (cleanup) {
+                if (cleanup.code !== 'ENOENT') console.warn(`Could not remove ${temp}: ${cleanup.message}`);
+            }
+        }
+        console.error(`Could not replace ${path}: ${error.message}`);
+        process.exit(1);
+    }
 }
