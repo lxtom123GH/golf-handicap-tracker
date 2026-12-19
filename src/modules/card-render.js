@@ -1,5 +1,6 @@
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
+import { scrollBehavior } from '../motion.js';
 import { UI } from '../ui.js';
 import { clubGroup } from '../insights.js';
 import { getLastGpsFix } from '../oncourse.js';
@@ -533,6 +534,6 @@ export function renderHoleJumper() {
     // Auto-center active hole button
     const activeBtn = container.children[AppState.currentHole - 1];
     if (activeBtn) {
-        activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        activeBtn.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'center' });
     }
 }

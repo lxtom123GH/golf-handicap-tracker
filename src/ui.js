@@ -1,5 +1,6 @@
 import { playerHandicapCategory, setPlayerHandicapCategory } from './handicap-category.js';
 import { gaScoreRecord, nineHoleStatus } from './ga-score-record.js';
+import { scrollBehavior } from './motion.js';
 // ==========================================
 // Centralized DOM Element Caching & UI Helpers
 // ==========================================
@@ -715,7 +716,7 @@ export function renderOcPlayersList(groups = AppState.liveRoundGroups) {
 
     if (groups.length > 0 && UI.ocAddedPlayersList) {
         setTimeout(() => {
-            UI.ocAddedPlayersList.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            UI.ocAddedPlayersList.lastElementChild?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
         }, 50);
     }
 }

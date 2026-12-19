@@ -252,12 +252,19 @@ body {
     margin-bottom: 30px;
 }
 
+.auth-card h1,
+#oncourse-setup > h1,
 .card h2 {
     font-size: 1.4rem;
     color: var(--primary-color);
     margin-bottom: 25px;
     padding-bottom: 10px;
     border-bottom: 2px solid var(--bg-color);
+}
+
+#my-bag-card h3 {
+    font-size: 1rem;
+    margin-bottom: 10px;
 }
 
 /* Forms */
@@ -298,7 +305,6 @@ body {
 
 .form-group input:focus,
 .form-group select:focus {
-    outline: none;
     border-color: var(--secondary-color);
     box-shadow: 0 0 0 3px rgba(26, 88, 41, 0.1);
 }
@@ -693,6 +699,12 @@ body {
     color: var(--secondary-color);
     text-decoration: none;
     font-weight: 600;
+}
+
+.auth-card a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
 }
 
 .error-text {
@@ -2835,6 +2847,11 @@ html {
     scroll-behavior: smooth;
 }
 
+/* Leave room for the fixed section buttons when Tab scrolls a control into view. */
+html:has(body[data-active-tab]:not(.round-active)) {
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
 /* .fixed-action-btn CSS removed — the floating Finish FAB was deleted in
    BL-UX-09 (one finish CTA); nothing renders the class any more. */
 
@@ -2898,6 +2915,20 @@ body.active-wizard-mode #oncourse-wizard {
     z-index: 9999;
 }
 
+/* Keep the existing full-viewport click surface in the browser's top layer. */
+dialog.modal-overlay {
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
+}
+
+dialog.modal-overlay::backdrop {
+    background: transparent;
+}
+
 .modal-content {
     background: white;
     width: 95%;
@@ -2918,6 +2949,7 @@ body.active-wizard-mode #oncourse-wizard {
     align-items: center;
 }
 
+.modal-header h2,
 .modal-header h3 {
     margin: 0;
     font-size: 1.1rem;
@@ -2926,6 +2958,40 @@ body.active-wizard-mode #oncourse-wizard {
 
 .modal-body {
     padding: 20px;
+}
+
+#hole-grid-container {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+#hole-grid-container > em {
+    grid-column: 1 / -1;
+}
+
+#hole-grid-container label {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.hole-score-input {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 5px;
+    text-align: center;
+    font-size: 1rem;
+}
+
+@media (max-width: 580px) {
+    #hole-grid-container {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
 .editor-btn-plus,
@@ -3305,6 +3371,7 @@ body:not([data-active-tab="tab-oncourse"]) #big-numbers-view { display: none; }
 .gps-pill-fb { font-size: var(--text-100); }
 .gps-pill-sep { opacity: 0.5; }
 .gps-pill-mode { font-size: 0.7rem; font-weight: 700; color: #cbd5e1; margin-left: 2px; }
+.visually-hidden,
 .gps-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Readable on the white form hub as well as over the course map. */
 #btn-play-gps { background: rgba(8, 12, 18, 0.8); }

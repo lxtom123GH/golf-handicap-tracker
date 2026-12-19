@@ -5,6 +5,7 @@
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { saveRoundAudio } from './round-edits.js';
+import { scrollBehavior } from './motion.js';
 import { AppState, mutateList } from './state.js';
 import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI } from './ui.js';
@@ -624,7 +625,7 @@ export function openFinishModal() {
 
     // Simplify C23: open at the top (totals, Confirm Holes Played), not
     // scrolled down to the Save button.
-    modal.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    modal.scrollIntoView?.({ behavior: scrollBehavior(), block: 'start' });
 }
 
 /**
@@ -1841,7 +1842,7 @@ export function jumpToHole(holeIndex) {
     document.getElementById('btn-play-hole')?.setAttribute('aria-expanded', 'false');
     // Scroll hub back to top
     const hub = document.getElementById('oncourse-hub');
-    if (hub) hub.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (hub) hub.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
 }
 
 
