@@ -15,7 +15,7 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
+import { ref, uploadBytes, getBytes, deleteObject, list, updateMetadata } from 'firebase/storage';
 import { doc, setDoc } from 'firebase/firestore';
 
 let testEnv;
@@ -25,6 +25,9 @@ const PENDING = 'pendinguser000000000000000';
 const ADMIN = 'adminuser00000000000000000';     // isAdmin, no isApproved field
 const LEGACY = 'legacyuser0000000000000000';    // no isApproved field at all
 const NODOC = 'nodocuser00000000000000000';     // signed in, no users/{uid} doc
+const COACH = 'coach';
+const ASSISTANT = 'assistant';
+const OTHER = 'other';
 const MB = 1024 * 1024;
 
 beforeAll(async () => {
@@ -45,7 +48,12 @@ beforeAll(async () => {
     await testEnv.clearStorage();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
-        await setDoc(doc(db, 'users', APPROVED), { isApproved: true });
+        await setDoc(doc(db, 'users', APPROVED), {
+            isApproved: true, coachUid: COACH, coaches: [ASSISTANT],
+        });
+        for (const uid of [COACH, ASSISTANT, OTHER]) {
+            await setDoc(doc(db, 'users', uid), { isApproved: true, isAdmin: false });
+        }
         await setDoc(doc(db, 'users', PENDING), { isApproved: false });
         await setDoc(doc(db, 'users', ADMIN), { isAdmin: true });
         await setDoc(doc(db, 'users', LEGACY), { displayName: 'Legacy' });
@@ -114,4 +122,79 @@ describe('videos/{uid}', () => {
         await assertFails(video(PENDING));
         await assertFails(video(LEGACY));
     });
+});
+
+describe('stored recordings', () => {
+    const object = (uid, path) => ref(uid === null ? testEnv.unauthenticatedContext().storage() : storageOf(uid), path);
+    const uploadVideo = (target, size = 10) => uploadBytes(target, bytes(size), { contentType: 'video/mp4' });
+
+    it('checks nested diary uploads, replacements and folder reads', async () => {
+        const folder = `audio_diaries/${APPROVED}/round`;
+        const path = `${folder}/hole.webm`;
+        await assertSucceeds(audio(APPROVED, path));
+        await assertSucceeds(audio(APPROVED, path, 12));
+        await assertFails(audio(APPROVED, path, 12, 'video/mp4'));
+        const diary = object(APPROVED, path);
+        await assertSucceeds(updateMetadata(diary, { contentType: 'audio/ogg' }));
+        await assertFails(updateMetadata(diary, { contentType: 'video/mp4' }));
+        await assertSucceeds(list(object(APPROVED, folder)));
+        for (const uid of [COACH, ADMIN, OTHER, null]) {
+            await assertFails(list(object(uid, folder)));
+            await assertFails(getBytes(object(uid, path)));
+            const fresh = object(uid, `${folder}/new.webm`);
+            await assertFails(uploadBytes(fresh, bytes(10), { contentType: 'audio/webm' }));
+            await assertFails(updateMetadata(object(uid, path), { contentType: 'audio/mp4' }));
+            await assertFails(deleteObject(object(uid, path)));
+        }
+    });
+
+    it('checks existing recordings for a pending owner', async () => {
+        const diary = `audio_diaries/${PENDING}/existing.webm`;
+        const swing = `videos/${PENDING}/existing.mp4`;
+        await testEnv.withSecurityRulesDisabled(async ctx => {
+            const storage = ctx.storage();
+            await uploadBytes(ref(storage, diary), bytes(10), { contentType: 'audio/webm' });
+            await uploadVideo(ref(storage, swing));
+        });
+        await assertFails(audio(PENDING, diary));
+        await assertFails(updateMetadata(object(PENDING, diary), { contentType: 'audio/mp4' }));
+        for (const path of [diary, swing]) {
+            const target = object(PENDING, path);
+            await assertSucceeds(getBytes(target));
+            await assertSucceeds(deleteObject(target));
+        }
+    });
+
+    it.each([
+        ['owner', APPROVED, true, true],
+        ['coach', COACH, true, false],
+        ['assistant', ASSISTANT, true, false],
+        ['admin', ADMIN, true, true],
+        ['other member', OTHER, false, false],
+        ['signed out', null, false, false],
+    ])('checks video access as %s', async (role, uid, canRead, canDelete) => {
+        const path = `videos/${APPROVED}/${role}.mp4`;
+        const target = object(uid, path);
+        if (uid !== APPROVED) await assertFails(uploadVideo(target));
+        await assertSucceeds(uploadVideo(object(APPROVED, path)));
+        await (canRead ? assertSucceeds : assertFails)(getBytes(target));
+        await assertFails(updateMetadata(target, { customMetadata: { angle: 'front' } }));
+        await (canDelete ? assertSucceeds : assertFails)(deleteObject(target));
+    });
+
+    it('checks video type, account and path on create', async () => {
+        const path = `videos/${APPROVED}/clip.mp4`;
+        await assertFails(audio(APPROVED, path));
+        await assertFails(uploadVideo(object(NODOC, `videos/${NODOC}/clip.mp4`)));
+        await assertFails(uploadVideo(object(APPROVED, `videos/${APPROVED}/round/clip.mp4`)));
+        await assertFails(uploadVideo(object(APPROVED, `other/${APPROVED}/clip.mp4`)));
+        await assertSucceeds(uploadVideo(object(APPROVED, path)));
+    });
+
+    it('checks the video size boundary', async () => {
+        const target = object(APPROVED, `videos/${APPROVED}/boundary.mp4`);
+        await assertFails(uploadVideo(target, 100 * MB));
+        await assertSucceeds(uploadVideo(target, 100 * MB - 1));
+        await assertSucceeds(deleteObject(target));
+    }, 120_000);
 });
