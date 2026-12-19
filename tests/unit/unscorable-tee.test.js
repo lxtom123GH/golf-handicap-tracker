@@ -204,6 +204,35 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(lastSetDoc.data.notCounting).toBe(false);
     });
 
+    it('uses the same played holes for gross, Stableford and saved detail', async () => {
+        const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
+        const scores = { 1: '4', 2: 'DNF', 3: -1, 4: 4, 5: '0', 10: 5, 19: 4 };
+        state.liveRoundGroups = state.liveRoundGroups.map(p => ({ ...p, scores }));
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+
+        expect(lastSetDoc.data).toMatchObject({
+            totalGross: 8, totalStableford: 4, holeScores: [{ h: 1, gross: 4 }, { h: 4, gross: 4 }],
+        });
+    });
+
+    it('keeps a DNF on a rated nine out of pairing without losing the eight scores', async () => {
+        const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
+        state.liveRoundGroups = state.liveRoundGroups.map(p => ({ ...p, scores: { ...p.scores, 9: 'DNF' } }));
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+
+        expect(lastSetDoc.data).toMatchObject({
+            holesPlayed: 9, totalGross: 40, totalStableford: 8, notCounting: true,
+            notCountingReason: expect.stringMatching(/8 holes scored/),
+        });
+        expect(lastSetDoc.data.holeScores).toHaveLength(8);
+    });
+
     // Simplify C20 (review P1): the Finish screen now defaults a planned 18
     // walked in at the turn to 9. A nine saved off an 18-hole tee would pair a
     // nine-hole AGS with the 18-hole CR/SR (no nine-hole rating exists), so the
@@ -251,6 +280,24 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(d.adjustedGross).not.toBe(convertStablefordToAGS(d.totalStableford, 7, 36, 9));
     });
 
+    it('uses the full tee chart for a back nine resumed without a handicap length', async () => {
+        const state = await playNine({ course: 'Test Eighteen', dailyHandicap: -1 });
+        state.currentCoursePars = PARS_18;
+        state.currentRoundHoles = 18;
+        state.currentRoundRatings = { rating: 72, slope: 125, par: 74, counting: true };
+        const scores = Object.fromEntries(PARS_18.slice(9).map((par, i) => [10 + i, par]));
+        state.liveRoundGroups = state.liveRoundGroups.map(p => ({ ...p, scores }));
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+
+        // The only stroke given back is SI 18 on hole 12.
+        expect(lastSetDoc.data).toMatchObject({
+            totalStableford: 17, adjustedGross: 38, holesPlayed: 9, notCounting: true,
+        });
+    });
+
     // Opus review P2 (WHS): an 18-hole score needs 14+ holes, and each hole
     // of an 18 not played counts as net par (2 Stableford points).
     const playEighteen = async (holesScored) => {
@@ -272,6 +319,12 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         await settle();
         return lastSetDoc.data;
     };
+
+    it('counts exactly 14 holes with four net pars added only in the conversion', async () => {
+        const d = await playEighteen(14);
+        // Six of the seven handicap strokes fall on the played holes.
+        expect(d).toMatchObject({ notCounting: false, totalStableford: 20, adjustedGross: 89 });
+    });
 
     it('an 18 walked in after 15 holes counts, with the 3 missing holes at net par', async () => {
         const { convertStablefordToAGS } = await import('../../src/whs.js');

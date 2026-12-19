@@ -14,6 +14,7 @@ import { coldStartPreview } from './cold-start.js';
 import { countCountingHoles, INITIAL_INDEX_HOLES } from './round-validity.js';
 import { parseLocalDate } from './dates.js';
 import { privateHandicapPath, mergeIndexHistories } from './index-history.js';
+import { isHoleScore } from './hole-score.js';
 import { strokesReceived } from './stroke-allocation.js';
 import { gaScoreRecord } from './ga-score-record.js';
 import { expectedNineDifferential, roundDifferential } from './differential.js';
@@ -87,8 +88,7 @@ export function calculateDailyHandicap(handicapIndex, slopeRating, courseRating,
  * @returns {number} The Stableford points earned (minimum 0).
  */
 export function calculateHoleStableford(grossScore, holePar, holeStrokeIndex, dailyHandicap, holes = 18) {
-    if (!grossScore || isNaN(grossScore) || grossScore === 0) return 0;
-    if (!holePar || !holeStrokeIndex) return 0;
+    if (!isHoleScore(grossScore) || !isHoleScore(holePar) || !holeStrokeIndex) return 0;
 
     // AUDIT W3 (2026-08-21): negative (plus) Daily Handicaps ADD strokes back
     // starting at the EASIEST hole — stroke index 18 first (GA stroke-index
@@ -130,7 +130,7 @@ export function scoringUnavailableReason(strokeIndex, dailyHandicap) {
     if (!Array.isArray(strokeIndex) || strokeIndex.length === 0) {
         return "This tee publishes no stroke index, so Stableford can't be scored — gross scores only, and this round won't count toward your index.";
     }
-    if (!Number.isFinite(Number(dailyHandicap)) || dailyHandicap === null) {
+    if (strokesReceived(dailyHandicap, 1) === null) {
         return "No Daily Handicap is available, so this round is gross-only. Check your index and handicap category, or enter a known Daily Handicap at Start Round.";
     }
     return null;
@@ -160,7 +160,7 @@ export function scoringUnavailableReason(strokeIndex, dailyHandicap) {
  */
 export function convertStablefordToAGS(totalStableford, dailyHandicap, coursePar, holes = 18) {
     // AGS = Par + Daily Handicap - (Stableford Points - 2 × holes)
-    return coursePar + dailyHandicap - (totalStableford - 2 * holes);
+    return Number(coursePar) + Number(dailyHandicap) - (totalStableford - 2 * holes);
 }
 
 // -------------------------------------------------------------------------------- //

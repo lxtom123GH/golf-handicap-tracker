@@ -2,16 +2,29 @@
 
 import { isPlausibleRating } from './course-data.js';
 
+// A missing length belongs to the legacy 18-hole format. An explicit
+// unsupported length must not turn into a legacy 18 during normalisation.
+function validLength(holes) {
+    return holes == null || holes === 9 || holes === 18;
+}
+
+export function explicitExclusionReason(round) {
+    const stored = typeof round.notCountingReason === 'string' ? round.notCountingReason.trim() : '';
+    if (stored) return stored;
+    return validLength(round.holesPlayed) ? null : 'A counting score needs a round length of 9 or 18 holes.';
+}
+
 export function isValidRound(round) {
     return !!round
-        && typeof round.slope === 'number'
+        && validLength(round.holesPlayed)
+        && Number.isFinite(round.slope)
         && round.slope > 0
         && Number.isFinite(round.adjustedGross)
         && Number.isFinite(round.rating);
 }
 
 export function isCountingRound(round) {
-    return isValidRound(round) && round.notCounting !== true;
+    return isValidRound(round) && round.notCounting !== true && !explicitExclusionReason(round);
 }
 
 /**
@@ -32,7 +45,7 @@ export function isCountingRound(round) {
  */
 export function appExcludedReason(round) {
     if (!round) return null;
-    const stored = typeof round.notCountingReason === 'string' ? round.notCountingReason.trim() : '';
+    const stored = explicitExclusionReason(round);
     if (stored) {
         if (/stroke index/i.test(stored)) return 'this tee has no stroke index, so the score isn’t capped';
         if (/No Daily Handicap is available/i.test(stored)) {

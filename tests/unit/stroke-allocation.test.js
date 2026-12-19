@@ -22,7 +22,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { strokesReceived } from '../../src/stroke-allocation.js';
-import { calculateHoleStableford, calculateDailyHandicap } from '../../src/whs.js';
+import { calculateHoleStableford, calculateDailyHandicap, scoringUnavailableReason, convertStablefordToAGS } from '../../src/whs.js';
 import { strokesOnHole, computeSkins } from '../../src/side-games.js';
 
 const permutation = (n) => Array.from({ length: n }, (_, i) => i + 1);
@@ -62,9 +62,11 @@ describe('F-2 the stroke chart must wrap where the Daily Handicap was computed',
     it('reproduces the regression: an 18-hole DH on a 9-hole chart over-allocates', () => {
         const dh18 = calculateDailyHandicap(18.0, 124, 67, 68, 18, 'men');
         expect(dh18).toBe(17);
-        // What shipped: DH computed for 18, chart wrapped at 9.
-        const shipped = FRONT_NINE_SI.reduce((t, si) => t + strokesReceived(dh18, si, 9), 0);
+        // The old 9-hole wrap gave one everywhere and a second on SI 1..8.
+        const shipped = FRONT_NINE_SI.reduce((t, si) => t + 1 + Number(si <= 8), 0);
         expect(shipped).toBe(12);
+        // Ranks outside the supplied chart should now signal that mismatch.
+        expect(strokesReceived(dh18, 11, 9)).toBeNull();
         // What the same DH allocates on its OWN chart, over these nine holes.
         const consistent = FRONT_NINE_SI.reduce((t, si) => t + strokesReceived(dh18, si, 18), 0);
         expect(consistent).toBe(8);
@@ -143,5 +145,42 @@ describe('F-4 side games refuse to invent a stroke index or a Daily Handicap', (
         expect(r.unavailable).toBeFalsy();
         expect(r.perPlayer.a).toBe(1);
         expect(r.perPlayer.b).toBe(0);
+    });
+});
+
+describe('Stableford on incomplete cards', () => {
+    it.each([-1, '0', ' ', true, 3.5, 'DNF'])('awards no points for gross %j', gross => {
+        expect(calculateHoleStableford(gross, 4, 9, -1, 9)).toBe(0);
+    });
+
+    it('requires a positive whole par even for a net birdie', () => {
+        expect(calculateHoleStableford(3, 'DNF', 1, 1, 9)).toBe(0);
+        expect(calculateHoleStableford(3, 3.5, 1, 1, 9)).toBe(0);
+        expect(calculateHoleStableford('3', '3', 1, 1, 9)).toBe(3);
+    });
+});
+
+describe('allocation inputs and plus handicaps', () => {
+    it.each([[' '], [false], [[]]])('does not turn %j into scratch', dh => {
+        expect(strokesReceived(dh, 1, 9)).toBeNull();
+        expect(scoringUnavailableReason(permutation(9), dh)).toBeTruthy();
+        expect(calculateHoleStableford(4, 4, 1, dh, 9)).toBe(0);
+    });
+
+    it.each([0, -1, 2.5, 10, true])('rejects rank %j on a nine', si => {
+        expect(strokesReceived(-1, si, 9)).toBeNull();
+        expect(strokesReceived(10, si, 9)).toBeNull();
+    });
+
+    it.each([0, Infinity, 9.5])('rejects an unusable chart length %s', holes => {
+        expect(strokesReceived(1, 1, holes)).toBeNull();
+    });
+
+    it('wraps a plus ten on a nine and converts numeric text on the same scale', () => {
+        expect(strokesReceived('-10', '8', 9)).toBe(-1);
+        expect(strokesReceived('-10', '9', 9)).toBe(-2);
+        const points = permutation(9).reduce((sum, si) => sum + calculateHoleStableford(4, 4, si, '-10', 9), 0);
+        expect(points).toBe(8);
+        expect(convertStablefordToAGS(points, '-10', 36, 9)).toBe(36);
     });
 });
