@@ -208,6 +208,17 @@ function rebuildCompSelects() {
 }
 
 export function setActiveCompetition(compId) {
+    // Retire the previous results (including delete buttons) before showing
+    // a new heading. The next snapshot may be delayed or never arrive.
+    unsubscribeCompRounds?.();
+    unsubscribeCompRounds = null;
+    AppState.currentCompData = null;
+    AppState.currentCompRounds = [];
+    UI.compLeaderboardHead?.replaceChildren();
+    UI.compLeaderboardTbody?.replaceChildren();
+    UI.compRecentRoundsTbody?.replaceChildren();
+    document.getElementById('comp-empty-state')?.classList.add('hidden');
+
     activeCompId = compId;
     AppState.activeCompId = compId;
 
@@ -338,7 +349,7 @@ export function generateDynamicLogInputs(rulesArray) {
 }
 
 function listenToCompRounds(compId) {
-    if (unsubscribeCompRounds) unsubscribeCompRounds();
+    const selection = AppState.currentCompData;
 
     const q = query(
         collection(db, "comp_rounds"),
@@ -347,6 +358,8 @@ function listenToCompRounds(compId) {
     );
 
     unsubscribeCompRounds = onSnapshot(q, (snapshot) => {
+        // A re-selection of the same id also gets a fresh selection object.
+        if (selection !== AppState.currentCompData) return;
         AppState.currentCompRounds = [];
         snapshot.forEach(docSnap => {
             AppState.currentCompRounds.push({ id: docSnap.id, ...docSnap.data() });

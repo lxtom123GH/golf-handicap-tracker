@@ -62,7 +62,16 @@ export function createCloudUploader(o) {
     let acked = [];
     try { const a = JSON.parse(storage?.getItem(ACKED_KEY) || '[]'); if (Array.isArray(a)) acked = a.filter(x => typeof x === 'string').slice(-CLOUD_CAPS.ACKED_MAX); } catch { acked = []; }
 
-    const stop = reason => { dead = true; st.state = 'off'; st.reason = reason; pending = []; if (iv) { clearInterval(iv); iv = null; } fr('upload', { status: 'off', code: reason }); };
+    let unsubscribe = null;
+    const stop = reason => {
+        if (dead) return;
+        dead = true;
+        st.state = 'off'; st.reason = reason;
+        pending = [];
+        if (iv) { clearInterval(iv); iv = null; }
+        unsubscribe?.();
+        fr('upload', { status: 'off', code: reason });
+    };
     // The daily cap fails CLOSED: an unreadable counter counts as exhausted,
     // and a write that cannot reserve its slot (verified by read-back) is not sent.
     const dayCount = () => {
@@ -110,11 +119,16 @@ export function createCloudUploader(o) {
         busy = true;
         try {
             if (!online()) return;
-            if (!(await checkConfig())) { stop(st.state === 'on' ? 'killed' : 'not-eligible'); return; }
+            const eligible = await checkConfig();
+            if (dead) return;
+            if (!eligible) { stop(st.state === 'on' ? 'killed' : 'not-eligible'); return; }
             st.state = 'on'; st.reason = null;
             while (pending.length && !dead) {
                 const key = pending[0];
                 const b = await rec.getBatch(key);
+                // A new commit can evict the oldest key during either await.
+                if (dead) return;
+                if (pending[0] !== key) continue;
                 if (!b) { pending.shift(); continue; }
                 // Only batches stamped with this confirmed owner (never unowned
                 // or another account's) may leave the phone.
@@ -132,7 +146,9 @@ export function createCloudUploader(o) {
                 try {
                     await Promise.race([o.writeChunk(uid, id, data), timeout]);
                     clearTimeout(timer);
-                    markAcked(id); pending.shift(); st.sent++; st.lastAckAt = now(); st.failures = 0;
+                    markAcked(id);
+                    if (pending[0] === key) pending.shift();
+                    st.sent++; st.lastAckAt = now(); st.failures = 0;
                 } catch (e) {
                     clearTimeout(timer);
                     const code = String(e?.code || 'error');
@@ -155,12 +171,15 @@ export function createCloudUploader(o) {
         try {
             if (dead || !forUid || uid) return;
             uid = forUid;
-            if (!(await checkConfig())) { stop('not-eligible'); return; }
+            const eligible = await checkConfig();
+            if (dead) return;
+            if (!eligible) { stop('not-eligible'); return; }
             st.state = 'on'; st.reason = null;
             fr('upload', { status: 'on' });
-            rec.onCommitted(b => { try { enqueue(b.key); } catch { /* ignore */ } });
+            unsubscribe = rec.onCommitted(b => { try { enqueue(b.key); } catch { /* ignore */ } });
             // Backlog from earlier in the day (e.g. before a reload), oldest first.
             const keys = await rec.storedKeys();
+            if (dead) return;
             const since = now() - CLOUD_CAPS.BACKLOG_MS;
             for (const k of keys) { if (rec.parseKey(k).t >= since) enqueue(k); }
             iv = setInterval(() => { tick().catch(() => {}); }, CLOUD_CAPS.TICK_MS);
