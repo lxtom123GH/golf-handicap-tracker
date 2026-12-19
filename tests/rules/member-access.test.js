@@ -52,6 +52,7 @@ const check = (allowed) => allowed ? assertSucceeds : assertFails;
 
 describe.each([
     ['users/player/coachNotes', team, staff],
+    ['users/player/assignedDrills', team, staff],
     ['users/player/prefs', personal, personal],
     ['users/player/practice_plans', personal, personal],
     ['global_drills', Object.keys(accounts), ['admin']],
@@ -191,4 +192,89 @@ it.each(['player', 'coach', 'other', 'admin', 'anonymous'])('checks competition 
     const competition = db.doc('competitions/cup');
     await manage(competition.update({ name: 'Summer Cup' }));
     await manage(competition.delete());
+});
+
+it.each(roles)('checks private and public round records as %s', async uid => {
+    const record = { uid: 'player', adjustedGross: 80 };
+    await seed({
+        'whs_rounds/one': { ...record, visibility: 'private' },
+        'whs_rounds/two': { ...record, visibility: 'public' },
+    });
+    const db = client(uid);
+    await check(team.includes(uid))(db.doc('whs_rounds/one').get());
+    const shared = db.doc('whs_rounds/two');
+    await check(uid !== 'anonymous')(shared.get());
+    const write = check(personal.includes(uid));
+    await write(shared.update({ adjustedGross: 200 }));
+    await write(shared.delete());
+});
+
+it('checks guest and proposed cards from an admin account', async () => {
+    await seed({
+        'guests/guest_one': { ownerUid: 'player', displayName: 'Guest' },
+        'pending_rounds/one': { markerUid: 'other', playerUid: 'player', status: 'pending', adjustedGross: 85 },
+    });
+    const db = client('admin');
+    const guest = db.doc('guests/guest_one');
+    await assertSucceeds(guest.get());
+    await assertFails(guest.update({ displayName: 'Pat' }));
+    await assertFails(guest.delete());
+    const card = db.doc('pending_rounds/one');
+    await assertSucceeds(card.get());
+    await assertFails(card.update({ status: 'approved' }));
+    await assertFails(card.delete());
+});
+
+it.each(['player', 'admin'])('checks existing daily counters as %s', async uid => {
+    const path = 'quotas/player/daily/2026-01-01';
+    await seed({ [path]: { count: 3 } });
+    const ref = client(uid).doc(path);
+    await check(uid === 'player')(ref.get());
+    await assertFails(ref.update({ count: 0 }));
+    await assertFails(ref.delete());
+});
+
+it('checks individual and collection operations on invitations', async () => {
+    const path = 'preapproved_emails/player@example.org';
+    await seed({ [path]: { addedAt: 1 } });
+    const withEmail = uid => env.authenticatedContext(uid, {
+        email: `${uid}@example.org`, email_verified: true,
+    }).firestore();
+    const player = withEmail('player').doc(path);
+    const admin = withEmail('admin');
+    await assertSucceeds(player.get());
+    await assertFails(player.update({ addedAt: 2 }));
+    await assertFails(player.delete());
+    await assertFails(admin.doc(path).get());
+    await assertSucceeds(admin.collection('preapproved_emails').get());
+    await assertSucceeds(admin.doc(path).update({ addedAt: 2 }));
+    await assertSucceeds(admin.doc(path).delete());
+});
+
+it('checks a change of author on an existing hole plan', async () => {
+    const path = 'users/player/holePlans/one';
+    await seed({ [path]: { authorUid: 'player', line: [1, 2], note: '' } });
+    const coach = client('assistant').doc(path);
+    await assertFails(coach.update({ note: 'New line' }));
+    await assertSucceeds(coach.update({ authorUid: 'assistant', note: 'x'.repeat(200) }));
+    await assertFails(coach.update({ line: [1] }));
+    await assertFails(client('pending').doc(path).update({ authorUid: 'pending' }));
+    await assertFails(client('admin').doc(path).update({ authorUid: 'admin' }));
+    await assertSucceeds(client('player').doc(path).update({ authorUid: 'player', note: 'Updated' }));
+});
+
+it('compares video metadata with the recording size and path format', async () => {
+    const videos = client('player').collection('videos');
+    const clip = { uid: 'player', path: 'videos/player/clip.mp4', bytes: 100 * 1024 * 1024 - 1 };
+    for (const bytes of [0, '10', clip.bytes + 1]) {
+        await assertFails(videos.add({ ...clip, bytes }));
+    }
+    await assertFails(videos.add({ ...clip, path: 'videos/player/round/clip.mp4' }));
+    const ref = await assertSucceeds(videos.add(clip));
+    await assertFails(client('assistant').doc(ref.path).delete());
+    const admin = client('admin').doc(ref.path);
+    await assertSucceeds(admin.get());
+    await assertFails(admin.update({ bytes: 1 }));
+    await assertSucceeds(admin.update({ annotations: [] }));
+    await assertSucceeds(admin.delete());
 });
