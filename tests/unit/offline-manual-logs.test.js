@@ -56,6 +56,7 @@ vi.mock('chart.js/auto', () => ({ default: vi.fn() }));
 vi.mock('../../src/notifications.js', () => ({ initNotifications: vi.fn() }));
 
 import { AppState } from '../../src/state.js';
+import { auth } from '../../src/firebase-config.js';
 import { addRound } from '../../src/whs.js';
 import { setDoc, addDoc } from 'firebase/firestore';
 
@@ -65,6 +66,69 @@ const settled = (promise, ms = 30) => {
     promise.then(v => { done = { value: v }; }, e => { done = { error: e }; });
     return new Promise(r => setTimeout(() => r(done), ms));
 };
+
+describe('manual round inputs before queueing', () => {
+    const save = ({ score = 88, rating = 72, slope = 124, ...options } = {}) =>
+        addRound('Test course', rating, slope, score, null, false, options);
+
+    beforeEach(() => {
+        setDoc.mockClear();
+        AppState.currentUser = { uid: 'u1' };
+        AppState.viewingPlayerId = 'u1';
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 2, 1, 0, 5));
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+        auth.currentUser = { uid: 'u1' };
+        AppState.viewingPlayerId = null;
+    });
+
+    it.each([
+        { holesPlayed: 9, rating: 35, score: 15, datePlayed: '2024-02-29' },
+        { holesPlayed: 18, rating: 72, score: 50, datePlayed: '2026-03-01' },
+        { holesPlayed: 18, rating: 72, score: 200, datePlayed: '2026-02-28' },
+    ])('queues the entered values for %o', async ({ holesPlayed, rating, score, datePlayed }) => {
+        expect(await save({ holesPlayed, rating, score, datePlayed })).toBe(true);
+        expect(setDoc).toHaveBeenCalledTimes(1);
+        const [year, month, day] = datePlayed.split('-').map(Number);
+        expect(setDoc.mock.calls[0][1]).toMatchObject({
+            uid: 'u1', holesPlayed, adjustedGross: score, date: new Date(year, month - 1, day),
+        });
+    });
+
+    it.each([
+        { score: 0 }, { score: -1 }, { score: 49 }, { score: 88.5 }, { score: 201 },
+        { score: NaN }, { score: Infinity }, { score: '88' }, { score: null },
+        { holesPlayed: 9, rating: 35, score: 14 },
+        { holesPlayed: 9, rating: 25, score: 8 },
+        { rating: NaN }, { rating: 0 }, { rating: 91 },
+        { slope: Infinity }, { slope: 54 }, { slope: 155.1 }, { slope: 123.5 },
+        ...[0, 8, 10, 17, 19, 9.5, '9', null].map(holesPlayed => ({ holesPlayed })),
+        ...[null, '', '2025-02-29', '2026-02-30', '2026-2-01', '2026-03-02', '0000-01-01']
+            .map(datePlayed => ({ datePlayed })),
+    ])('leaves %o out of the queue', async input => {
+        expect(await save(input)).toBe(false);
+        expect(setDoc).not.toHaveBeenCalled();
+    });
+
+    it.each(['', '  ', ' u1', 'a/b', null, 42])('requires a player id, received %j', async uid => {
+        auth.currentUser = { uid };
+        AppState.currentUser = { uid };
+        AppState.viewingPlayerId = uid;
+        expect(await save()).toBe(false);
+        expect(setDoc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['u1', 'u2'], ['u2', 'u1'], [null, 'u1'],
+    ])('checks the current player %s and the selected record %s', async (uid, viewed) => {
+        auth.currentUser = uid ? { uid } : null;
+        AppState.viewingPlayerId = viewed;
+        expect(await save()).toBe(false);
+        expect(setDoc).not.toHaveBeenCalled();
+    });
+});
 
 describe('F-9 "Log a past round" does not hang offline', () => {
     beforeEach(() => {

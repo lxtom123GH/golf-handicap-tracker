@@ -12,7 +12,9 @@ import { escapeHtml } from './escape.js';
 import { renderIndexExplainer } from './modules/insights-render.js';
 import { coldStartPreview } from './cold-start.js';
 import { countCountingHoles, INITIAL_INDEX_HOLES } from './round-validity.js';
-import { parseLocalDate } from './dates.js';
+import { parseLocalDate, isRoundDateInFuture } from './dates.js';
+import { isRoundPlayerId, minimumAdjustedGross } from './round-entry.js';
+import { RATING_MAX, SLOPE_MIN, SLOPE_MAX } from './course-data.js';
 import { privateHandicapPath, mergeIndexHistories } from './index-history.js';
 import { strokesReceived } from './stroke-allocation.js';
 import { gaScoreRecord } from './ga-score-record.js';
@@ -772,8 +774,17 @@ export function syncStartingIndexButton(calculatedIndex, shownIndex = null, esta
  * @param {string} [opts.datePlayed] - The YYYY-MM-DD day from the form's Date Played.
  * @returns {Promise<boolean>} Success status.
  */
-export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null } = {}) {
+export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed, notCountingReason = null } = {}) {
     try {
+        const uid = auth.currentUser?.uid;
+        if (!isRoundPlayerId(uid) || AppState.currentUser?.uid !== uid
+            || (AppState.viewingPlayerId != null && AppState.viewingPlayerId !== uid)) return false;
+        if (holesPlayed !== 9 && holesPlayed !== 18) return false;
+        if (!Number.isFinite(rating) || rating < 1 || rating > RATING_MAX
+            || !Number.isInteger(slope) || slope < SLOPE_MIN || slope > SLOPE_MAX) return false;
+        if (!Number.isInteger(adjustedGross) || adjustedGross > 200
+            || adjustedGross < minimumAdjustedGross(holesPlayed, rating)) return false;
+
         // PRODUCT SWEEP 2026-09-10 F-8: the "Log a past round" form has a
         // REQUIRED Date Played that nothing read, and this wrote the moment of
         // entry instead. Backfilling a season of cards — the normal way a new
@@ -782,8 +793,11 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
         // pick the most recent 20. The entry instant is still recorded, as
         // createdAt, where it cannot masquerade as the date played.
         const played = parseLocalDate(datePlayed);
+        if (datePlayed !== undefined && (typeof datePlayed !== 'string' || !played
+            || datePlayed !== datePlayed.trim() || played.getFullYear() < 1
+            || isRoundDateInFuture(datePlayed))) return false;
         const roundData = {
-            uid: AppState.currentUser.uid,
+            uid,
             course: course,
             rating: rating,
             slope: slope,
@@ -796,7 +810,7 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
             // (whs.js, `if (r.holesPlayed === 9)`) never fired for a manually
             // logged round. The same nine gave an index of 17.3 through the
             // on-course tracker and 8.3 through this form.
-            holesPlayed: holesPlayed === 9 ? 9 : 18,
+            holesPlayed,
             // AUDIT A1 fix: explicit shareability. Default 'private' — the
             // feed fan-out (functions/index.js onRoundCreated) publishes only
             // rounds explicitly marked public.
