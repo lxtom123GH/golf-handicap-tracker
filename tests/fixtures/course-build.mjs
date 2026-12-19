@@ -25,6 +25,9 @@ fs.promises.writeFile = async (path, data, options) => {
 };
 syncBuiltinESMExports();
 
+// Skip the rate-limit delay between synthetic downloads.
+const delay = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms) => delay(fn, ms === 1200 ? 0 : ms);
 globalThis.fetch = async url => {
     if (PAUSE_FETCH && !fs.existsSync('ready')) {
         write('ready', '');

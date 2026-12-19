@@ -31,3 +31,6 @@ test-results/.last-run.json
 
 # Private agent context, copied in by a local hook
 CLAUDE.local.md
+
+# Staged course build interrupted before publication
+/public/courses/**/*.building

@@ -41,7 +41,7 @@ describe('Queensland imagery notices', () => {
             const holes = Object.values(c.holes);
             expect(holes).toHaveLength(18);
             for (const h of holes) {
-                expect(h.imagery.url).toBe(`/courses/imagery/ashgrove-${h.number}.jpg`);
+                expect(h.imagery.url).toMatch(new RegExp(`^/courses/imagery/ashgrove-${h.number}(?:-[a-f0-9]{16})?[.]jpg$`));
                 expect(fs.existsSync(`public${h.imagery.url}`)).toBe(true);
             }
             expect(fs.existsSync(`public${c.contextImagery.url}`)).toBe(true);

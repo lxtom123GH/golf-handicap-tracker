@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { beforeEach, afterEach, expect, it } from 'vitest';
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -29,6 +29,8 @@ function cli([script, ...args], env = {}) {
 const merge = ['merge-traced-holes', traced, '--into', course];
 const osm = ['fetch-osm-holes', 'ashgrove'];
 const hand = ['export-hand-traces', '--course', 'ashgrove', '--emulator', '--write'];
+const hole = ['fetch-hole-imagery', 'ashgrove', '1'];
+const context = ['fetch-course-context-imagery', 'ashgrove'];
 
 beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), 'course-test-'));
@@ -38,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
-it.each([merge, hand, osm].map(args => [args[0], args]))(
+it.each([merge, hand, osm, hole, context].map(args => [args[0], args]))(
     '%s leaves the last complete JSON on interruption and can run twice', async (_, args) => {
         const target = args === hand ? traced : course;
         const before = read(target);
@@ -49,6 +51,37 @@ it.each([merge, hand, osm].map(args => [args[0], args]))(
         await Promise.all([cli(args, { NEXT_DAY: '1' }), cli(args, { NEXT_DAY: '1' })]);
         expect(json(target)).toEqual(result);
     }, 20000);
+
+it.each([hole, context].map(args => [args[0], args]))(
+    '%s never exposes a partial replacement photo', async (_, args) => {
+        await cli(args);
+        const photo = 'public' + (json(course).contextImagery ?? json(course).holes[1].imagery).url;
+        await expect(cli([...args, '--force'], { STOP_AT: '.jpg', IMAGE: 'replacement' }))
+            .rejects.toMatchObject({ code: 71 });
+        expect(read(photo)).toBe('photo');
+        await expect(cli([...args, '--force'], { STOP_AT: '.json', IMAGE: 'replacement' }))
+            .rejects.toMatchObject({ code: 71 });
+        expect(read(photo)).toBe('photo');
+        await cli([...args, '--force'], { IMAGE: 'replacement' });
+        const updated = json(course).contextImagery ?? json(course).holes[1].imagery;
+        expect(read('public' + updated.url)).toBe('replacement');
+    }, 15000);
+
+it('retains a trace and context added while a hole download was in flight', async () => {
+    const pending = cli(hole, { PAUSE_FETCH: '1' });
+    try {
+        await vi.waitFor(() => expect(existsSync(join(cwd, 'ready'))).toBe(true), { timeout: 5000 });
+        await cli(merge);
+        await cli(context);
+    } finally {
+        put('continue', '');
+        await pending;
+    }
+    const result = json(course);
+    expect(result.holes[1].imagery).toBeDefined();
+    expect(result.contextImagery).toBeDefined();
+    expect(result.holes[1].features.features).toHaveLength(1);
+}, 15000);
 
 it('will not publish an older hand trace over a newer export', async () => {
     await cli(hand, { TRACE: trace('2026-02-01', 'bunker') });
@@ -63,6 +96,14 @@ it('refuses an empty rebuild or a rebuild that would erase merged work', async (
     await expect(cli(osm)).rejects.toThrow();
     expect(read(course)).toBe(before);
 });
+
+it('recovers a missing photo even when the course still references it', async () => {
+    await cli(hole);
+    const photo = 'public' + json(course).holes[1].imagery.url;
+    rmSync(join(cwd, photo));
+    await cli(hole);
+    expect(read(photo)).toBe('photo');
+}, 10000);
 
 it('keeps existing kinds when the supplied trace contains only part of a selection', async () => {
     const original = json(course);
@@ -80,3 +121,19 @@ it('does not replace a complete set of holes with a partial download', async () 
     await expect(cli(osm)).rejects.toThrow();
     expect(json(course)).toEqual(original);
 });
+
+it.each([hole, context].map(args => [args[0], args]))(
+    '%s rejects a photo for coordinates replaced during the fetch', async (_, args) => {
+        const pending = cli(args, { PAUSE_FETCH: '1' });
+        const stopped = expect(pending).rejects.toThrow();
+        try {
+            await vi.waitFor(() => expect(existsSync(join(cwd, 'ready'))).toBe(true), { timeout: 5000 });
+            const moved = json(course);
+            moved.holes[1].bboxWGS84[0] = 152;
+            put(course, JSON.stringify(moved));
+        } finally {
+            put('continue', '');
+            await stopped;
+        }
+        expect(json(course).holes[1].bboxWGS84[0]).toBe(152);
+    }, 15000);

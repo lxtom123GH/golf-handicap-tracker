@@ -19,8 +19,10 @@
 // attribution string already lives in the course file's attributions and is
 // rendered by score-input whenever the overlay is shown.
 
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { publishImagery } from './course-files.mjs';
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const LONG_SIDE = 1024;
@@ -77,7 +79,7 @@ for (const n of wanted) {
         console.error(`hole ${n}: no record in ${slug}.json, skipped`);
         continue;
     }
-    if (hole.imagery && !force) {
+    if (hole.imagery?.url && !force && existsSync('public' + hole.imagery.url)) {
         console.log(`hole ${n}: imagery already present, skipped`);
         continue;
     }
@@ -117,19 +119,11 @@ async function fetchHole(hole, n, slug) {
 
     const imgRes = await fetchRetry(meta.href);
     const buf = Buffer.from(await imgRes.arrayBuffer());
-    const file = `public/courses/imagery/${slug}-${n}.jpg`;
-    await fs.writeFile(path.resolve(file), buf);
-
-    const ex = meta.extent;
-    hole.imagery = {
-        url: `/courses/imagery/${slug}-${n}.jpg`,
-        extent3857: [ex.xmin, ex.ymin, ex.xmax, ex.ymax],
-        px: [meta.width, meta.height],
-    };
+    hole.imagery = publishImagery(coursePath, course, slug, n, meta, buf);
+    const file = 'public' + hole.imagery.url;
     console.log(`hole ${n}: ${file} ${(buf.length / 1024).toFixed(0)} KB ${meta.width}x${meta.height}`);
 }
 
-await fs.writeFile(coursePath, JSON.stringify(course));
 console.log(`${fetched} hole(s) fetched; course file updated: ${coursePath}`);
 if (failed.length) {
     console.error(`FAILED holes: ${failed.join(', ')} — re-run the script to retry them.`);
