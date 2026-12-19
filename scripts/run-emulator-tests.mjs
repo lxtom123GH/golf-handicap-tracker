@@ -24,7 +24,8 @@
 
 import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { writeFileSync, unlinkSync } from 'node:fs';
+import { parseCli, portOverride, readEmulatorConfig, showHelp } from './cli.mjs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,21 +38,27 @@ const EXIT_PORT_HELD = 42;
 const log = (...m) => console.log(`[P030 ${RUN_ID}]`, ...m);
 
 function parseArgs(argv) {
-  const o = { config: resolve(REPO, 'firebase.json'), project: null, only: null, cmd: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--') { o.cmd = argv.slice(i + 1); break; }
-    else if (a === '--config') o.config = resolve(REPO, argv[++i]);
-    else if (a === '--project') o.project = argv[++i];
-    else if (a === '--only') o.only = argv[++i];
-    else throw new Error(`unknown arg "${a}"`);
+  const usage = `Usage: node scripts/run-emulator-tests.mjs [--config firebase.json] [--project <id>] --only <services> -- <test command...>
+Services (comma-separated): ${SERVICES.join(', ')}
+Pin ports with EMU_<SERVICE>_PORT. A port already in use exits 42.
+Example: --only firestore,auth --project demo-golf-tracker -- "npx vitest run tests/offline"`;
+  const split = argv.indexOf('--');
+  const cmd = split < 0 ? [] : argv.slice(split + 1);
+  // npm appends user flags after the preset's quoted test command.
+  if (['test:auth', 'test:offline', 'test:rules'].includes(process.env.npm_lifecycle_event)) {
+    showHelp(usage, cmd.slice(1));
   }
-  if (!o.only) throw new Error('--only required, e.g. --only firestore,auth');
-  if (!o.cmd.length) throw new Error('test command required after "--"');
-  for (const s of o.only.split(',')) {
-    if (!SERVICES.includes(s.trim())) throw new Error(`unknown service "${s}"`);
+  const { values, invalid } = parseCli(usage, {
+    args: split < 0 ? argv : argv.slice(0, split), strings: ['config', 'project', 'only'],
+  });
+  if (!values.only) invalid('--only is required');
+  if (!cmd[0]?.trim()) invalid('Test command required after "--"');
+  const onlyList = values.only.split(',').map(s => s.trim());
+  for (const s of onlyList) {
+    if (!SERVICES.includes(s)) invalid(`Unknown service "${s}"`);
+    if (onlyList.indexOf(s) !== onlyList.lastIndexOf(s)) invalid(`Repeated service "${s}"`);
   }
-  return o;
+  return { config: resolve(REPO, values.config ?? 'firebase.json'), project: values.project, onlyList, cmd };
 }
 
 function tryListen(port) {
@@ -86,15 +93,19 @@ function pidListeningOn(port) {
   return null;
 }
 
-async function allocatePorts(onlyList, cfg) {
+async function allocatePorts(onlyList) {
   const ports = {};
   for (const svc of onlyList) {
-    const envName = `EMU_${svc.toUpperCase()}_PORT`;
-    if (process.env[envName]) {
-      ports[svc] = Number(process.env[envName]);
-    } else {
-      ports[svc] = await pickFreePort();
-    }
+    const port = portOverride(`EMU_${svc.toUpperCase()}_PORT`);
+    if (!port) continue;
+    if (Object.values(ports).includes(port)) throw new Error(`Port ${port} pinned for multiple services`);
+    ports[svc] = port;
+  }
+  for (const svc of onlyList) {
+    if (ports[svc]) continue;
+    let port = await pickFreePort();
+    while (Object.values(ports).includes(port)) port = await pickFreePort();
+    ports[svc] = port;
   }
   // Preflight everything BEFORE starting anything. Loud failure beats a
   // confusing test failure (P030's whole point).
@@ -124,9 +135,7 @@ async function allocatePorts(onlyList, cfg) {
   return ports;
 }
 
-function generateConfig(basePath, onlyList, ports) {
-  if (!existsSync(basePath)) throw new Error(`base config not found: ${basePath}`);
-  const cfg = JSON.parse(readFileSync(basePath, 'utf8'));
+function generateConfig(cfg, onlyList, ports) {
   cfg.emulators = cfg.emulators || {};
   for (const svc of onlyList) {
     cfg.emulators[svc] = typeof cfg.emulators[svc] === 'object' && cfg.emulators[svc] !== null
@@ -142,9 +151,10 @@ function generateConfig(basePath, onlyList, ports) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const onlyList = opts.only.split(',').map((s) => s.trim());
-  const ports = await allocatePorts(onlyList, opts.config);
-  generateConfig(opts.config, onlyList, ports);
+  const { onlyList } = opts;
+  const config = readEmulatorConfig(opts.config);
+  const ports = await allocatePorts(onlyList);
+  generateConfig(config, onlyList, ports);
 
   const portSummary = onlyList.map((s) => `${s}=${ports[s]}`).join(' ');
   log(`run ports: ${portSummary}  (base config: ${opts.config}${opts.project ? `, project ${opts.project}` : ''})`);
@@ -161,7 +171,7 @@ async function main() {
     'firebase', 'emulators:exec',
     '--config', GEN_CFG,
     ...(opts.project ? ['--project', opts.project] : []),
-    '--only', opts.only,
+    '--only', onlyList.join(','),
     `"${innerCmd}"`,
   ];
 

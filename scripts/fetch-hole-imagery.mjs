@@ -21,6 +21,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { checkSlug, fail, parseCli, readCourse } from './cli.mjs';
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const LONG_SIDE = 1024;
@@ -53,18 +54,17 @@ async function fetchRetry(url, tries = 4) {
     throw lastErr;
 }
 
-const [slug, ...holeArgs] = process.argv.slice(2);
-const force = holeArgs.includes('--force');
-const only = holeArgs.filter((a) => a !== '--force').map(String);
-if (!slug) {
-    console.error('usage: node scripts/fetch-hole-imagery.mjs <slug> [holeNumber ...] [--force]');
-    process.exit(1);
-}
+const { values: { force }, positionals: [slug, ...only], invalid } = parseCli(
+    'Usage: node scripts/fetch-hole-imagery.mjs <slug> [holeNumber ...] [--force]\n'
+    + 'Download missing imagery for selected holes (default all). Use --force to replace existing images.',
+    { min: 1, max: Infinity, flags: ['force'] });
+checkSlug(slug, invalid);
+if (only.some(n => !/^[1-9]\d*$/.test(n))) invalid('Expected positive hole numbers');
 
 const coursePath = path.resolve(`public/courses/${slug}.json`);
-const course = JSON.parse(await fs.readFile(coursePath, 'utf8'));
+const course = readCourse(coursePath);
 const wanted = only.length ? only : Object.keys(course.holes);
-await fs.mkdir(path.resolve('public/courses/imagery'), { recursive: true });
+
 
 // One hole failing (the shared server occasionally 500s on a single export)
 // must not lose the rest of the batch — failures are collected and reported
@@ -74,6 +74,7 @@ let fetched = 0;
 for (const n of wanted) {
     const hole = course.holes[n];
     if (!hole) {
+        failed.push(n);
         console.error(`hole ${n}: no record in ${slug}.json, skipped`);
         continue;
     }
@@ -82,6 +83,7 @@ for (const n of wanted) {
         continue;
     }
     if (!hole.bboxWGS84) {
+        failed.push(n);
         console.error(`hole ${n}: no bboxWGS84, skipped`);
         continue;
     }
@@ -118,6 +120,7 @@ async function fetchHole(hole, n, slug) {
     const imgRes = await fetchRetry(meta.href);
     const buf = Buffer.from(await imgRes.arrayBuffer());
     const file = `public/courses/imagery/${slug}-${n}.jpg`;
+    await fs.mkdir(path.dirname(path.resolve(file)), { recursive: true });
     await fs.writeFile(path.resolve(file), buf);
 
     const ex = meta.extent;
@@ -129,8 +132,12 @@ async function fetchHole(hole, n, slug) {
     console.log(`hole ${n}: ${file} ${(buf.length / 1024).toFixed(0)} KB ${meta.width}x${meta.height}`);
 }
 
-await fs.writeFile(coursePath, JSON.stringify(course));
-console.log(`${fetched} hole(s) fetched; course file updated: ${coursePath}`);
+if (fetched) {
+    await fs.writeFile(coursePath, JSON.stringify(course)).catch(error => fail(error.message));
+    console.log(`${fetched} hole(s) fetched; course file updated: ${coursePath}`);
+} else {
+    console.log('0 holes fetched; course file unchanged');
+}
 if (failed.length) {
     console.error(`FAILED holes: ${failed.join(', ')} — re-run the script to retry them.`);
     process.exit(2);

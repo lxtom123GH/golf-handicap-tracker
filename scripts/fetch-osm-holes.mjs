@@ -15,6 +15,7 @@
 // the app.
 
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { fail, parseCli } from './cli.mjs';
 import { assignFeaturesToHole, bboxWGS84, centroid, distanceM, greenFrontBack, makeFrame } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
 
@@ -150,10 +151,13 @@ out tags geom;
     console.log(`  wrote ${path} (${Math.round(JSON.stringify(out).length / 1024)} KB)`);
 }
 
-const slugs = process.argv.slice(2);
-if (!slugs.length) { console.error('usage: node scripts/fetch-osm-holes.mjs <slug...>  slugs: ' + Object.keys(COURSES).join(' ')); process.exit(1); }
+const { positionals: slugs, invalid } = parseCli(
+    'Usage: node scripts/fetch-osm-holes.mjs <slug...>\nRebuild course files from OSM. Available: ' + Object.keys(COURSES).join(', '),
+    { min: 1, max: Infinity });
+for (const slug of slugs) {
+    if (!Object.hasOwn(COURSES, slug)) invalid(`Unknown course slug: ${slug}`);
+}
 for (const s of slugs) {
-    if (!COURSES[s]) { console.error(`unknown slug ${s}`); process.exit(1); }
-    await buildCourse(s);
+    await buildCourse(s).catch(error => fail(`${s}: ${error.message}`));
     if (slugs.indexOf(s) < slugs.length - 1) await new Promise(r => setTimeout(r, 15000));
 }

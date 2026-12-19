@@ -14,21 +14,24 @@
 // per-feature provenance so the wizard's attribution line can say where a
 // polygon came from.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { parseCli, readCourse } from './cli.mjs';
 
-const args = process.argv.slice(2);
-const src = args[0];
-const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
-const into = opt('--into');
-const kinds = new Set((opt('--kinds', 'green')).split(',').map(s => s.trim()).filter(Boolean));
-const holesArg = opt('--holes', '');
-const only = holesArg ? new Set(holesArg.split(',').map(Number)) : null;
-const allowNew = args.includes('--allow-new');
-if (!src || !into) { console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]'); process.exit(2); }
+const { values, positionals: [src], invalid } = parseCli(
+    'Usage: node scripts/merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]\n'
+    + 'Replace selected features in the target. Defaults to green on all existing holes.',
+    { min: 1, strings: ['into', 'kinds', 'holes'], flags: ['allow-new'] });
+const { into } = values;
+if (!into) invalid('--into is required');
+const kinds = new Set((values.kinds ?? 'green').split(',').map(s => s.trim()));
+if (kinds.has('')) invalid('--kinds requires comma-separated feature names');
+const holes = values.holes?.split(',').map(s => s.trim());
+if (holes?.some(s => !/^[1-9]\d*$/.test(s))) invalid('--holes requires comma-separated positive integers');
+const only = holes ? new Set(holes.map(Number)) : null;
+const allowNew = values['allow-new'];
 
-const traced = JSON.parse(readFileSync(src, 'utf8'));
-const course = JSON.parse(readFileSync(into, 'utf8'));
-course.holes ||= {};
+const traced = readCourse(src);
+const course = readCourse(into, { allowEmpty: true });
 const report = [];
 for (const [k, th] of Object.entries(traced.holes || {})) {
     const n = Number(k);
