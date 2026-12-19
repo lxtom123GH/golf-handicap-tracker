@@ -14,7 +14,8 @@
 // per-feature provenance so the wizard's attribution line can say where a
 // polygon came from.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { readCourse } from './course-file.mjs';
 
 function usage() {
     console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]');
@@ -40,9 +41,8 @@ const only = options.has('--holes') ? new Set(options.get('--holes').split(',').
 if (kinds.has('') || (only && [...only].some(n => !Number.isSafeInteger(n) || n < 1))) usage();
 const allowNew = options.has('--allow-new');
 
-const traced = JSON.parse(readFileSync(src, 'utf8'));
-const course = JSON.parse(readFileSync(into, 'utf8'));
-course.holes ||= {};
+const traced = readCourse(src, { traced: true });
+const course = readCourse(into);
 const report = [];
 let changed = false;
 for (const [k, th] of Object.entries(traced.holes || {})) {

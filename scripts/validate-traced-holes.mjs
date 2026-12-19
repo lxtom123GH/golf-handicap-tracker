@@ -10,13 +10,13 @@
 // hole number and the rule. Rules are geometric, not aesthetic: a human
 // still eyeballs the PNGs before anything is merged.
 
-import { readFileSync } from 'node:fs';
+import { readCourse } from './course-file.mjs';
 import { distanceM, makeFrame, toFrame, pointInRing, centroid, distanceToLineM } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
 
 const path = process.argv[2];
 if (!path) { console.error('usage: node scripts/validate-traced-holes.mjs <file.json>'); process.exit(2); }
-const course = JSON.parse(readFileSync(path, 'utf8'));
+const course = readCourse(path, { traced: true });
 const problems = [];
 const fail = (n, msg) => problems.push(`hole ${n}: ${msg}`);
 
@@ -51,7 +51,7 @@ for (const [k, h] of Object.entries(course.holes || {})) {
     if (app && distanceM(gc, [app[0], app[1]]) > 10) fail(n, `green.centre is ${Math.round(distanceM(gc, [app[0], app[1]]))} m from KEPERRA_GPS[${n}] (max 10)`);
     const frame = makeFrame(tee, gc);
     const feats = h.features?.features || [];
-    const byKind = {};
+    const byKind = Object.create(null);
     for (const f of feats) {
         const kind = f.properties?.golf;
         // v3 (brief §7b.4): bunkers, water and tees may be Point landmarks.
@@ -65,7 +65,6 @@ for (const [k, h] of Object.entries(course.holes || {})) {
         }
         const r = ring(f);
         if (!r) { fail(n, `${kind}: not a closed polygon with ≥3 vertices`); continue; }
-        if (r.length > 200) fail(n, `${kind}: ${r.length} vertices (max 200)`);
         if (selfIntersects(r)) fail(n, `${kind}: polygon self-intersects`);
         // Water and rough are often one polygon shared by several holes (seen
         // in the OSM data for Redcliffe), so only the hole's own furniture

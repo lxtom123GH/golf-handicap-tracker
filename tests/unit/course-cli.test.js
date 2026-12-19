@@ -53,3 +53,29 @@ it.each([
     expect(result.stderr).toMatch(/usage:/i);
     expect(read('course.json')).toBe(original);
 });
+
+it.each([
+    [undefined, /ENOENT/], ['', /empty/i], ['{"holes":', /JSON/i], ['{}', /holes/i],
+    ['{"holes":{}}', /holes/i], ['{"holes":{"1":null}}', /hole 1/i],
+    ['{"holes":{"1":{"fairwayLine":[null]}}}', /hole 1/i],
+    [course({ properties: { golf: 'green' }, geometry: { type: 'Polygon', coordinates: [Array(201).fill([1, 2])] } }), /200/],
+    [course({ properties: { golf: 'green' }, geometry: { type: 'Polygon', coordinates: [[]] } }), /hole 1/i],
+])('names the bad input and leaves the target intact (%#)', (text, reason) => {
+    if (text === undefined) rmSync(join(cwd, 'trace.json'));
+    else write('trace.json', text);
+    for (const result of [run('validate-traced-holes.mjs', ['trace.json']), merge()]) {
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('trace.json');
+        expect(result.stderr).toMatch(reason);
+        expect(result.stderr).not.toMatch(/\n\s+at /);
+    }
+    expect(read('course.json')).toBe(original);
+});
+it('identifies a malformed destination before changing it', () => {
+    const bad = '{"holes":[]}';
+    write('course.json', bad);
+    const result = merge(['--allow-new']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/course.json.*holes/);
+    expect(read('course.json')).toBe(bad);
+});
