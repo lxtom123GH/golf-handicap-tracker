@@ -17,7 +17,7 @@ vi.mock('../../src/firebase-config.js', () => ({
 }));
 
 const addDocMock = vi.fn(async () => ({ id: 'pending-1' }));
-const setDocMock = vi.fn(async () => { });
+const batch = { set: vi.fn(), update: vi.fn(), commit: vi.fn(async () => { }) };
 const updateDocMock = vi.fn(async () => { });
 const deleteDocMock = vi.fn(async () => { });
 const getDocsMock = vi.fn(async () => ({ docs: [] }));
@@ -26,7 +26,7 @@ vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
     doc: vi.fn((_db, coll, id) => ({ _path: `${coll}/${id}`, id })),
     addDoc: (...a) => addDocMock(...a),
-    setDoc: (...a) => setDocMock(...a),
+    writeBatch: () => batch,
     updateDoc: (...a) => updateDocMock(...a),
     deleteDoc: (...a) => deleteDocMock(...a),
     getDocs: (...a) => getDocsMock(...a),
@@ -43,8 +43,7 @@ const ME = 'playeruser0000000000000000';
 const MARKER = 'markeruser0000000000000000';
 
 beforeEach(() => {
-    addDocMock.mockClear(); setDocMock.mockClear();
-    updateDocMock.mockClear(); deleteDocMock.mockClear(); getDocsMock.mockClear();
+    vi.clearAllMocks();
 });
 
 const round = (extra = {}) => ({
@@ -96,7 +95,7 @@ describe('approving a card', () => {
         // The line the whole design rests on. A pending document was written by
         // somebody else, so nothing in it decides whose record this becomes.
         await approve(pending({ uid: 'someone-else-entirely' }));
-        const [, data] = setDocMock.mock.calls[0];
+        const [, data] = batch.set.mock.calls[0];
         expect(data.uid).toBe(ME);
         expect(data).not.toHaveProperty('sideGame');
         expect(data).not.toHaveProperty('bbbAwards');
@@ -104,8 +103,8 @@ describe('approving a card', () => {
 
     it('projects an older group proposal onto the approver’s own BBB wins', async () => {
         await approve(pending({ uid: MARKER, sideGame: 'bbb', bbbAwards: { 10: { bingo: ME, bongo: MARKER } } }));
-        expect(setDocMock.mock.calls[0][1].sideGame).toBe('bbb');
-        expect(setDocMock.mock.calls[0][1].bbbAwards).toEqual({ 10: { bingo: ME } });
+        expect(batch.set.mock.calls[0][1].sideGame).toBe('bbb');
+        expect(batch.set.mock.calls[0][1].bbbAwards).toEqual({ 10: { bingo: ME } });
     });
 
     it('keeps side-game results while dropping marker-supplied identity and sharing fields', async () => {
@@ -116,11 +115,11 @@ describe('approving a card', () => {
             guestOwnerUid: MARKER, visibility: 'public', roundId: 'round_123', extraField: true,
             sideGame: 'bbb', bbbAwards: { 3: { bingo: ME, bango: MARKER } },
         }));
-        const [, data] = setDocMock.mock.calls[0];
+        const [, data] = batch.set.mock.calls[0];
         expect(data.sideGame).toBe('bbb');
         expect(data.bbbAwards).toEqual({ 3: { bingo: ME } });
         expect(data.visibility).toBe('private');
-        expect(String(setDocMock.mock.calls[0][0].id)).toBe(`attested_${ME}_pending-1`);
+        expect(String(batch.set.mock.calls[0][0].id)).toBe(`attested_${ME}_pending-1`);
         for (const field of ['guestOwnerUid', 'roundId', 'extraField']) {
             expect(data).not.toHaveProperty(field);
         }
@@ -128,7 +127,7 @@ describe('approving a card', () => {
 
     it('passes a non-BBB side game through by name only', async () => {
         await approve(pending({ sideGame: 'nassau' }));
-        const [, data] = setDocMock.mock.calls[0];
+        const [, data] = batch.set.mock.calls[0];
         expect(data.sideGame).toBe('nassau');
         expect(data).not.toHaveProperty('bbbAwards');
     });
@@ -143,33 +142,35 @@ describe('approving a card', () => {
         await renderPendingCards();
         expect.soft(document.querySelector('#pending-cards-list').textContent).toContain('84 adjusted strokes');
         document.querySelector('#pending-cards-list button').click();
-        await vi.waitFor(() => expect(updateDocMock).toHaveBeenCalled());
-        const [ref, data] = setDocMock.mock.calls[0];
+        await vi.waitFor(() => expect(batch.update).toHaveBeenCalled());
+        const [ref, data] = batch.set.mock.calls[0];
         expect.soft(ref.id).toBe(`attested_${ME}_pending-1`);
         expect.soft(data).toMatchObject({ adjustedGross: 84, totalGross: 90, visibility: 'private', course: 'Keperra' });
         for (const field of ['guestOwnerUid', 'roundId', 'extraField']) expect.soft(data).not.toHaveProperty(field);
-        expect.soft(updateDocMock.mock.calls[0][0].id).toBe('pending-1');
+        expect.soft(batch.update.mock.calls[0][0].id).toBe('pending-1');
     });
 
     it('keeps the provenance of who marked it', async () => {
         await approve(pending());
-        const [, data] = setDocMock.mock.calls[0];
+        const [, data] = batch.set.mock.calls[0];
         expect(data.attestedBy).toBe(MARKER);
         expect(data.attestedByName).toBe('Alex');
     });
 
     it('does not carry the proposal\'s own bookkeeping into the round', async () => {
         await approve(pending());
-        const [, data] = setDocMock.mock.calls[0];
+        const [, data] = batch.set.mock.calls[0];
         for (const field of ['playerUid', 'markerUid', 'status', 'proposedAt', 'id', 'playerName']) {
             expect(data[field]).toBeUndefined();
         }
     });
 
-    it('marks the proposal approved once the round is written', async () => {
+    it('commits the round and approved status together', async () => {
         await approve(pending());
-        expect(setDocMock).toHaveBeenCalledTimes(1);
-        const [ref, data] = updateDocMock.mock.calls[0];
+        expect(batch.set).toHaveBeenCalledTimes(1);
+        expect(batch.update).toHaveBeenCalledTimes(1);
+        expect(batch.commit).toHaveBeenCalledTimes(1);
+        const [ref, data] = batch.update.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
         expect(data).toEqual({ status: APPROVED });
     });
@@ -177,8 +178,9 @@ describe('approving a card', () => {
     it('refuses a card that is not yours, without writing anything', async () => {
         await expect(approve(pending({ playerUid: MARKER })))
             .rejects.toThrow('That card belongs to another player. Choose a card addressed to you.');
-        expect(setDocMock).not.toHaveBeenCalled();
-        expect(updateDocMock).not.toHaveBeenCalled();
+        expect(batch.set).not.toHaveBeenCalled();
+        expect(batch.update).not.toHaveBeenCalled();
+        expect(batch.commit).not.toHaveBeenCalled();
     });
 
     it('refuses when nobody is signed in', async () => {
@@ -187,7 +189,7 @@ describe('approving a card', () => {
         cfg.auth.currentUser = null;
         try {
             await expect(approve(pending())).rejects.toThrow(/sign in/i);
-            expect(setDocMock).not.toHaveBeenCalled();
+            expect(batch.set).not.toHaveBeenCalled();
         } finally {
             cfg.auth.currentUser = saved;
         }
@@ -197,7 +199,8 @@ describe('approving a card', () => {
 describe('declining and clearing', () => {
     it('declining marks the card without writing a round', async () => {
         await decline('pending-1');
-        expect(setDocMock).not.toHaveBeenCalled();
+        expect(batch.set).not.toHaveBeenCalled();
+        expect(batch.commit).not.toHaveBeenCalled();
         expect(updateDocMock.mock.calls[0][1]).toEqual({ status: DECLINED });
     });
 
