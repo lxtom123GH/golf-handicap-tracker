@@ -14,7 +14,8 @@
 // ODbL (https://www.openstreetmap.org/copyright) — keep the attribution in
 // the app.
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { replaceCourseFile } from './course-file.mjs';
 import { assignFeaturesToHole, bboxWGS84, centroid, distanceM, greenFrontBack, makeFrame } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
 
@@ -39,11 +40,11 @@ async function overpass(query, tries = 4) {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return await res.json();
         } catch (e) {
+            if (i === tries - 1) throw e;
             console.error(`  overpass retry ${i + 1}: ${e.message}`);
             await new Promise(r => setTimeout(r, 20000 * (i + 1)));
         }
     }
-    throw new Error('Overpass gave up');
 }
 
 function ringOf(el) {
@@ -80,7 +81,10 @@ nwr["leisure"="golf_course"]["name"~"${pattern}",i](${BBOX})->.course;
 out tags geom;
 `;
     const res = await overpass(q);
-    const els = res.elements || [];
+    // Overpass can return HTTP 200 with partial results and a timeout remark.
+    if (res?.remark) throw new Error(`Overpass: ${res.remark}`);
+    if (!Array.isArray(res?.elements)) throw new Error('Missing Overpass elements');
+    const els = res.elements;
     const holes = [];
     const features = [];
     const pins = [];
@@ -98,7 +102,7 @@ out tags geom;
     const out = { slug, name, source: { provider: 'osm', fetchedAt: new Date().toISOString(), licence: 'ODbL', attribution: '© OpenStreetMap contributors' }, holes: {} };
     for (const h of holes) {
         let n = Number(h.ref);
-        if (!Number.isFinite(n)) continue;
+        if (!Number.isSafeInteger(n) || n < 1) continue;
         // Keperra: OSM numbers its 18 mapped holes 1-18, but they are the
         // club's physical holes 10-27 (checked 2026-09-16: every OSM pin is
         // within 6 m of KEPERRA_GPS[n+9] and 50-160 m from KEPERRA_GPS[n]).
@@ -142,11 +146,12 @@ out tags geom;
         };
     }
     const nums = Object.keys(out.holes).map(Number).sort((a, b) => a - b);
+    if (!nums.length) throw new Error('No usable holes returned. Course unchanged.');
     const withPolys = nums.filter(n => out.holes[n].features.features.length > 0).length;
     console.log(`  holes ${nums[0]}-${nums[nums.length - 1]} (${nums.length}), ${withPolys} with polygons`);
     mkdirSync('public/courses', { recursive: true });
     const path = `public/courses/${slug}.json`;
-    writeFileSync(path, JSON.stringify(out));
+    replaceCourseFile(path, JSON.stringify(out));
     console.log(`  wrote ${path} (${Math.round(JSON.stringify(out).length / 1024)} KB)`);
 }
 
@@ -154,6 +159,11 @@ const slugs = process.argv.slice(2);
 if (!slugs.length) { console.error('usage: node scripts/fetch-osm-holes.mjs <slug...>  slugs: ' + Object.keys(COURSES).join(' ')); process.exit(1); }
 for (const s of slugs) {
     if (!COURSES[s]) { console.error(`unknown slug ${s}`); process.exit(1); }
-    await buildCourse(s);
+    try {
+        await buildCourse(s);
+    } catch (error) {
+        console.error(`${s}: could not build course: ${error.message}`);
+        process.exit(1);
+    }
     if (slugs.indexOf(s) < slugs.length - 1) await new Promise(r => setTimeout(r, 15000));
 }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -100,4 +100,42 @@ it.each(['write', 'rename'])('keeps the old course after a failed %s and cleans 
     expect(result.stderr).toContain('course.json');
     expect(result.stderr).toContain(failure === 'write' ? 'ENOSPC' : 'EACCES');
     expect(readdirSync(cwd).sort()).toEqual(['course.json', 'setup.mjs', 'trace.json']);
+});
+
+it.each([
+    ['empty', { elements: [] }, /no .*holes/i],
+    ['interrupted', { remark: 'runtime error: timeout', elements: [] }, /timeout/i],
+    ['offline', null, /offline/i],
+])('leaves the existing course alone on an %s map response', (_, body, reason) => {
+    mkdirSync(join(cwd, 'public/courses'), { recursive: true });
+    const path = 'public/courses/ashgrove.json';
+    write(path, original);
+    const result = run('fetch-osm-holes.mjs', ['ashgrove'], `
+        globalThis.setTimeout = fn => fn();
+        globalThis.fetch = async () => {
+            const body = ${JSON.stringify(body)};
+            if (!body) throw new Error('offline');
+            return { ok: true, json: async () => body };
+        };
+    `);
+    expect(read(path)).toBe(original);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(reason);
+    expect(result.stderr).toContain('ashgrove');
+    expect(result.stderr).not.toMatch(/\n\s+at /);
+});
+it('writes a usable map after a transient network failure', () => {
+    const result = run('fetch-osm-holes.mjs', ['ashgrove'], `
+        globalThis.setTimeout = fn => fn();
+        let attempts = 0;
+        globalThis.fetch = async () => {
+            if (!attempts++) throw new Error('temporary');
+            return { ok: true, json: async () => ({ elements: [
+                { type: 'way', id: 1, tags: { golf: 'hole', ref: '1' },
+                  geometry: [{ lat: -27, lon: 153 }, { lat: -27.001, lon: 153 }] },
+            ] }) };
+        };
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(read('public/courses/ashgrove.json')).holes[1].number).toBe(1);
 });
