@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 
 export function fail(message, code = 1) {
@@ -40,6 +41,14 @@ export function parseCli(usage, { strings = [], flags = [], min = 0, max = min, 
         invalid('Missing or unexpected argument');
     }
     return { values, positionals, invalid };
+}
+
+export function resolveDependency(name) {
+    try { return createRequire(import.meta.url).resolve(name); }
+    catch (error) {
+        if (error.code === 'MODULE_NOT_FOUND') fail(`Missing ${name}. Run npm ci from the repository root.`);
+        throw error;
+    }
 }
 
 export function readJson(file) {
