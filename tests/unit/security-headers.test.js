@@ -75,6 +75,14 @@ describe('firebase.json hosting security headers', () => {
         expect(ro).toMatch(/(^|;)\s*script-src\s+'self'/);
     });
 
+    it.each(['manifest-src', 'worker-src'])('stages %s for the PWA in Report-Only', directive => {
+        const directives = key => headers[key].split(';')
+            .map(part => part.trim().split(/\s+/))
+            .filter(([name]) => name.toLowerCase() === directive);
+        expect(directives('Content-Security-Policy-Report-Only')).toEqual([[directive, "'self'"]]);
+        expect(directives('Content-Security-Policy')).toEqual([]);
+    });
+
     it('Permissions-Policy: geolocation and microphone self (GPS, voice diaries), camera off', () => {
         const pp = headers['Permissions-Policy'];
         expect(pp).toContain('geolocation=(self)');
