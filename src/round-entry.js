@@ -10,3 +10,8 @@ export function minimumAdjustedGross(holes, rating) {
 export function isRoundPlayerId(uid) {
     return typeof uid === 'string' && uid.length > 0 && uid === uid.trim() && !uid.includes('/');
 }
+
+// The card supports par 3 and up, with totals up to 40 per nine.
+export function isRoundPar(par, holes) {
+    return Number.isInteger(par) && par >= 3 * holes && par <= (holes / 9) * 40;
+}
