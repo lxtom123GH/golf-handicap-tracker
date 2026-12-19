@@ -237,10 +237,12 @@ export function calculateIndex(rounds, lowHI = null, priorHI = null, established
     // AFTER the W4 validity filter but BEFORE the notCounting filter.
     // Record size and counting size are different quantities under the rules:
     // the caps gate on the former, the 5.2 table row on the latter.
-    const recordCount = gaScoreRecord(rounds.filter(isValidRound).map(r => ({ ...r, notCounting: false }))).completed.length;
-
-    // Soft/hard caps apply only once a Low HI exists (WHS: 20+ scores).
-    if (lowHI != null && Number.isFinite(lowHI) && recordCount >= 20) {
+    // Twenty counting scores already prove eligibility. Adding excluded cards
+    // can't drop the total below 20: a nine can only expire after 20 completed
+    // scores. Below that threshold we still need the inclusive pairing.
+    const applyCaps = Number.isFinite(lowHI) && (count === 20 ||
+        gaScoreRecord(rounds.filter(isValidRound).map(r => ({ ...r, notCounting: false }))).completed.length >= 20);
+    if (applyCaps) {
         const softCap = new HandicapDecimal(lowHI).plus(3);
         if (avg.gt(softCap)) { avg = softCap.plus(avg.minus(softCap).times('0.5')); softCapped = true; }
         const hardCap = new HandicapDecimal(lowHI).plus(5);
