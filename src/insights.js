@@ -182,13 +182,13 @@ export function computeRoutineImpact(shots) {
  *   verdict names the weaker skill when the gap is ≥15 points.
  */
 export function computePuttDiagnostics(shots) {
-    let lineN = 0, lineOn = 0, readN = 0, readGood = 0;
+    let taps = 0, lineN = 0, lineOn = 0, readN = 0, readGood = 0;
     (shots || []).forEach(s => {
         if (!s || s.club !== 'Putter') return;
+        if (s.puttLine || s.puttRead) taps++;
         if (s.puttLine) { lineN++; if (s.puttLine === 'On Line') lineOn++; }
         if (s.puttRead) { readN++; if (s.puttRead === 'Good Read') readGood++; }
     });
-    const taps = Math.max(lineN, readN);
     if (taps < 6) return null;
     const onLinePct = lineN ? Math.round((lineOn / lineN) * 100) : null;
     const goodReadPct = readN ? Math.round((readGood / readN) * 100) : null;
