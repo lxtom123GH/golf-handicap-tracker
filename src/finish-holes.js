@@ -43,7 +43,7 @@ export function nineOnEighteenReason(holesPlayed, teePar) {
 }
 
 /** WHS: an 18-hole score needs at least 14 holes played. */
-export const MIN_HOLES_FOR_EIGHTEEN = 14;
+const MIN_HOLES_FOR_EIGHTEEN = 14;
 
 /**
  * Why an 18-hole save can't count when too few holes were scored, or null.

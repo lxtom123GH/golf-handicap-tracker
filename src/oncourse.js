@@ -1018,9 +1018,6 @@ window.addEventListener('pageshow', () => {
     _gpsWarm = false;
     _gpsGoodFixes = 0;
 });
-export function isGpsWarm() {
-    return _gpsWarm;
-}
 
 // S5: GPS assist — the playable union for the current hole, cached. Built
 // fire-and-forget when a fix arrives for a hole whose playable isn't ready

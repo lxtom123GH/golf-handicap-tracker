@@ -369,7 +369,7 @@ function syncBagHint() {
 }
 
 /** Open/close the All-clubs grid without a re-render. */
-export function setClubGridOpen(open) {
+function setClubGridOpen(open) {
     _clubGridOpen = !!open;
     syncBagHint();
     // Class lookups, not ids: both are injected here, not in index.html.

@@ -19,7 +19,7 @@ import { localToday } from './dates.js';
 // Named, published course-management systems a player can adopt for a period
 // (owner request 2026-07-04: "we've tried DECADE, now let's try another one").
 // Each carries the on-course aim hint shown in the GPS widget while active.
-export const STRATEGIES = {
+const STRATEGIES = {
     'DECADE (Fawcett)': {
         hint: 'Aim centre of green — never the flag. Driver unless there\'s a real reason not to.',
         par5: 'Par 5 = no-bogey hole: advance it, then lay to a FULL wedge.'

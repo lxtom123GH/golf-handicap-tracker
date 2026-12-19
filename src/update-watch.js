@@ -23,13 +23,13 @@
 // class; nothing here writes style.display. Reloading mid-round is safe —
 // the round lives in localStorage (persistence.js PERSIST_FIELDS).
 
-export const VERSION_URL = '/version.json';
-export const POLL_MS = 15 * 60 * 1000;
+const VERSION_URL = '/version.json';
+const POLL_MS = 15 * 60 * 1000;
 export const ANNOUNCE_KEY = 'app_version_announce';
 const TOAST_MS = 6000;
 
 /** The build this bundle was stamped with (vite define). Nulls in dev/tests. */
-export function currentBuild() {
+function currentBuild() {
     return {
         version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : null,
         commit: typeof __BUILD_COMMIT__ !== 'undefined' ? __BUILD_COMMIT__ : null,
@@ -74,7 +74,7 @@ export function updatedMessage(announce, local = currentBuild()) {
 }
 
 /** Show the status toast (#update-toast) for TOAST_MS. Class-toggled. */
-export function showUpdateToast(message, doc = document) {
+function showUpdateToast(message, doc = document) {
     const el = doc.getElementById('update-toast');
     if (!el) return false;
     el.textContent = message;

@@ -207,7 +207,7 @@ function rebuildCompSelects() {
     }
 }
 
-export function setActiveCompetition(compId) {
+function setActiveCompetition(compId) {
     activeCompId = compId;
     AppState.activeCompId = compId;
 
