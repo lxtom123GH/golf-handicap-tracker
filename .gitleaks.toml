@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Reviewed public Firebase web client identifier in the initial import."
+targetRules = ["gcp-api-key", "generic-api-key"]
+condition = "AND"
+paths = ['''^src/firebase-config\.js$''']
+commits = ["833f81b33097ae97936a8d4a51e5be042b86962b"]
+
+[[allowlists]]
+description = "Reviewed synthetic sanitizer fixture in its introduction and two merge diffs."
+targetRules = ["jwt"]
+condition = "AND"
+paths = ['''^tests/unit/flight-recorder-sanitize\.test\.js$''']
+commits = [
+    "75d6f4a59c001e1d7ba1d0891561962eaed870ee",
+    "fdbefb7db04d7410c3eb4f7e00fc0e3d1777ee4b",
+    "62dbf6030a6726f7ec73d3623cba766364261a02",
+]
