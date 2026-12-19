@@ -51,9 +51,35 @@ describe('normaliseToIntent', () => {
         expect(obj.intended.length).toBe(2);
         expect(obj.actual.length).toBe(2);
     });
+
+    it.each([
+        { point: null }, { point: 'unknown' }, { point: { y: 30 } }, { point: { x: 0 } },
+        { point: ['0', 30] }, { point: [0, null] },
+    ])('rejects invalid point $point without counting a partial flight', ({ point }) => {
+        const invalid = { ...shot({}), lineActual: [[0, 0], point, [0, 60]] };
+        expect(normaliseToIntent(invalid)).toBeNull();
+        expect(summariseClub([invalid, shot({})]).n).toBe(1);
+    });
+
+    it('requires a shot with at least two points on each line', () => {
+        expect(normaliseToIntent(null)).toBeNull();
+        expect(normaliseToIntent({ ...shot({}), lineIntended: [[0, 0]] })).toBeNull();
+    });
 });
 
 describe('summariseClub', () => {
+    it('skips an empty first record just as it skips an empty last record', () => {
+        const valid = shot({ club: '7i', bend: 6 });
+        expect(summariseClub([null, valid])).toEqual(summariseClub([valid, null]));
+    });
+
+    it('returns an empty summary when the shot list is unavailable', () => {
+        expect(summariseClub(null)).toEqual(summariseClub([]));
+        expect(summariseClub([])).toMatchObject({
+            club: '', n: 0, finish: { meanLongM: null, meanRightM: null, sdLongM: null, sdRightM: null },
+        });
+    });
+
     it('counts planned and executed labels over a known set', () => {
         const shots = [
             shot({ deg: 10, bend: 6 }),    // planned Right / Straight; executed Right / Fade
@@ -148,6 +174,14 @@ describe('S9: endpoint-only shots in summariseClub', () => {
         expect(s.executed.shape.Slice).toBe(0);
         // Planned labels still count the endpoint-only shots' intent.
         expect(s.planned.startLine.Straight).toBe(3);
+    });
+
+    it('excludes missing and incomplete offsets from both axes of the finish sample', () => {
+        const missing = { ...endpointShot(0, 0), derived: null };
+        const summary = summariseClub([
+            missing, endpointShot(6, -2), endpointShot(null, 50), endpointShot(50, null),
+        ]);
+        expect(summary.finish).toEqual({ meanLongM: 6, meanRightM: -2, sdLongM: 0, sdRightM: 0 });
     });
 
     it('a legacy endpoint shot without derived and without the flag is skipped like before', () => {

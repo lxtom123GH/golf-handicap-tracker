@@ -182,13 +182,13 @@ export function computeRoutineImpact(shots) {
  *   verdict names the weaker skill when the gap is ≥15 points.
  */
 export function computePuttDiagnostics(shots) {
-    let lineN = 0, lineOn = 0, readN = 0, readGood = 0;
+    let taps = 0, lineN = 0, lineOn = 0, readN = 0, readGood = 0;
     (shots || []).forEach(s => {
         if (!s || s.club !== 'Putter') return;
+        if (s.puttLine || s.puttRead) taps++;
         if (s.puttLine) { lineN++; if (s.puttLine === 'On Line') lineOn++; }
         if (s.puttRead) { readN++; if (s.puttRead === 'Good Read') readGood++; }
     });
-    const taps = Math.max(lineN, readN);
     if (taps < 6) return null;
     const onLinePct = lineN ? Math.round((lineOn / lineN) * 100) : null;
     const goodReadPct = readN ? Math.round((readGood / readN) * 100) : null;
@@ -365,14 +365,12 @@ export function overallMissBias(shots) {
     const counts = {};
     let n = 0;
     (shots || []).forEach(s => {
-        if (!s || !s.missPattern || s.missPattern === 'Unseen' || s.missPattern === 'On Target') {
-            if (s && s.missPattern === 'On Target') n++;
-            return;
-        }
+        if (!s || !s.missPattern || s.missPattern === 'Unseen') return;
         const g = clubGroup(s.club);
         if (g === 'putter' || g === 'driver') return; // green-attack clubs only
-        counts[s.missPattern] = (counts[s.missPattern] || 0) + 1;
         n++;
+        if (s.missPattern === 'On Target') return;
+        counts[s.missPattern] = (counts[s.missPattern] || 0) + 1;
     });
     if (n < 10) return null;
     const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
