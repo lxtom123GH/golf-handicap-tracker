@@ -76,6 +76,7 @@ describe('openFinishModal', () => {
         AppState.currentRoundCourseName = 'Custom Course';
         AppState.currentRoundTee = null;
         AppState.currentCoursePars = [];
+        AppState.currentRoundRatings = null;
         AppState.currentHoleShots = [];
         AppState.currentHole = 9;
     });
@@ -86,6 +87,14 @@ describe('openFinishModal', () => {
         AppState.liveRoundGroups = [{ ...card('me', []), scores: { 1: '4', 2: 'DNF', 3: -1, 4: 5 } }];
         openFinishModal();
         expect(UI.sumTotalShots.textContent).toBe('9');
+    });
+
+    it.each([0, 1, 8])('warns before saving %i scores on a rated nine', n => {
+        AppState.currentRoundHoles = 9;
+        AppState.currentRoundRatings = { rating: 35, slope: 115, par: 36, counting: true };
+        AppState.liveRoundGroups = [card('me', Array.from({ length: n }, (_, i) => i + 1))];
+        openFinishModal();
+        expect(document.getElementById('oc-finish-holes-warn').textContent).toMatch(/won't count/);
     });
 
     it('walked in after 9 of a planned 18: pre-selects 9, no warning', () => {

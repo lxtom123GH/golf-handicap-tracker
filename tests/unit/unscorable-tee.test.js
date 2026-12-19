@@ -218,6 +218,21 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         });
     });
 
+    it('keeps a DNF on a rated nine out of pairing without losing the eight scores', async () => {
+        const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
+        state.liveRoundGroups = state.liveRoundGroups.map(p => ({ ...p, scores: { ...p.scores, 9: 'DNF' } }));
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+
+        expect(lastSetDoc.data).toMatchObject({
+            holesPlayed: 9, totalGross: 40, totalStableford: 8, notCounting: true,
+            notCountingReason: expect.stringMatching(/8 holes scored/),
+        });
+        expect(lastSetDoc.data.holeScores).toHaveLength(8);
+    });
+
     // Simplify C20 (review P1): the Finish screen now defaults a planned 18
     // walked in at the turn to 9. A nine saved off an 18-hole tee would pair a
     // nine-hole AGS with the 18-hole CR/SR (no nine-hole rating exists), so the
@@ -286,6 +301,12 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         await settle();
         return lastSetDoc.data;
     };
+
+    it('counts exactly 14 holes with four net pars added only in the conversion', async () => {
+        const d = await playEighteen(14);
+        // Six of the seven handicap strokes fall on the played holes.
+        expect(d).toMatchObject({ notCounting: false, totalStableford: 20, adjustedGross: 89 });
+    });
 
     it('an 18 walked in after 15 holes counts, with the 3 missing holes at net par', async () => {
         const { convertStablefordToAGS } = await import('../../src/whs.js');

@@ -45,6 +45,14 @@ export function nineOnEighteenReason(holesPlayed, teePar) {
     return 'Nine holes off an 18-hole tee: there is no nine-hole Course Rating for it, so this round is saved but not counted in your index.';
 }
 
+// The app has no partial-nine conversion. Missing holes would otherwise
+// enter the nine-hole calculation as played holes worth zero points.
+export function incompleteNineReason(holesPlayed, scoredCount) {
+    const n = Number(scoredCount) || 0;
+    if (Number(holesPlayed) !== 9 || n === 9) return null;
+    return `${n} hole${n === 1 ? '' : 's'} scored. This app needs all 9 scores to count a nine, so this round is saved but not counted in your index.`;
+}
+
 /** WHS: an 18-hole score needs at least 14 holes played. */
 export const MIN_HOLES_FOR_EIGHTEEN = 14;
 

@@ -35,7 +35,7 @@ import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday } from './dates.js';
-import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
+import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, incompleteNineReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
 import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
@@ -599,9 +599,11 @@ export function openFinishModal() {
             : resolveRoundRatings(AppState.currentRoundCourseName, AppState.currentRoundTee || UI.ocTeeSelect?.value).par;
         const nine = nineOnEighteenReason(holesSel.value, teePar);
         const scoredCount = scoredHoles(me?.scores, roundHoles).length;
+        const incompleteNine = incompleteNineReason(holesSel.value, scoredCount);
         const tooFew = tooFewForEighteenReason(holesSel.value, scoredCount);
         const text = [holesMismatchText(scoredCount, holesSel.value),
-            nine ? "Nine holes off an 18-hole tee won't count in your index." : '',
+            nine ? "Nine holes off an 18-hole tee won't count in your index." :
+                incompleteNine ? "Without all 9 scores, this nine won't count in your index." : '',
             tooFew ? "Fewer than 14 holes won't count as an 18." : ''].filter(Boolean).join(' ');
         warn.textContent = text;
         warn.classList.toggle('hidden', !text);
@@ -2035,6 +2037,7 @@ async function saveRoundToDatabase() {
             const pStrokeIndex = pHoles === holesPlayed ? strokeIndex : getStrokeIndex(teeData, pHoles);
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
             const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
+                || incompleteNineReason(pHoles, played.length)
                 || tooFewForEighteenReason(pHoles, played.length);
             if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
