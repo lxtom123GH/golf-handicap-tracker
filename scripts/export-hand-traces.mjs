@@ -31,6 +31,8 @@
  */
 
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { lockCourseWrites, writeAtomic } from './course-files.mjs';
 import path from 'node:path';
 import process from 'node:process';
 import { golfTag } from '../src/golf-tags.js';
@@ -79,7 +81,7 @@ function toGeoFeature(stored) {
 let traces;
 if (write || has('emulator')) {
     // Admin SDK path (also the emulator path — no credentials needed there).
-    const { default: admin } = await import(path.resolve('functions/node_modules/firebase-admin/lib/index.js'));
+    const { default: admin } = await import(pathToFileURL(path.resolve('functions/node_modules/firebase-admin/lib/index.js')).href);
     const options = { projectId: 'golf-handicap-tracker-b677c' };
     if (has('emulator')) {
         process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
@@ -139,6 +141,7 @@ for (const t of traces) {
 // ---- merge -----------------------------------------------------------------
 const coursePath = path.resolve(`public/courses/${course}.json`);
 const tracedPath = path.resolve(`public/courses/${course}.traced.json`);
+const lock = write ? lockCourseWrites() : null;
 const base = JSON.parse(fs.readFileSync(coursePath, 'utf8'));
 let out;
 if (fs.existsSync(tracedPath)) {
@@ -158,6 +161,12 @@ let merged = 0;
 for (const [hole, { trace, features }] of Object.entries(byHole)) {
     const h = out.holes[hole];
     if (!h) { console.error(`hole ${hole}: not in ${course}.json, skipped`); skipped++; continue; }
+    const previous = h.features?.source;
+    if (previous?.provider === 'hand-trace' && previous.tracedAt > (trace.data.updatedAt || '')) {
+        console.log(`hole ${hole}: retained newer hand trace`);
+        skipped++;
+        continue;
+    }
     if (!write) {
         console.log(`[dry-run] hole ${hole}: would merge ${features.length} feature(s) from ${trace.uid}`);
         merged++;
@@ -177,7 +186,8 @@ for (const [hole, { trace, features }] of Object.entries(byHole)) {
 
 if (write) {
     // Public file: drop any identity key, including ones an older export left.
-    fs.writeFileSync(tracedPath, JSON.stringify(stripIdentity(out)));
+    writeAtomic(tracedPath, JSON.stringify(stripIdentity(out)));
+    lock.close();
     console.log(`wrote ${tracedPath} (${merged} hole(s) merged, ${skipped} skipped)`);
     console.log('next: node scripts/validate-traced-holes.mjs, then scripts/merge-traced-holes.mjs');
 } else {

@@ -187,7 +187,7 @@ describe('hole mapper: GeoJSON payload', () => {
         expect(exporter).toMatch(/provider:\s*'hand-trace'/);
         // ...and what it writes goes through stripIdentity, which also cleans
         // legacy ids an older export left on holes this run does not touch.
-        expect(exporter).toMatch(/writeFileSync\(tracedPath,\s*JSON\.stringify\(stripIdentity\(out\)\)\)/);
+        expect(exporter).toMatch(/writeAtomic\(tracedPath,\s*JSON\.stringify\(stripIdentity\(out\)\)\)/);
         const legacy = {
             source: { provider: 'hand-trace', tracedAt: '2026-01-01' },
             holes: {

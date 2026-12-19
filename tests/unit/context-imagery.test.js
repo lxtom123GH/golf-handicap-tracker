@@ -12,7 +12,7 @@ describe('course context imagery', () => {
     const ctx = keperra.contextImagery;
 
     it('ships for Keperra with a url, an EPSG:3857 extent and pixel size', () => {
-        expect(ctx?.url).toBe('/courses/imagery/keperra-context.jpg');
+        expect(ctx?.url).toMatch(/^\/courses\/imagery\/keperra-context(?:-[a-f0-9]{16})?\.jpg$/);
         expect(ctx.extent3857).toHaveLength(4);
         expect(ctx.px).toHaveLength(2);
         const st = statSync('public' + ctx.url);

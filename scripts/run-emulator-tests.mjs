@@ -19,7 +19,7 @@
 // FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST when applicable, so
 // tests read ports from env (see tests reading EMU_FIRESTORE_PORT).
 //
-// A generated config (.firebase.emu-run.json, deleted afterwards) carries the
+// A generated config (.firebase.emu-run.<pid>.json, deleted afterwards) carries the
 // chosen ports; the base config file is never modified.
 
 import { spawn, execSync } from 'node:child_process';
@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN_ID = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-const GEN_CFG = resolve(REPO, '.firebase.emu-run.json');
+const GEN_CFG = resolve(REPO, `.firebase.emu-run.${process.pid}.json`);
 const SERVICES = ['firestore', 'auth', 'functions', 'storage', 'hosting', 'database', 'ui'];
 const EXIT_PORT_HELD = 42;
 

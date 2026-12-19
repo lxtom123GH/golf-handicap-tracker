@@ -18,6 +18,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { publishImagery } from './course-files.mjs';
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const MERC_R = 6378137;
@@ -76,15 +77,8 @@ const meta = await (await fetchRetry(metaUrl)).json();
 if (meta.error) throw new Error(`exportImage error ${JSON.stringify(meta.error)}`);
 const buf = Buffer.from(await (await fetchRetry(meta.href)).arrayBuffer());
 await fs.mkdir(path.resolve('public/courses/imagery'), { recursive: true });
-const file = `public/courses/imagery/${slug}-context.jpg`;
-await fs.writeFile(path.resolve(file), buf);
-
+const { url } = publishImagery(coursePath, course, slug, null, meta, buf);
+const file = 'public' + url;
 const ex = meta.extent;
-course.contextImagery = {
-    url: `/courses/imagery/${slug}-context.jpg`,
-    extent3857: [ex.xmin, ex.ymin, ex.xmax, ex.ymax],
-    px: [meta.width, meta.height],
-};
-await fs.writeFile(coursePath, JSON.stringify(course));
 const mPerPx = ((ex.xmax - ex.xmin) / meta.width) * Math.cos((lat0 * Math.PI) / 180);
 console.log(`${file} ${(buf.length / 1024).toFixed(0)} KB ${meta.width}x${meta.height} (~${mPerPx.toFixed(2)} m/px); course file updated`);

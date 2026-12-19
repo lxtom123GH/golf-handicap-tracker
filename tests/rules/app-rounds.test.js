@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { serverTimestamp } from 'firebase/firestore';
 import { buildOnCourseRound } from '../../src/oncourse-round.js';
+import { createCsvImporter } from '../../src/csv-import.js';
 import { buildCsvRound } from '../../src/csv-rows.js';
 import { approve, decline, proposeRound } from '../../src/pending-rounds.js';
 import { saveRoundAudio, saveRoundSummary, toggleRoundCounting } from '../../src/round-edits.js';
@@ -102,8 +103,11 @@ it('imports a CSV round for another player as admin', async () => {
     const db = signIn(admin);
     const payload = buildCsvRound(player, { course: 'Keperra', date: '2026-09-11', isCounting: 'true' },
         { rating: 72, slope: 124, adjustedGross: 90, holes: 18 }, serverTimestamp());
-    const ref = await assertSucceeds(db.collection('whs_rounds').add(payload));
-    expect((await ref.get()).data()).toMatchObject({ uid: player, importedAt: expect.anything() });
+    const results = await Promise.all([createCsvImporter(db)(payload), createCsvImporter(db)(payload)]);
+    expect(results.sort()).toEqual([false, true]);
+    const saved = await db.collection('whs_rounds').get();
+    expect(saved.size).toBe(1);
+    expect(saved.docs[0].data()).toMatchObject({ uid: player, importedAt: expect.anything() });
 });
 
 it('lets the owner edit notCounting alone', async () => {

@@ -700,16 +700,12 @@ exports.resolveUserByEmail = onCall({ region: REGION, enforceAppCheck: true }, a
  * Find followers with a collection-group query on the denormalized followedUid
  * field, which the server writes when consent is accepted.
  */
+const { createHash } = require('node:crypto');
 const FEED_BATCH_CHUNK = 450;
 
-async function commitInChunks(db, items, applyToBatch) {
+function* chunks(items) {
     for (let i = 0; i < items.length; i += FEED_BATCH_CHUNK) {
-        const batch = db.batch();
-        const chunk = items.slice(i, i + FEED_BATCH_CHUNK);
-        for (const item of chunk) {
-            applyToBatch(batch, item);
-        }
-        await batch.commit();
+        yield items.slice(i, i + FEED_BATCH_CHUNK);
     }
 }
 
@@ -756,25 +752,31 @@ exports.onRoundCreated = onDocumentCreated({ document: "whs_rounds/{roundId}", r
         return;
     }
 
-    const feedEntryBase = {
-        actorUid: authorUid,
-        actorDisplayName: actorDisplayName,
-        type: 'round_logged',
-        roundId: roundId,
-        courseName: roundData.courseName ?? roundData.course ?? null,
-        adjustedGrossScore: roundData.adjustedGrossScore ?? roundData.adjustedGross ?? null,
-        handicapDifferential: roundData.handicapDifferential ?? null,
-        date: roundData.date ?? null,
-    };
-
-    const feedCollection = db.collection('feed');
-    await commitInChunks(db, followerUids, (batch, recipientUid) => {
-        batch.set(feedCollection.doc(), {
-            ...feedEntryBase,
-            recipientUid: recipientUid,
-            createdAt: FieldValue.serverTimestamp(),
+    const { createTime } = snap;
+    const feed = db.collection('feed');
+    for (const recipients of chunks(followerUids)) {
+        // Serialize each chunk with deletion. A replacement at the same path
+        // has a different creation time and its own set of feed entries.
+        await db.runTransaction(async tx => {
+            const current = await tx.get(snap.ref);
+            if (!current.exists || !current.createTime.isEqual(createTime)) return;
+            const data = current.data();
+            if (data.visibility !== 'public' || data.uid !== authorUid) return;
+            const entry = {
+                actorUid: authorUid, actorDisplayName, type: 'round_logged', roundId,
+                courseName: data.courseName ?? data.course ?? null,
+                adjustedGrossScore: data.adjustedGrossScore ?? data.adjustedGross ?? null,
+                handicapDifferential: data.handicapDifferential ?? null,
+                date: data.date ?? null,
+                createdAt: createTime, roundCreatedAt: createTime,
+            };
+            for (const recipientUid of recipients) {
+                const key = [roundId, createTime.seconds, createTime.nanoseconds, recipientUid];
+                const id = createHash('sha256').update(JSON.stringify(key)).digest('hex');
+                tx.set(feed.doc(id), { ...entry, recipientUid });
+            }
         });
-    });
+    }
 
     console.log(`[Feed Fan-Out] Round ${roundId} by ${authorUid} fanned out to ${followerUids.length} followers`);
 });
@@ -792,20 +794,17 @@ exports.onFollowerWritten = onDocumentWritten({
     const existsAfter = !!(event.data && event.data.after && event.data.after.exists);
     if (existedBefore === existsAfter) return; // no state change worth mirroring
 
-    const edgeRef = admin.firestore()
-        .collection('users').doc(followerId)
+    const db = admin.firestore();
+    const edgeRef = db.collection('users').doc(followerId)
         .collection('following').doc(followedId);
-
-    if (existsAfter) {
-        await edgeRef.set({
-            followedUid: followedId,          // Used to query accepted followers.
-            followedAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
-        console.log(`[Follow] ${followedId} accepted ${followerId} — following edge written`);
-    } else {
-        await edgeRef.delete();
-        console.log(`[Follow] acceptance of ${followerId} by ${followedId} revoked — following edge removed`);
-    }
+    await db.runTransaction(async tx => {
+        const current = await tx.get(event.data.after.ref);
+        if (current.exists) {
+            tx.set(edgeRef, { followedUid: followedId, followedAt: current.createTime }, { merge: true });
+        } else {
+            tx.delete(edgeRef);
+        }
+    });
 });
 
 // Mirror public directory fields from the private user record.
@@ -817,12 +816,17 @@ exports.onFollowerWritten = onDocumentWritten({
 exports.onUserWritten = onDocumentWritten({ document: "users/{uid}", region: REGION }, async (event) => {
     const after = event.data && event.data.after;
     if (!after || !after.exists) return; // deletion: leave profiles as-is
-    const data = after.data() || {};
-    await admin.firestore().collection('profiles').doc(event.params.uid).set({
-        displayName: data.displayName || '',
-        isCoach: data.isCoach === true,
-        isApproved: data.isApproved === true,
-    }, { merge: true });
+    const db = admin.firestore();
+    await db.runTransaction(async tx => {
+        const current = await tx.get(after.ref);
+        if (!current.exists) return;
+        const data = current.data();
+        tx.set(db.collection('profiles').doc(event.params.uid), {
+            displayName: data.displayName || '',
+            isCoach: data.isCoach === true,
+            isApproved: data.isApproved === true,
+        }, { merge: true });
+    });
 });
 
 // ==========================================
@@ -848,9 +852,15 @@ exports.onRoundDeleted = onDocumentDeleted({ document: "whs_rounds/{roundId}", r
         return;
     }
 
-    await commitInChunks(db, matchingSnap.docs, (batch, doc) => {
-        batch.delete(doc.ref);
+    const entries = matchingSnap.docs.filter(doc => {
+        const time = doc.data().roundCreatedAt;
+        return !time || time.isEqual(snap.createTime); // Include legacy entries.
     });
+    for (const group of chunks(entries)) {
+        const batch = db.batch();
+        for (const doc of group) batch.delete(doc.ref);
+        await batch.commit();
+    }
 
-    console.log(`[Feed Cleanup] Removed ${matchingSnap.docs.length} feed entries for deleted round ${roundId}`);
+    console.log(`[Feed Cleanup] Removed ${entries.length} feed entries for deleted round ${roundId}`);
 });

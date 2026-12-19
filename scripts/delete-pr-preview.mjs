@@ -31,6 +31,13 @@ function firebase(args) {
         { encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
+function remainingChannels(pr) {
+    const out = firebase(['hosting:channel:list', '--json']);
+    const channels = JSON.parse(out.slice(out.indexOf('{'))).result?.channels;
+    if (!Array.isArray(channels)) throw new Error('Incomplete preview channel list');
+    return channelsForPr(pr, channels.map(c => c.name));
+}
+
 function main() {
     const pr = process.argv[2];
     const sa = process.env.FIREBASE_SA_JSON;
@@ -40,12 +47,17 @@ function main() {
     writeFileSync(saPath, sa, { mode: 0o600 });
     process.env.GOOGLE_APPLICATION_CREDENTIALS = saPath;
     try {
-        const out = firebase(['hosting:channel:list', '--json']);
-        const names = (JSON.parse(out.slice(out.indexOf('{'))).result?.channels || []).map((c) => c.name);
-        const ids = channelsForPr(pr, names);
+        const ids = remainingChannels(pr);
         if (!ids.length) { console.log(`PR #${pr}: no preview channel (already expired or never deployed).`); return; }
         for (const id of ids) {
-            firebase(['hosting:channel:delete', id, '--force']);
+            try {
+                firebase(['hosting:channel:delete', id, '--force']);
+            } catch (error) {
+                // A concurrent cleanup may have finished after our first list.
+                if (remainingChannels(pr).includes(id)) throw error;
+                console.log(`PR #${pr}: preview channel ${id} already gone`);
+                continue;
+            }
             console.log(`PR #${pr}: deleted preview channel ${id}`);
         }
     } finally {
