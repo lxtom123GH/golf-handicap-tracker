@@ -109,3 +109,39 @@ it('keeps a replacement round through delayed cleanup of its predecessor', async
     await f.onRoundCreated(old);
     expect(f.feed().map(([, d]) => d.courseName)).toEqual(['New']);
 });
+
+it('replays a follower change from the current record, retaining its original time', async () => {
+    const f = fixture();
+    const path = 'users/author/followers/player0';
+    const edge = 'users/player0/following/author';
+    const params = { followedId: 'author', followerId: 'player0' };
+    const accept = { params, data: { before: { exists: false }, after: f.snapshot(path) } };
+    f.interrupt(1);
+    await expect(f.onFollowerWritten(accept)).rejects.toThrow('interrupted');
+    await f.onFollowerWritten(accept);
+    const first = f.docs.get(edge);
+    expect(first.followedUid).toBe('author');
+    await Promise.all([f.onFollowerWritten(accept), f.onFollowerWritten(accept)]);
+    expect(f.docs.get(edge)).toEqual(first);
+    f.docs.delete(path);
+    await f.onFollowerWritten({ params, data: { before: accept.data.after, after: f.snapshot(path) } });
+    await f.onFollowerWritten(accept);
+    expect(f.docs.has(edge)).toBe(false);
+});
+
+it('a delayed profile update cannot restore older fields after a retry', async () => {
+    const f = fixture();
+    const profile = 'profiles/author';
+    f.docs.set(profile, { handicapIndex: 9 });
+    const change = displayName => {
+        f.docs.set('users/author', { displayName });
+        return { params: { uid: 'author' }, data: { after: f.snapshot('users/author') } };
+    };
+    const old = change('Old');
+    const current = change('New');
+    f.interrupt(1);
+    await expect(f.onUserWritten(current)).rejects.toThrow('interrupted');
+    await Promise.all([f.onUserWritten(current), f.onUserWritten(current)]);
+    await f.onUserWritten(old);
+    expect(f.docs.get(profile)).toMatchObject({ displayName: 'New', handicapIndex: 9 });
+});

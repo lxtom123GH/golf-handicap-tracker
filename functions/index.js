@@ -794,20 +794,17 @@ exports.onFollowerWritten = onDocumentWritten({
     const existsAfter = !!(event.data && event.data.after && event.data.after.exists);
     if (existedBefore === existsAfter) return; // no state change worth mirroring
 
-    const edgeRef = admin.firestore()
-        .collection('users').doc(followerId)
+    const db = admin.firestore();
+    const edgeRef = db.collection('users').doc(followerId)
         .collection('following').doc(followedId);
-
-    if (existsAfter) {
-        await edgeRef.set({
-            followedUid: followedId,          // Used to query accepted followers.
-            followedAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
-        console.log(`[Follow] ${followedId} accepted ${followerId} — following edge written`);
-    } else {
-        await edgeRef.delete();
-        console.log(`[Follow] acceptance of ${followerId} by ${followedId} revoked — following edge removed`);
-    }
+    await db.runTransaction(async tx => {
+        const current = await tx.get(event.data.after.ref);
+        if (current.exists) {
+            tx.set(edgeRef, { followedUid: followedId, followedAt: current.createTime }, { merge: true });
+        } else {
+            tx.delete(edgeRef);
+        }
+    });
 });
 
 // Mirror public directory fields from the private user record.
@@ -819,12 +816,17 @@ exports.onFollowerWritten = onDocumentWritten({
 exports.onUserWritten = onDocumentWritten({ document: "users/{uid}", region: REGION }, async (event) => {
     const after = event.data && event.data.after;
     if (!after || !after.exists) return; // deletion: leave profiles as-is
-    const data = after.data() || {};
-    await admin.firestore().collection('profiles').doc(event.params.uid).set({
-        displayName: data.displayName || '',
-        isCoach: data.isCoach === true,
-        isApproved: data.isApproved === true,
-    }, { merge: true });
+    const db = admin.firestore();
+    await db.runTransaction(async tx => {
+        const current = await tx.get(after.ref);
+        if (!current.exists) return;
+        const data = current.data();
+        tx.set(db.collection('profiles').doc(event.params.uid), {
+            displayName: data.displayName || '',
+            isCoach: data.isCoach === true,
+            isApproved: data.isApproved === true,
+        }, { merge: true });
+    });
 });
 
 // ==========================================
