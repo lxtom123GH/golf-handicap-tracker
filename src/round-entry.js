@@ -15,3 +15,9 @@ export function isRoundPlayerId(uid) {
 export function isRoundPar(par, holes) {
     return Number.isInteger(par) && par >= 3 * holes && par <= (holes / 9) * 40;
 }
+
+// Match the per-player Daily HC input. Calculated Daily Handicaps can
+// exceed this range on a difficult tee.
+export function isHandicapOverride(value) {
+    return Number.isFinite(value) && value >= -10 && value <= 54 && Number.isInteger(value * 10);
+}

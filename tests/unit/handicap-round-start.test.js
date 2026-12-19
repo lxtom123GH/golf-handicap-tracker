@@ -213,6 +213,37 @@ describe('on-course round-start handicap resolution', () => {
         });
     });
 
+    it.each([-10, 12.4, 54])('starts with a manual Daily Handicap of %s', async value => {
+        document.body.insertAdjacentHTML('beforeend', `<input type="number" id="oc-dh-override" value="${value}">`);
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBe(value);
+    });
+
+    it.each([-10.1, 54.1, 12.34])('checks a self override of %s before starting', async value => {
+        document.body.insertAdjacentHTML('beforeend', `<input type="number" id="oc-dh-override" value="${value}">`);
+        await bindStartRound()();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(mocks.oncourse.getPlayerHandicap).not.toHaveBeenCalled();
+        expect(globalThis.alert).toHaveBeenCalledWith(expect.stringMatching(/handicap/i));
+    });
+
+    it.each([-10.1, 54.1, 12.34, Infinity, NaN, '18'])('checks a group override of %s before starting', async value => {
+        mocks.appState.liveRoundGroups = [
+            group('host-uid'), group('guest_a', 'Guest', { dailyHandicapOverride: value }),
+        ];
+        await bindStartRound()();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(mocks.oncourse.getPlayerHandicap).not.toHaveBeenCalled();
+        expect(globalThis.alert).toHaveBeenCalledWith(expect.stringMatching(/handicap/i));
+    });
+
+    it('keeps a calculated Daily Handicap above the manual entry range', async () => {
+        mocks.oncourse.getPlayerHandicap.mockResolvedValue(54);
+        mocks.calculateDailyHandicap.mockReturnValueOnce(63);
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBe(63);
+    });
+
     it('rejects a future date before changing round metadata', async () => {
         document.body.insertAdjacentHTML('beforeend', '<input id="oc-round-date" value="2026-10-01">');
         mocks.appState.currentRoundTee = 'old-tee';

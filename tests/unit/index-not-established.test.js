@@ -190,6 +190,19 @@ describe('F-4 "Set starting index" persists a declared index', () => {
         expect(AppState.handicapIndex).toBe('26.4');
     });
 
+    it.each([
+        ['+10.0', '-10.0'], ['54.0', '54.0'], ['+10.1', null], ['54.1', null],
+    ])('checks the declared index boundary at %s', async (input, expected) => {
+        const { btn } = await bindButton();
+        await declare(btn, input);
+        if (expected === null) {
+            expect(lastSetDoc).toBeNull();
+            expect(window.alert).toHaveBeenCalled();
+        } else {
+            expect(lastSetDoc.data.handicapIndex).toBe(expected);
+        }
+    });
+
     it('accepts a plus handicap', async () => {
         const { btn } = await bindButton();
         await declare(btn, '-1.5');

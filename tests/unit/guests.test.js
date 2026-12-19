@@ -32,7 +32,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 
 import {
-    GUEST_ID_PREFIX, isGuestId, newGuestId, createGuest, listGuests, deleteGuest
+    GUEST_ID_PREFIX, isGuestId, newGuestId, createGuest, listGuests, deleteGuest, setGuestHandicap
 } from '../../src/guests.js';
 
 beforeEach(() => {
@@ -64,6 +64,20 @@ describe('a guest id can never name a real account', () => {
         expect(isGuestId(undefined)).toBe(false);
         expect(isGuestId(12345)).toBe(false);
         expect(isGuestId('notguest_abc')).toBe(false);
+    });
+});
+
+describe('remembering a guest’s Daily Handicap for round setup', () => {
+    it.each([-10, 0, 12.4, 54, null])('records %s as entered', async value => {
+        await setGuestHandicap('guest_a', value);
+        expect(setDocMock).toHaveBeenCalledWith(expect.anything(), { dailyHandicap: value }, { merge: true });
+    });
+
+    it.each([-10.1, 54.1, 12.34, '18x', Infinity])('leaves %s out of the next setup', async value => {
+        getDocsMock.mockResolvedValueOnce({ docs: [{ id: 'guest_a', data: () => ({ dailyHandicap: value }) }] });
+        expect.soft((await listGuests())[0].dailyHandicap).toBeNull();
+        await expect(setGuestHandicap('guest_a', value)).rejects.toThrow(/handicap/i);
+        expect(setDocMock).not.toHaveBeenCalled();
     });
 });
 

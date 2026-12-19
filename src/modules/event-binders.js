@@ -1,3 +1,4 @@
+import { isHandicapOverride } from '../round-entry.js';
 import { playerHandicapCategory, categoryForRating } from '../handicap-category.js';
 import { userErrorMessage } from '../user-messages.js';
 import { AppState, mutateList } from '../state.js';
@@ -795,27 +796,29 @@ export function bindStartRound() {
             const requestedStartHole = parseInt(document.getElementById('oc-start-hole')?.value, 10);
             const startHole = Number.isInteger(requestedStartHole) && requestedStartHole >= 1 && requestedStartHole <= roundHoles
                 ? requestedStartHole : 1;
-            const dhOverrideEl = document.getElementById('oc-dh-override');
+            const selfOverride = manualDhValue(document.getElementById('oc-dh-override'));
+            // Per-player overrides take priority over the self preview box.
+            const overrideFor = p => p.dailyHandicapOverride ?? (p.uid === AppState.currentUser?.uid ? selfOverride : null);
+            const invalidOverride = AppState.liveRoundGroups.some(p => {
+                const value = overrideFor(p);
+                return value !== null && !isHandicapOverride(value);
+            });
+            if (invalidOverride) {
+                alert('Enter each Daily Handicap from -10 to 54 with at most one decimal place, or leave it blank.');
+                return;
+            }
             const resolvedPlayers = [];
 
             // Resolve every player before changing round state. A missing or
             // failed lookup remains null: unknown is gross-only, never scratch.
             for (const p of AppState.liveRoundGroups) {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
-                let dailyHandicap = calculateDailyHandicap(
+                const calculated = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
                     categoryForRating(p.uid === AppState.currentUser?.uid
                         ? document.getElementById('oc-handicap-category')?.value : playerHandicapCategory(p), teeName)
                 );
-                if (p.uid === AppState.currentUser?.uid && dhOverrideEl) {
-                    const overrideVal = manualDhValue(dhOverrideEl);
-                    if (overrideVal !== null) dailyHandicap = overrideVal;
-                }
-                // Owner 2026-09-20: the per-player setup override wins for
-                // that player, including guests who have no profile index.
-                if (Number.isFinite(p.dailyHandicapOverride)) {
-                    dailyHandicap = p.dailyHandicapOverride;
-                }
+                const dailyHandicap = overrideFor(p) ?? calculated;
                 resolvedPlayers.push({ uid: p.uid, handicapIndex: hi, dailyHandicap });
             }
 

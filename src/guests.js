@@ -1,3 +1,4 @@
+import { isHandicapOverride } from './round-entry.js';
 import { InputMessage } from './user-messages.js';
 // ==========================================
 // guests.js — golfers who play with you but have no account
@@ -87,14 +88,15 @@ export async function listGuests() {
     );
     return snap.docs.map(d => {
         const data = d.data();
-        const hc = parseFloat(data.dailyHandicap);
+        const raw = data.dailyHandicap;
+        const hc = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
         return {
             uid: d.id,
             name: data.displayName || 'Guest',
             // Owner 2026-09-20: a guest has no profile handicap index, so the
             // number typed at Start Round is remembered HERE and prefills the
             // next round. 0 is a real scratch handicap, so test for finite.
-            dailyHandicap: Number.isFinite(hc) ? hc : null,
+            dailyHandicap: isHandicapOverride(hc) ? hc : null,
         };
     });
 }
@@ -110,9 +112,11 @@ export async function setGuestHandicap(uid, dailyHandicap) {
     if (!isGuestId(uid)) throw new Error('Not a guest id.');
     const ownerUid = auth.currentUser?.uid;
     if (!ownerUid) throw new Error('Sign in first.');
-    const value = Number.isFinite(parseFloat(dailyHandicap)) ? parseFloat(dailyHandicap) : null;
+    if (dailyHandicap !== null && !isHandicapOverride(dailyHandicap)) {
+        throw new InputMessage('Enter a Daily Handicap from -10 to 54 with at most one decimal place.');
+    }
     // merge:true — never clobber displayName/ownerUid, which the rules check.
-    await setDoc(doc(db, 'guests', uid), { dailyHandicap: value }, { merge: true });
+    await setDoc(doc(db, 'guests', uid), { dailyHandicap }, { merge: true });
 }
 
 /**
