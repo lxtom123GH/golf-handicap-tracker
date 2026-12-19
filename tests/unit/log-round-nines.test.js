@@ -43,10 +43,10 @@ vi.mock('../../src/notifications.js', () => ({ initNotifications: vi.fn() }));
 vi.mock('../../src/auth-v2.js', () => ({ setupAuthUI: vi.fn() }));
 
 const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
+const doc = new DOMParser().parseFromString(html, 'text/html');
 
 /** The real WHS tab (calculator + player bar) and the real log-round modal. */
 function mountShippedMarkup() {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
     const tab = doc.getElementById('tab-whs');
     document.body.innerHTML = '';
     document.body.appendChild(document.importNode(tab, true));
@@ -88,7 +88,7 @@ const mode = (value) => {
     r.dispatchEvent(new Event('change'));
 };
 
-describe('Log a past round: nine-hole cards', () => {
+describe('Log a past round', () => {
     let alertSpy;
     beforeEach(() => {
         writes.last = null;
@@ -151,6 +151,45 @@ describe('Log a past round: nine-hole cards', () => {
         await submit();
         expect(writes.last).toBeNull();
         expect(alertSpy).toHaveBeenCalledWith(expect.stringMatching(/par/i));
+    });
+
+    it.each([
+        [9, 8, null], [9, 9, 45], [18, 13, null],
+        [18, 14, 89], [18, 17, 90], [18, 18, 90],
+    ])('%i-hole tee with %i fives gives adjusted score %s', async (holes, filled, expected) => {
+        await boot();
+        pick(holes === 9 ? 'Keperra – Old Course (9 holes)|Blue (Men)' : 'Keperra - Old (1-18)|Yellow (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        const inputs = document.querySelectorAll('.hole-score-input');
+        expect(inputs).toHaveLength(holes);
+        for (let i = 0; i < filled; i++) inputs[i].value = '5';
+        await submit();
+        if (expected === null) {
+            expect(writes.last).toBeNull();
+            expect(alertSpy).toHaveBeenCalledWith(expect.stringMatching(/holes/i));
+        } else {
+            expect(writes.last).toMatchObject({ holesPlayed: holes, adjustedGross: expected });
+        }
+    });
+
+    it.each([
+        ['0', null], ['1', 86], ['4.5', null], ['1e1', 93], ['15', 93], ['16', null],
+    ])('first hole input %s gives adjusted score %s', async (first, expected) => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode('hole-by-hole');
+        $('date').value = '2026-09-01';
+        const inputs = document.querySelectorAll('.hole-score-input');
+        inputs.forEach(input => { input.value = '5'; });
+        inputs[0].value = first;
+        await submit();
+        if (expected === null) {
+            expect(writes.last).toBeNull();
+            expect(alertSpy).toHaveBeenCalled();
+        } else {
+            expect(writes.last?.adjustedGross).toBe(expected);
+        }
     });
 
     it.each(['hole-by-hole', 'total-stableford'])('refuses an empty %s card', async (entryMode) => {

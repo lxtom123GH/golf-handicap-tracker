@@ -1,3 +1,4 @@
+import { MIN_HOLES_FOR_EIGHTEEN, unplayedNetParPoints } from './finish-holes.js';
 import { holeLabelNumbers } from './round-hole-order.js';
 import { categoryForRating } from './handicap-category.js';
 // ==========================================
@@ -487,22 +488,27 @@ export function bindWHSForm() {
                     return;
                 }
 
-                const inputs = document.querySelectorAll('.hole-score-input');
-                if (![...inputs].some(inp => Number(inp.value) > 0)) {
-                    scoreInput.value = '';
-                    estStablefordDisplay.textContent = '—';
-                    return 'Enter a hole score before saving this round.';
-                }
-                inputs.forEach(inp => {
-                    const gross = parseInt(inp.value);
-                    if (!isNaN(gross) && gross > 0) {
-                        const holeIdx = parseInt(inp.dataset.idx);
-                        const holePar = teeData.pars[holeIdx];
-                        const pts = calculateHoleStableford(gross, holePar, formSI[holeIdx], dailyHandicap, holes);
-                        totalPts += pts;
+                const inputs = holeGrid.querySelectorAll('.hole-score-input');
+                let scored = 0;
+                for (const input of inputs) {
+                    if (input.value === '' && !input.validity.badInput) continue;
+                    const gross = input.valueAsNumber;
+                    if (!Number.isInteger(gross) || gross < 1 || gross > 15) {
+                        scoreInput.value = '';
+                        estStablefordDisplay.textContent = '—';
+                        return 'Enter whole strokes from 1 to 15 for each hole played.';
                     }
-                });
-                estStablefordDisplay.textContent = totalPts;
+                    const holeIdx = Number(input.dataset.idx);
+                    totalPts += calculateHoleStableford(gross, teeData.pars[holeIdx], formSI[holeIdx], dailyHandicap, holes);
+                    scored++;
+                }
+                estStablefordDisplay.textContent = scored ? totalPts : '—';
+                const minimum = holes === 9 ? 9 : MIN_HOLES_FOR_EIGHTEEN;
+                if (scored < minimum) {
+                    scoreInput.value = '';
+                    return `Enter scores for at least ${minimum} holes before saving this round.`;
+                }
+                totalPts += unplayedNetParPoints(holes, scored);
             } else if (mode === 'total-stableford') {
                 totalPts = totalStablefordInput.valueAsNumber;
                 if (!Number.isInteger(totalPts) || totalPts < 0 || totalPts > 60) {
