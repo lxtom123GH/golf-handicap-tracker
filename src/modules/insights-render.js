@@ -76,7 +76,7 @@ function categoryRow(c) {
 }
 
 /** Category insights card — re-rendered whenever the viewed rounds change. */
-export function renderCategoryInsights() {
+function renderCategoryInsights() {
     const el = document.getElementById('performance-insights');
     if (!el) return;
     const hi = parseFloat(AppState.handicapIndex);

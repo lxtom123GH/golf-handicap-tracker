@@ -23,7 +23,7 @@
  * @param {Date} [date] - The instant to read; defaults to now.
  * @returns {string|null} The local day as YYYY-MM-DD, or null if not a date.
  */
-export function toLocalDateString(date = new Date()) {
+function toLocalDateString(date = new Date()) {
     const d = (date instanceof Date) ? date : new Date(date);
     if (Number.isNaN(d.getTime())) return null;
     const month = String(d.getMonth() + 1).padStart(2, '0');

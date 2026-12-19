@@ -184,7 +184,7 @@ export const UI = {
 /**
  * Injects the application version from the meta tag into all matching displays.
  */
-export function injectVersionFromMeta() {
+function injectVersionFromMeta() {
     const appMeta = document.querySelector('meta[name="application-version"]');
     // Owner feedback 2026-07-05: the hand-maintained meta version went stale
     // for weeks and made current builds look old. Prefer the build-time stamp
@@ -220,7 +220,7 @@ const DEFAULT_TAB_KEY = 'golfAppDefaultTab';
  * Ensures all mapped tab screens exist in the DOM.
  * @returns {void}
  */
-export function ensureScreensExist() {
+function ensureScreensExist() {
     ALL_SCREENS.forEach(id => {
         if (!document.getElementById(id)) {
             console.warn(`[Navigation] Missing screen element: #${id}`);
@@ -258,7 +258,7 @@ export function switchTab(targetId) {
  * Initializes navigation event listeners and sets the initial tab.
  * @returns {void}
  */
-export function initNavigation() {
+function initNavigation() {
     ensureScreensExist();
     console.log("[Navigation] Initializing Clean Slate Architecture...");
 
@@ -502,7 +502,7 @@ export async function playHistoricalAudio(url) {
  * @param {HTMLElement} roundRow - The table row containing the round.
  * @returns {Promise<void>}
  */
-export async function showAiBriefing(round, btn, roundRow) {
+async function showAiBriefing(round, btn, roundRow) {
     const originalText = btn.textContent.trim();
 
     // Toggle: if drawer already open, close it
@@ -621,7 +621,7 @@ export function showBriefingToast(message) {
  * @param {string} text - The text to speak.
  * @returns {void}
  */
-export function speakBriefing(text) {
+function speakBriefing(text) {
     if (!window.speechSynthesis) return;
 
     // Cancel any existing speech
@@ -645,7 +645,7 @@ export function speakBriefing(text) {
  * @param {Array} groups - Array of player group objects.
  * @returns {void}
  */
-export function renderOcPlayersList(groups = AppState.liveRoundGroups) {
+function renderOcPlayersList(groups = AppState.liveRoundGroups) {
     if (!UI.ocAddedPlayersList) return;
     UI.ocAddedPlayersList.innerHTML = '';
 
@@ -899,7 +899,7 @@ function setPracticeState(state) {
  * @param {string} drillId - The unique ID of the drill document.
  * @returns {void}
  */
-export function renderPracticeSteps(steps, completedSteps, drillId) {
+function renderPracticeSteps(steps, completedSteps, drillId) {
     const container = document.getElementById('practice-steps-list');
     if (!container) return;
     container.innerHTML = '';

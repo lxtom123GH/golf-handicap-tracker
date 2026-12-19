@@ -24,10 +24,10 @@ import { AppState } from './state.js';
 import { escapeHtml } from './escape.js';
 import { showToast } from './modules/score-input.js';
 
-export const DEFAULT_QUOTA_BYTES = 500 * 1024 * 1024; // 500 MB unless admin raises it
+const DEFAULT_QUOTA_BYTES = 500 * 1024 * 1024; // 500 MB unless admin raises it
 const MAX_FILE_BYTES = 100 * 1024 * 1024;             // mirrors the Storage rule
 
-export function formatBytes(n) {
+function formatBytes(n) {
     if (!Number.isFinite(n) || n <= 0) return '0 MB';
     const mb = n / (1024 * 1024);
     return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;

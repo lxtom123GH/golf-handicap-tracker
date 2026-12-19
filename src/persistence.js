@@ -65,7 +65,7 @@ function listRoundBackups() {
  * @param {number} keep - How many backups to leave behind.
  * @returns {number} How many keys were removed.
  */
-export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
+function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
     const keys = listRoundBackups();
     const doomed = keys.slice(0, Math.max(0, keys.length - keep));
     doomed.forEach(k => localStorage.removeItem(k));
@@ -227,7 +227,7 @@ export function loadRoundState() {
 /**
  * Clear round state from localStorage
  */
-export function clearRoundState() {
+function clearRoundState() {
     localStorage.removeItem(GOLF_APP_STATE_KEY);
     console.log("[Persistence] Round state cleared from localStorage.");
 }

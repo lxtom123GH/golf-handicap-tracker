@@ -300,7 +300,7 @@ export const COURSE_DATA = {
 // Slope 55-155 is the WHS hard range; the rating floor is generous enough for
 // legitimate short par-3 courses (e.g. Bulimba scratch 49) while still rejecting
 // placeholder/garbage values.
-export const RATING_MIN = 45, RATING_MAX = 90, SLOPE_MIN = 55, SLOPE_MAX = 155;
+const RATING_MIN = 45, RATING_MAX = 90, SLOPE_MIN = 55, SLOPE_MAX = 155;
 
 /**
  * How many holes a par belongs to. A par ≤ 40 is a nine — the same test

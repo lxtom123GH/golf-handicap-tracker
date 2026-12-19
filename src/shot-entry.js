@@ -18,7 +18,7 @@
 // (S12 E unit gate). AppState/storage wiring lives in event-binders.js.
 
 export const SHOT_ENTRY_PREFS = ['draw', 'buttons', 'both', 'map'];
-export const DEFAULT_SHOT_ENTRY = 'map';
+const DEFAULT_SHOT_ENTRY = 'map';
 
 export function normaliseShotEntry(pref) {
     return SHOT_ENTRY_PREFS.includes(pref) ? pref : DEFAULT_SHOT_ENTRY;
