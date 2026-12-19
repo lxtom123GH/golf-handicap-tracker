@@ -66,7 +66,10 @@ function listRoundBackups() {
  * @returns {number} How many keys were removed.
  */
 export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
-    const keys = listRoundBackups();
+    return pruneOldest(listRoundBackups(), keep);
+}
+
+function pruneOldest(keys, keep) {
     const doomed = keys.slice(0, Math.max(0, keys.length - keep));
     doomed.forEach(k => localStorage.removeItem(k));
     return doomed.length;
@@ -79,10 +82,16 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  *   correct the `synced` flag it was optimistically stamped with (F-5).
  */
 export function writeRoundBackup(backup) {
-    const key = `${BACKUP_PREFIX}${Date.now()}`;
-    let json;
+    let key, json;
     try {
-        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
+        // A late sync correction must still target its own backup, even when
+        // several saves share a clock tick. Keep the numeric key order.
+        const keys = listRoundBackups();
+        const latest = Number(keys.at(-1)?.slice(BACKUP_PREFIX.length));
+        const now = Date.now();
+        const stamp = Number.isSafeInteger(latest) && latest >= now ? latest + 1 : now;
+        key = `${BACKUP_PREFIX}${stamp}`;
+        pruneOldest(keys, MAX_ROUND_BACKUPS - 1);
         json = JSON.stringify(backup);
         localStorage.setItem(key, json);
         return key;
