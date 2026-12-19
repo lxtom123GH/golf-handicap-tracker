@@ -2056,7 +2056,7 @@ async function saveRoundToDatabase() {
                     // computed (the course record's holes), NOT at the value of
                     // the Finish dropdown — a player who walks in after nine of
                     // an eighteen still has an eighteen-hole Daily Handicap.
-                    totalStableford += calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, p.dailyHandicapHoles || pHoles);
+                    totalStableford += calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, p.dailyHandicapHoles || pStrokeIndex.length);
                 }
             }
 

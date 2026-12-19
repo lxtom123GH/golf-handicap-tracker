@@ -280,6 +280,24 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(d.adjustedGross).not.toBe(convertStablefordToAGS(d.totalStableford, 7, 36, 9));
     });
 
+    it('uses the full tee chart for a back nine resumed without a handicap length', async () => {
+        const state = await playNine({ course: 'Test Eighteen', dailyHandicap: -1 });
+        state.currentCoursePars = PARS_18;
+        state.currentRoundHoles = 18;
+        state.currentRoundRatings = { rating: 72, slope: 125, par: 74, counting: true };
+        const scores = Object.fromEntries(PARS_18.slice(9).map((par, i) => [10 + i, par]));
+        state.liveRoundGroups = state.liveRoundGroups.map(p => ({ ...p, scores }));
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+
+        // The only stroke given back is SI 18 on hole 12.
+        expect(lastSetDoc.data).toMatchObject({
+            totalStableford: 17, adjustedGross: 38, holesPlayed: 9, notCounting: true,
+        });
+    });
+
     // Opus review P2 (WHS): an 18-hole score needs 14+ holes, and each hole
     // of an 18 not played counts as net par (2 Stableford points).
     const playEighteen = async (holesScored) => {
