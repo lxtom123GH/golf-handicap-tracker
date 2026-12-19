@@ -1,3 +1,4 @@
+// @vitest-environment node
 // ==========================================
 // security-headers.test.js
 // firebase.json must ship the hosting security headers: clickjacking
@@ -10,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import viteConfig from '../../vite.config.js';
 
 const config = JSON.parse(readFileSync(resolve(process.cwd(), 'firebase.json'), 'utf8'));
 
@@ -24,6 +26,10 @@ describe('firebase.json hosting security headers', () => {
 
     it('block for ** exists alongside the /version.json cache block', () => {
         expect(config.hosting.headers.some(h => h.source === '/version.json')).toBe(true);
+    });
+
+    it('uses only the site-wide Hosting headers for Vite preview', () => {
+        expect(viteConfig.preview?.headers).toEqual(headers);
     });
 
     it('clickjacking: X-Frame-Options DENY and frame-ancestors none', () => {
