@@ -17,7 +17,7 @@ assertEmulatorEnvIsLoopback();
 const base = Number(process.env.E2E_PORT_BASE || 30000);
 if (!Number.isInteger(base) || base < 1024 || base > 55000) throw new Error(`E2E_PORT_BASE ${process.env.E2E_PORT_BASE} out of range`);
 const fs = base + 8080, auth = base + 9099, preview = base + 4300;
-const config = 'firebase.e2e-isolated.local.json';
+const config = `firebase.e2e-isolated.${process.pid}.local.json`;
 writeFileSync(config, JSON.stringify({
     firestore: { rules: 'firestore.rules', indexes: 'firestore.indexes.json' },
     emulators: {
