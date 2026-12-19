@@ -427,14 +427,19 @@ export function renderStartHoleOptions() {
 }
 
 export function bindSetupToggles() {
+    function selectOption(selected, other) {
+        selected.classList.add('active');
+        selected.setAttribute('aria-pressed', 'true');
+        other.classList.remove('active');
+        other.setAttribute('aria-pressed', 'false');
+    }
 
     if (UI.btnModeSimple && UI.btnModeDetailed) {
         UI.btnModeSimple.addEventListener('click', () => {
             AppState.currentTrackingMode = 'simple';
-            UI.btnModeSimple.classList.add('active');
+            selectOption(UI.btnModeSimple, UI.btnModeDetailed);
             UI.btnModeSimple.style.background = 'white';
             UI.btnModeSimple.style.color = 'black';
-            UI.btnModeDetailed.classList.remove('active');
             UI.btnModeDetailed.style.background = 'transparent';
             UI.btnModeDetailed.style.color = '#475569';
             if (UI.ocModeDesc) UI.ocModeDesc.textContent = "Simple: fairway, GIR, putts per hole";
@@ -442,10 +447,9 @@ export function bindSetupToggles() {
         });
         UI.btnModeDetailed.addEventListener('click', () => {
             AppState.currentTrackingMode = 'detailed';
-            UI.btnModeDetailed.classList.add('active');
+            selectOption(UI.btnModeDetailed, UI.btnModeSimple);
             UI.btnModeDetailed.style.background = 'white';
             UI.btnModeDetailed.style.color = 'black';
-            UI.btnModeSimple.classList.remove('active');
             UI.btnModeSimple.style.background = 'transparent';
             UI.btnModeSimple.style.color = '#475569';
             if (UI.ocModeDesc) UI.ocModeDesc.textContent = "Detailed: Tracking ball flight, start line, curve, & outcomes";
@@ -456,10 +460,9 @@ export function bindSetupToggles() {
     if (UI.btnRound9 && UI.btnRound18) {
         UI.btnRound9.addEventListener('click', () => {
             AppState.currentRoundHoles = 9;
-            UI.btnRound9.classList.add('active');
+            selectOption(UI.btnRound9, UI.btnRound18);
             UI.btnRound9.style.background = 'var(--primary-color)';
             UI.btnRound9.style.color = 'white';
-            UI.btnRound18.classList.remove('active');
             UI.btnRound18.style.background = 'white';
             UI.btnRound18.style.color = '#64748b';
             applyRoundTypeToCourseList();
@@ -467,10 +470,9 @@ export function bindSetupToggles() {
         });
         UI.btnRound18.addEventListener('click', () => {
             AppState.currentRoundHoles = 18;
-            UI.btnRound18.classList.add('active');
+            selectOption(UI.btnRound18, UI.btnRound9);
             UI.btnRound18.style.background = 'var(--primary-color)';
             UI.btnRound18.style.color = 'white';
-            UI.btnRound9.classList.remove('active');
             UI.btnRound9.style.background = 'white';
             UI.btnRound9.style.color = '#64748b';
             applyRoundTypeToCourseList();

@@ -77,5 +77,17 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 
             }
             assert.deepEqual(failures, {});
         });
+
+        it('announces both initial and changed round setup selections', async () => {
+            await show(page, 'tab-oncourse');
+            for (const pair of [['btn-mode-simple', 'btn-mode-detailed'], ['btn-round-9', 'btn-round-18']]) {
+                const states = () => Promise.all(pair.map(id => page.locator('#' + id).getAttribute('aria-pressed')));
+                assert.deepEqual(await states(), ['true', 'false']);
+                await page.locator('#' + pair[1]).press('Space');
+                assert.deepEqual(await states(), ['false', 'true']);
+                await page.locator('#' + pair[0]).press('Enter');
+                assert.deepEqual(await states(), ['true', 'false']);
+            }
+        });
     });
 }

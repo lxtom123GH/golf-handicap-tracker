@@ -644,12 +644,12 @@
                 </div>
 
                 <!-- Tracking Mode Toggle -->
-                <div
+                <div role="group" aria-label="Tracking mode"
                     style="display:flex; gap:8px; margin-bottom:20px; background:#f1f5f9; border-radius:10px; padding:4px;">
-                    <button type="button" id="btn-mode-simple" class="oc-mode-btn active"
+                    <button type="button" id="btn-mode-simple" class="oc-mode-btn active" aria-pressed="true"
                         style="flex:1; padding:10px; border:none; border-radius:8px; background:white; font-weight:600; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,0.1);">📋
                         Simple</button>
-                    <button type="button" id="btn-mode-detailed" class="oc-mode-btn"
+                    <button type="button" id="btn-mode-detailed" class="oc-mode-btn" aria-pressed="false"
                         style="flex:1; padding:10px; border:none; border-radius:8px; background:transparent; font-weight:600; cursor:pointer; color:#475569;">🎯
                         Detailed</button>
                 </div>
@@ -662,11 +662,11 @@
                 </div>
 
                 <!-- Round Type (9h / 18h) -->
-                <div style="display:flex; gap:8px; margin-bottom:20px;">
-                    <button type="button" id="btn-round-9" class="oc-roundtype-btn active"
+                <div role="group" aria-label="Round length" style="display:flex; gap:8px; margin-bottom:20px;">
+                    <button type="button" id="btn-round-9" class="oc-roundtype-btn active" aria-pressed="true"
                         style="flex:1; padding:12px; border:2px solid var(--primary-color); border-radius:8px; background:var(--primary-color); color:white; font-weight:700; cursor:pointer;">9
                         Holes</button>
-                    <button type="button" id="btn-round-18" class="oc-roundtype-btn"
+                    <button type="button" id="btn-round-18" class="oc-roundtype-btn" aria-pressed="false"
                         style="flex:1; padding:12px; border:2px solid #cbd5e1; border-radius:8px; background:white; font-weight:700; cursor:pointer; color:#64748b;">18
                         Holes</button>
                 </div>
