@@ -50,6 +50,10 @@ export function readJson(file) {
     }
 }
 
+export function checkSlug(slug, invalid) {
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(slug)) invalid('Expected a course slug (letters, digits, hyphens or underscores)');
+}
+
 export function readCourse(file, { allowEmpty = false } = {}) {
     const course = readJson(file);
     const holes = course?.holes;
