@@ -80,21 +80,24 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  */
 export function writeRoundBackup(backup) {
     const key = `${BACKUP_PREFIX}${Date.now()}`;
-    let json;
     try {
-        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
-        json = JSON.stringify(backup);
-        localStorage.setItem(key, json);
-        return key;
+        writeWithRecorderRetry(key, JSON.stringify(backup));
     } catch (e) {
-        // A backup outranks diagnostics: give back the flight recorder's
-        // fallback copy (if any) and retry once.
-        if (json !== undefined && releaseRecorderStorage()) {
-            try { localStorage.setItem(key, json); return key; } catch { /* still full */ }
-        }
-        // A backup that cannot be written must never break the save it backs up.
         console.warn("[Persistence] Round backup not written:", e);
         return null;
+    }
+    // Only retire an older backup once the replacement is on disk.
+    try { pruneRoundBackups(); }
+    catch (e) { console.warn("[Persistence] Could not prune round backups:", e); }
+    return key;
+}
+
+function writeWithRecorderRetry(key, json) {
+    try {
+        localStorage.setItem(key, json);
+    } catch (e) {
+        if (e.name !== 'QuotaExceededError' || !releaseRecorderStorage()) throw e;
+        localStorage.setItem(key, json);
     }
 }
 
@@ -198,18 +201,17 @@ export function saveRoundState() {
     console.log("[Persistence] Round state saved to localStorage.");
 }
 
-/**
- * Load round state from localStorage into AppState
- */
-export function loadRoundState() {
-    const saved = localStorage.getItem(GOLF_APP_STATE_KEY);
-    if (!saved) return false;
+let restoringRound = false;
 
+export function loadRoundState() {
     try {
+        const saved = localStorage.getItem(GOLF_APP_STATE_KEY);
+        if (!saved) return false;
         const parsed = JSON.parse(saved);
         if (!parsed.activeRoundId) return false;
 
-        // Apply fields to AppState
+        // The proxy emits a change per field. Never save a half-restored round.
+        restoringRound = true;
         PERSIST_FIELDS.forEach(field => {
             if (parsed[field] !== undefined) {
                 AppState[field] = parsed[field];
@@ -221,6 +223,8 @@ export function loadRoundState() {
     } catch (e) {
         console.error("[Persistence] Error loading state:", e);
         return false;
+    } finally {
+        restoringRound = false;
     }
 }
 
@@ -228,8 +232,12 @@ export function loadRoundState() {
  * Clear round state from localStorage
  */
 export function clearRoundState() {
-    localStorage.removeItem(GOLF_APP_STATE_KEY);
-    console.log("[Persistence] Round state cleared from localStorage.");
+    try {
+        localStorage.removeItem(GOLF_APP_STATE_KEY);
+    } catch (e) {
+        console.warn("[Persistence] Could not clear round state:", e);
+        alert("Could not clear this round from device storage. It may reappear when you reopen the app.");
+    }
 }
 
 // F-15: set while a hydrated round is being dropped from MEMORY only. The
@@ -341,7 +349,7 @@ window.addEventListener('stateChange', (e) => {
     const { property, newValue } = e.detail;
 
     // Auto-save when round fields change
-    if (PERSIST_FIELDS.includes(property)) {
+    if (!restoringRound && PERSIST_FIELDS.includes(property)) {
         if (_forgettingInMemory) {
             // F-15: memory-only teardown — the snapshot on disk is not ours to delete.
             return;

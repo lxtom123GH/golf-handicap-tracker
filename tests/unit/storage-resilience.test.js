@@ -7,7 +7,7 @@
 // stateChange listener; only Firestore and the DOM-cache module are mocked,
 // because both defects live in the interaction between the two.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: {}, functions: {} }));
 
@@ -38,7 +38,7 @@ vi.mock('../../src/course-data.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { presentRestoredRound, saveRoundState, loadRoundState, clearRoundState, writeRoundBackup } from '../../src/persistence.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -113,5 +113,60 @@ describe('F-15 a round belonging to another uid is hidden, never erased', () => 
         // Fresh boot for the real owner: hydrate from what is still on disk.
         const saved = snapshot();
         expect(saved.liveRoundGroups.some(p => p.uid === 'u1')).toBe(true);
+    });
+});
+
+describe('round storage failures', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        AppState.activeRoundId = null;
+        startRound();
+        for (let i = 1; i <= 5; i++) localStorage.setItem('round_backup_' + i, 'backup ' + i);
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('does not overwrite a snapshot part way through restoring it', () => {
+        const saved = JSON.stringify({ ...snapshot(), currentHole: 5, currentRoundDate: '2026-01-18' });
+        localStorage.setItem(KEY, saved);
+        const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+        expect(loadRoundState()).toBe(true);
+        expect(AppState.currentHole).toBe(5);
+        expect(write).not.toHaveBeenCalled();
+        AppState.currentHole = 6;
+        expect(snapshot().currentHole).toBe(6);
+    });
+
+    it('can start and end a round when storage access is denied', () => {
+        const denied = () => { throw new DOMException('Storage unavailable', 'SecurityError'); };
+        const proto = Object.getPrototypeOf(localStorage);
+        vi.spyOn(proto, 'getItem').mockImplementation(denied);
+        vi.spyOn(proto, 'removeItem').mockImplementation(denied);
+        expect(loadRoundState()).toBe(false);
+        expect(() => clearRoundState()).not.toThrow();
+        expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/clear.*round/i));
+    });
+
+    it('preserves backups when a replacement cannot be saved', () => {
+        vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        });
+        expect(writeRoundBackup({ roundId: 'new' })).toBeNull();
+        expect(localStorage.getItem('round_backup_1')).toBe('backup 1');
+    });
+
+    it('keeps the new key even if pruning after a successful write fails', () => {
+        vi.spyOn(Object.getPrototypeOf(localStorage), 'removeItem').mockImplementation(() => {
+            throw new DOMException('Storage unavailable', 'SecurityError');
+        });
+        const key = writeRoundBackup({ roundId: 'new' });
+        expect(JSON.parse(localStorage.getItem(key))).toEqual({ roundId: 'new' });
+    });
+
+    it('still caps successful backups at five', () => {
+        const key = writeRoundBackup({ roundId: 'new' });
+        expect(localStorage.getItem(key)).toBeTruthy();
+        expect(localStorage.getItem('round_backup_1')).toBeNull();
+        expect(localStorage.getItem('round_backup_2')).toBe('backup 2');
     });
 });
