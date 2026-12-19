@@ -41,6 +41,14 @@ Stores granular tracking data for live rounds.
 - `outcome`: The result of the shot (e.g., Fairway, Green, Miss-Left).
 - `coordX / coordY`: Visual coordinates for shot plotting.
 
+## Software bill of materials
+
+Run `npm run sbom` with development dependencies installed to write
+`sbom.cdx.json`. The CycloneDX report lists the root app's direct and transitive
+production dependencies from `package-lock.json`. It excludes development tools
+and the separate `functions/` package. Golf Tracker CI uploads the report as
+`golf-app-sbom-<commit SHA>` after the unit tests pass.
+
 ## Local UX harness
 
 Run the demo-only UX views from the repository root in PowerShell or Git Bash:
