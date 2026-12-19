@@ -7,13 +7,16 @@
 // editable (it is the WHS checkpoint); only its default changes, and a line
 // says so when the holes scored don't match the choice. Pure, unit-tested.
 
+import { isHoleScore } from './hole-score.js';
+
 /** Hole numbers with a recorded score (> 0), ascending. */
-export function scoredHoles(scores) {
-    return Object.entries(scores || {})
-        .filter(([, s]) => Number(s) > 0)
-        .map(([h]) => Number(h))
-        .filter(h => Number.isInteger(h) && h > 0)
-        .sort((a, b) => a - b);
+export function scoredHoles(scores, courseHoles = 18) {
+    const played = [];
+    const last = Number(courseHoles) === 9 ? 9 : 18;
+    for (let h = 1; h <= last; h++) {
+        if (isHoleScore(scores?.[h])) played.push(h);
+    }
+    return played;
 }
 
 /**

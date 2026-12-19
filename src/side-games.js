@@ -10,6 +10,7 @@
 // Inputs use the liveRoundGroups shape: { uid, name, scores: {holeNum: gross},
 // dailyHandicap }. Net games require a score from every involved player.
 
+import { isHoleScore } from './hole-score.js';
 import { strokesReceived } from './stroke-allocation.js';
 
 /**
@@ -63,7 +64,7 @@ export function sideGameUnavailableReason(players, strokeIndex) {
 /** Net score for a player's hole, or null when it hasn't been scored. */
 function netFor(player, hole, strokeIndex, holes) {
     const gross = player.scores ? player.scores[hole] : undefined;
-    if (!gross || gross <= 0) return null;
+    if (!isHoleScore(gross)) return null;
     // No `|| hole` fallback: an absent stroke index is refused up front by
     // sideGameUnavailableReason, never invented here (F-4).
     const si = strokeIndex[hole - 1];

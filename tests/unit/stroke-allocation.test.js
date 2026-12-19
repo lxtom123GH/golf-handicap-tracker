@@ -145,3 +145,15 @@ describe('F-4 side games refuse to invent a stroke index or a Daily Handicap', (
         expect(r.perPlayer.b).toBe(0);
     });
 });
+
+describe('Stableford on incomplete cards', () => {
+    it.each([-1, '0', ' ', true, 3.5, 'DNF'])('awards no points for gross %j', gross => {
+        expect(calculateHoleStableford(gross, 4, 9, -1, 9)).toBe(0);
+    });
+
+    it('requires a positive whole par even for a net birdie', () => {
+        expect(calculateHoleStableford(3, 'DNF', 1, 1, 9)).toBe(0);
+        expect(calculateHoleStableford(3, 3.5, 1, 1, 9)).toBe(0);
+        expect(calculateHoleStableford('3', '3', 1, 1, 9)).toBe(3);
+    });
+});

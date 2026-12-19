@@ -211,3 +211,15 @@ describe('net ties and last-hole decisions', () => {
         expect(result.overall.statusText).toBe('Alice wins 1 UP');
     });
 });
+
+describe('unfinished holes', () => {
+    it.each(['DNF', Infinity, true, 3.5, 0, -1])('stops at %s with the tied skin still carried', gross => {
+        const a = player('a', 'Alice', 0, { 1: 4, 2: gross, 3: 3 });
+        const b = player('b', 'Bob', 9, { 1: '5', 2: 5, 3: 5 });
+        const skins = computeSkins([a, b], 9, SI9);
+        expect(skins.log).toHaveLength(1);
+        expect(skins.carried).toBe(1);
+        expect(skins.perPlayer).toEqual({ a: 0, b: 0 });
+        expect(computeMatchPlay(a, b, 9, SI9).statusText).toBe('All square thru 1');
+    });
+});

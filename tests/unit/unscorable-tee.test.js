@@ -204,6 +204,20 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(lastSetDoc.data.notCounting).toBe(false);
     });
 
+    it('uses the same played holes for gross, Stableford and saved detail', async () => {
+        const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
+        const scores = { 1: '4', 2: 'DNF', 3: -1, 4: 4, 5: '0', 10: 5, 19: 4 };
+        state.liveRoundGroups = state.liveRoundGroups.map(p => ({ ...p, scores }));
+        const { bindHoleNav } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+
+        expect(lastSetDoc.data).toMatchObject({
+            totalGross: 8, totalStableford: 4, holeScores: [{ h: 1, gross: 4 }, { h: 4, gross: 4 }],
+        });
+    });
+
     // Simplify C20 (review P1): the Finish screen now defaults a planned 18
     // walked in at the turn to 9. A nine saved off an 18-hole tee would pair a
     // nine-hole AGS with the 18-hole CR/SR (no nine-hole rating exists), so the
