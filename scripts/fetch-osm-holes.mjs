@@ -14,6 +14,7 @@
 // ODbL (https://www.openstreetmap.org/copyright) — keep the attribution in
 // the app.
 
+import { repoPath } from './lib/paths.js';
 import { cliUsage } from './lib/cli.js';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { assignFeaturesToHole, bboxWGS84, centroid, distanceM, greenFrontBack, makeFrame } from '../src/geo.js';
@@ -145,9 +146,9 @@ out tags geom;
     const nums = Object.keys(out.holes).map(Number).sort((a, b) => a - b);
     const withPolys = nums.filter(n => out.holes[n].features.features.length > 0).length;
     console.log(`  holes ${nums[0]}-${nums[nums.length - 1]} (${nums.length}), ${withPolys} with polygons`);
-    mkdirSync('public/courses', { recursive: true });
+    mkdirSync(repoPath('public/courses'), { recursive: true });
     const path = `public/courses/${slug}.json`;
-    writeFileSync(path, JSON.stringify(out));
+    writeFileSync(repoPath(path), JSON.stringify(out));
     console.log(`  wrote ${path} (${Math.round(JSON.stringify(out).length / 1024)} KB)`);
 }
 

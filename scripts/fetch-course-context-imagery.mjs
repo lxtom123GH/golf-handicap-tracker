@@ -16,9 +16,9 @@
 // Usage:
 //   node scripts/fetch-course-context-imagery.mjs <slug> [--pad 350] [--px 3072]
 
+import { repoPath } from './lib/paths.js';
 import { cliUsage } from './lib/cli.js';
 import fs from 'node:fs/promises';
-import path from 'node:path';
 
 const usage = cliUsage(import.meta.url, '<slug> [--pad 350] [--px 3072]',
     'Download the course aerial and update the course JSON. Padding is in metres and --px sets the long side in pixels.');
@@ -54,7 +54,7 @@ if (!slug) {
     process.exit(1);
 }
 
-const coursePath = path.resolve(`public/courses/${slug}.json`);
+const coursePath = repoPath(`public/courses/${slug}.json`);
 const course = JSON.parse(await fs.readFile(coursePath, 'utf8'));
 const boxes = Object.values(course.holes).map((h) => h.bboxWGS84).filter(Boolean);
 if (!boxes.length) { console.error('no hole has bboxWGS84'); process.exit(1); }
@@ -79,9 +79,9 @@ const metaUrl = `${SERVER}/exportImage?bbox=${x0},${y0},${x1},${y1}&bboxSR=3857&
 const meta = await (await fetchRetry(metaUrl)).json();
 if (meta.error) throw new Error(`exportImage error ${JSON.stringify(meta.error)}`);
 const buf = Buffer.from(await (await fetchRetry(meta.href)).arrayBuffer());
-await fs.mkdir(path.resolve('public/courses/imagery'), { recursive: true });
+await fs.mkdir(repoPath('public/courses/imagery'), { recursive: true });
 const file = `public/courses/imagery/${slug}-context.jpg`;
-await fs.writeFile(path.resolve(file), buf);
+await fs.writeFile(repoPath(file), buf);
 
 const ex = meta.extent;
 course.contextImagery = {

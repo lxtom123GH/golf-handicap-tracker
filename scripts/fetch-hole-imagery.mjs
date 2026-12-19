@@ -19,9 +19,9 @@
 // attribution string already lives in the course file's attributions and is
 // rendered by score-input whenever the overlay is shown.
 
+import { repoPath } from './lib/paths.js';
 import { cliUsage } from './lib/cli.js';
 import fs from 'node:fs/promises';
-import path from 'node:path';
 
 const usage = cliUsage(import.meta.url, '<slug> [holeNumber ...] [--force]',
     'Download hole imagery and update the course JSON. Defaults to all holes. Use --force to replace existing imagery.');
@@ -65,10 +65,10 @@ if (!slug) {
     process.exit(1);
 }
 
-const coursePath = path.resolve(`public/courses/${slug}.json`);
+const coursePath = repoPath(`public/courses/${slug}.json`);
 const course = JSON.parse(await fs.readFile(coursePath, 'utf8'));
 const wanted = only.length ? only : Object.keys(course.holes);
-await fs.mkdir(path.resolve('public/courses/imagery'), { recursive: true });
+await fs.mkdir(repoPath('public/courses/imagery'), { recursive: true });
 
 // One hole failing (the shared server occasionally 500s on a single export)
 // must not lose the rest of the batch — failures are collected and reported
@@ -122,7 +122,7 @@ async function fetchHole(hole, n, slug) {
     const imgRes = await fetchRetry(meta.href);
     const buf = Buffer.from(await imgRes.arrayBuffer());
     const file = `public/courses/imagery/${slug}-${n}.jpg`;
-    await fs.writeFile(path.resolve(file), buf);
+    await fs.writeFile(repoPath(file), buf);
 
     const ex = meta.extent;
     hole.imagery = {
