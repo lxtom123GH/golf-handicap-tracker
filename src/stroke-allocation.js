@@ -1,8 +1,9 @@
+// @ts-check
 // ==========================================
 // stroke-allocation.js — how a Daily Handicap becomes strokes on a hole
 // ==========================================
 //
-// One function, no imports, no DOM, no Firebase. It exists because this
+// No imports, no DOM, no Firebase. It exists because this
 // allocation was written out three times — in whs.js for Stableford, in
 // side-games.js for skins/match play/nassau, and implicitly in the leaderboard
 // — and the three copies disagreed the moment nine-hole rounds arrived
@@ -17,6 +18,17 @@
 // published on. Passing a Daily Handicap built for eighteen holes with
 // holes = 9 breaks it in both directions at once.
 
+/** @typedef {number|string|null|undefined} StrokeInput */
+
+/**
+ * @param {StrokeInput} value
+ * @returns {number} Leave missing values invalid so they cannot become scratch.
+ */
+function strokeNumber(value) {
+    if (typeof value === 'number') return value;
+    return typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+}
+
 /**
  * Strokes a player receives on one hole.
  *
@@ -27,9 +39,9 @@
  * hole — stroke index `holes` first (R&A: "a plus handicap player would reduce
  * the fixed scores starting at the stroke index 18 hole").
  *
- * @param {number} dailyHandicap - The player's Daily Handicap for this round.
- * @param {number} holeStrokeIndex - The hole's difficulty rank, 1..holes.
- * @param {number} [holes=18] - Holes in the round; the chart wraps at this and
+ * @param {StrokeInput} dailyHandicap - The player's Daily Handicap for this round.
+ * @param {StrokeInput} holeStrokeIndex - The hole's difficulty rank, 1..holes.
+ * @param {number|string} [holes=18] - Holes in the round; the chart wraps at this and
  *   it must match the scale the stroke index is published on.
  * @returns {number|null} Strokes received (negative for a plus handicap), or
  *   null when either input is not a number — "unknown" is not "scratch", and
@@ -37,10 +49,9 @@
  *   money game off scratch (F-4).
  */
 export function strokesReceived(dailyHandicap, holeStrokeIndex, holes = 18) {
-    const dh = Number(dailyHandicap);
-    const si = Number(holeStrokeIndex);
-    if (dailyHandicap === null || dailyHandicap === '' || !Number.isFinite(dh)) return null;
-    if (holeStrokeIndex === null || holeStrokeIndex === '' || !Number.isFinite(si)) return null;
+    const dh = strokeNumber(dailyHandicap);
+    const si = strokeNumber(holeStrokeIndex);
+    if (!Number.isFinite(dh) || !Number.isFinite(si)) return null;
     const n = Number(holes) > 0 ? Number(holes) : 18;
 
     if (dh >= 0) {
