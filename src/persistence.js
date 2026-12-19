@@ -105,27 +105,32 @@ function writeWithRecorderRetry(key, json) {
  * True when an end-of-round backup exists for this round id, i.e. the round
  * was saved (simplify C21: Abandon must not delete a saved round).
  * @param {string} roundId
- * @returns {boolean}
+ * @returns {boolean|null} Null when storage cannot establish whether it was saved.
  */
 export function hasRoundBackup(roundId) {
     if (!roundId) return false;
-    // A one-line marker too: backups can be pruned when storage is full.
-    try { if (localStorage.getItem(LAST_SAVED_KEY) === roundId) return true; } catch { /* storage off */ }
-    // Review P2 (Codex): backups written before this change carry no roundId.
-    // Round ids are `round_<start ms>` and backup keys `round_backup_<save ms>`,
-    // and only one round is live at a time, so an id-less backup saved AFTER
-    // this round started is this round's save. Errs toward keeping the data.
     const started = Number(/^round_(\d+)/.exec(roundId)?.[1]);
-    return listRoundBackups().some(key => {
-        try {
-            const backup = JSON.parse(localStorage.getItem(key) || 'null');
-            if (backup?.roundId) return backup.roundId === roundId;
+    let uncertain = false;
+    try {
+        if (localStorage.getItem(LAST_SAVED_KEY) === roundId) return true;
+        for (const key of listRoundBackups()) {
             const savedAt = Number(key.slice(BACKUP_PREFIX.length));
-            return Number.isFinite(started) && savedAt >= started;
-        } catch {
-            return false;
+            const recent = Number.isFinite(started) && savedAt >= started;
+            const raw = localStorage.getItem(key);
+            let backup;
+            try { backup = JSON.parse(raw); }
+            catch {
+                if (recent) uncertain = true;
+                continue;
+            }
+            // A legacy backup has no id. Only one round can be live, so a
+            // backup made since it started is enough reason to keep its shots.
+            if (backup?.roundId ? backup.roundId === roundId : recent) return true;
         }
-    });
+    } catch {
+        return null;
+    }
+    return uncertain ? null : false;
 }
 
 /**
