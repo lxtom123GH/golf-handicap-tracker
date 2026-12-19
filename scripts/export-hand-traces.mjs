@@ -4,11 +4,10 @@
  * them into the shipped course file, ready for the existing validator and
  * merge pipeline.
  *
- * OWNER-RUN ONLY. Reads production Firestore through the Admin SDK with the
- * owner's credentials (mirrors scripts/seed_test_rounds.mjs). Default mode
- * is --dry-run, which needs no credentials at all.
+ * OWNER-RUN ONLY. Dry runs use the local emulator. Writing without
+ * --emulator reads Firestore through the owner's Admin SDK setup.
  *
- *   node scripts/export-hand-traces.mjs --course keperra                (dry run)
+ *   node scripts/export-hand-traces.mjs --course keperra --emulator     (dry run)
  *   node scripts/export-hand-traces.mjs --course keperra --write
  *   node scripts/export-hand-traces.mjs --course keperra --key sa.json --write
  *
@@ -35,20 +34,23 @@ import path from 'node:path';
 import process from 'node:process';
 import { golfTag } from '../src/golf-tags.js';
 import { stripIdentity } from './strip-identity.mjs';
+import { createRequire } from 'node:module';
+import { checkSlug, fail, parseCli, readCourse } from './cli.mjs';
 
-const args = process.argv.slice(2);
-const opt = (name) => {
-    const i = args.indexOf(`--${name}`);
-    return i === -1 ? null : (args[i + 1]?.startsWith('--') ? true : args[i + 1]);
-};
-const has = (name) => args.includes(`--${name}`);
-
-const course = opt('course');
-if (!course) {
-    console.error('usage: node scripts/export-hand-traces.mjs --course <slug> [--write] [--key <sa.json>] [--emulator]');
-    process.exit(1);
-}
-const write = has('write');
+const { values, invalid } = parseCli(
+    'Usage: node scripts/export-hand-traces.mjs --course <slug> (--emulator [--dry-run | --write] | --write [--key <sa.json>])\n'
+    + 'Dry runs require the emulator at 127.0.0.1:8080. Only --write updates the traced file.\n'
+    + 'Without --emulator, --write reads the owner project using --key or application defaults.',
+    { strings: ['course', 'key'], flags: ['write', 'dry-run', 'emulator'] });
+const { course, write, emulator, key } = values;
+if (!course) invalid('--course is required');
+checkSlug(course, invalid);
+if (write && values['dry-run']) invalid('Choose either --dry-run or --write');
+if (key && (emulator || !write)) invalid('--key requires --write without --emulator');
+if (!write && !emulator) invalid('Use --emulator for a dry run');
+const coursePath = path.resolve(`public/courses/${course}.json`);
+const tracedPath = path.resolve(`public/courses/${course}.traced.json`);
+const base = readCourse(coursePath);
 const LIMITS = { maxFeatures: 12, maxVertices: 200 };
 
 // ---- Firestore-safe -> GeoJSON -------------------------------------------
@@ -76,35 +78,37 @@ function toGeoFeature(stored) {
 }
 
 // ---- load -----------------------------------------------------------------
-let traces;
-if (write || has('emulator')) {
-    // Admin SDK path (also the emulator path — no credentials needed there).
-    const { default: admin } = await import(path.resolve('functions/node_modules/firebase-admin/lib/index.js'));
+async function loadTraces() {
+    const require = createRequire(path.resolve('functions/package.json'));
+    let admin;
+    try { admin = require('firebase-admin'); }
+    catch (error) {
+        if (error.code === 'MODULE_NOT_FOUND') fail('Missing Firebase Admin SDK. Run npm ci --prefix functions from the repository root.');
+        throw error;
+    }
     const options = { projectId: 'golf-handicap-tracker-b677c' };
-    if (has('emulator')) {
+    if (emulator) {
         process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
-        options.projectId = 'golf-handicap-tracker-b677c';
-    } else if (opt('key')) {
-        options.credential = admin.credential.cert(JSON.parse(fs.readFileSync(path.resolve(opt('key')), 'utf8')));
+    } else if (key) {
+        try { options.credential = admin.credential.cert(JSON.parse(fs.readFileSync(path.resolve(key), 'utf8'))); }
+        catch { fail(`Cannot load --key file: ${key}. Check the path and JSON format.`); }
     } else {
         options.credential = admin.credential.applicationDefault();
     }
     admin.initializeApp(options);
     const db = admin.firestore();
     const users = await db.collection('users').listDocuments();
-    traces = [];
+    const traces = [];
     for (const u of users) {
-        const snap = await u.collection('holeTraces').where('features.meta.courseSlug', '==', course).get()
-            .catch(() => null);
-        if (!snap) continue;
+        const snap = await u.collection('holeTraces').where('features.meta.courseSlug', '==', course).get();
         for (const d of snap.docs) {
             traces.push({ uid: u.id, id: d.id, data: d.data() });
         }
     }
-} else {
-    console.error('dry run needs --emulator (or --write with credentials): the traces live in Firestore, not on disk');
-    process.exit(1);
+    return traces;
 }
+
+const traces = await loadTraces().catch(error => fail(`Could not load hand traces: ${error.message}`));
 
 if (!traces.length) {
     console.log(`no hand traces for course "${course}"`);
@@ -137,12 +141,9 @@ for (const t of traces) {
 }
 
 // ---- merge -----------------------------------------------------------------
-const coursePath = path.resolve(`public/courses/${course}.json`);
-const tracedPath = path.resolve(`public/courses/${course}.traced.json`);
-const base = JSON.parse(fs.readFileSync(coursePath, 'utf8'));
 let out;
 if (fs.existsSync(tracedPath)) {
-    out = JSON.parse(fs.readFileSync(tracedPath, 'utf8'));
+    out = readCourse(tracedPath);
 } else {
     out = JSON.parse(JSON.stringify(base));
     out.source = {
@@ -179,7 +180,8 @@ if (write) {
     // Public file: drop any identity key, including ones an older export left.
     fs.writeFileSync(tracedPath, JSON.stringify(stripIdentity(out)));
     console.log(`wrote ${tracedPath} (${merged} hole(s) merged, ${skipped} skipped)`);
-    console.log('next: node scripts/validate-traced-holes.mjs, then scripts/merge-traced-holes.mjs');
+    console.log(`next: node scripts/validate-traced-holes.mjs "${tracedPath}"`);
+    console.log(`then: node scripts/merge-traced-holes.mjs "${tracedPath}" --into "${coursePath}"`);
 } else {
     console.log(`dry run: ${merged} hole(s) would merge, ${skipped} skipped. Pass --write to write.`);
 }
