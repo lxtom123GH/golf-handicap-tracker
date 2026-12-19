@@ -8,11 +8,15 @@
 //
 // Usage: node scripts/delete-pr-preview.mjs <prNumber>
 // Env:   FIREBASE_SA_JSON (service-account JSON), FIREBASE_PROJECT (optional)
+import { cliUsage } from './lib/cli.js';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+cliUsage(import.meta.url, '<prNumber>',
+    'Delete the preview channels for one closed PR. Requires FIREBASE_SA_JSON. FIREBASE_PROJECT is optional.');
 
 const PROJECT = process.env.FIREBASE_PROJECT || 'golf-handicap-tracker-b677c';
 

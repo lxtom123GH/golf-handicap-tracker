@@ -14,6 +14,7 @@
 // ODbL (https://www.openstreetmap.org/copyright) — keep the attribution in
 // the app.
 
+import { cliUsage } from './lib/cli.js';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { assignFeaturesToHole, bboxWGS84, centroid, distanceM, greenFrontBack, makeFrame } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
@@ -150,8 +151,11 @@ out tags geom;
     console.log(`  wrote ${path} (${Math.round(JSON.stringify(out).length / 1024)} KB)`);
 }
 
+const usage = cliUsage(import.meta.url, '<slug...>',
+    'Fetch from Overpass and replace course JSON. Slugs: ' + Object.keys(COURSES).join(' '));
+
 const slugs = process.argv.slice(2);
-if (!slugs.length) { console.error('usage: node scripts/fetch-osm-holes.mjs <slug...>  slugs: ' + Object.keys(COURSES).join(' ')); process.exit(1); }
+if (!slugs.length) { console.error(usage); process.exit(1); }
 for (const s of slugs) {
     if (!COURSES[s]) { console.error(`unknown slug ${s}`); process.exit(1); }
     await buildCourse(s);

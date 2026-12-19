@@ -19,8 +19,12 @@
 // attribution string already lives in the course file's attributions and is
 // rendered by score-input whenever the overlay is shown.
 
+import { cliUsage } from './lib/cli.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+const usage = cliUsage(import.meta.url, '<slug> [holeNumber ...] [--force]',
+    'Download hole imagery and update the course JSON. Defaults to all holes. Use --force to replace existing imagery.');
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const LONG_SIDE = 1024;
@@ -57,7 +61,7 @@ const [slug, ...holeArgs] = process.argv.slice(2);
 const force = holeArgs.includes('--force');
 const only = holeArgs.filter((a) => a !== '--force').map(String);
 if (!slug) {
-    console.error('usage: node scripts/fetch-hole-imagery.mjs <slug> [holeNumber ...] [--force]');
+    console.error(usage);
     process.exit(1);
 }
 

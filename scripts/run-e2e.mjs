@@ -1,5 +1,9 @@
+import { cliUsage } from './lib/cli.js';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+
+cliUsage(import.meta.url, '[playwright test options...]',
+    'Run the browser matrix with demo emulators. For test options see playwright test --help.');
 
 const require = createRequire(import.meta.url);
 const playwrightCli = require.resolve('@playwright/test/cli');

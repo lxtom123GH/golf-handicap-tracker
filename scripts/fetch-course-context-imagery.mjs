@@ -16,8 +16,12 @@
 // Usage:
 //   node scripts/fetch-course-context-imagery.mjs <slug> [--pad 350] [--px 3072]
 
+import { cliUsage } from './lib/cli.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+const usage = cliUsage(import.meta.url, '<slug> [--pad 350] [--px 3072]',
+    'Download the course aerial and update the course JSON. Padding is in metres and --px sets the long side in pixels.');
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const MERC_R = 6378137;
@@ -46,7 +50,7 @@ const opt = (name, dflt) => { const i = args.indexOf(name); return i > 0 ? Numbe
 const PAD_M = opt('--pad', 350);   // metres of map beyond the outermost hole
 const LONG_SIDE = opt('--px', 3072);
 if (!slug) {
-    console.error('usage: node scripts/fetch-course-context-imagery.mjs <slug> [--pad 350] [--px 3072]');
+    console.error(usage);
     process.exit(1);
 }
 

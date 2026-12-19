@@ -30,11 +30,15 @@
  *      scripts/merge-traced-holes.mjs afterwards, exactly as for a model run.
  */
 
+import { cliUsage } from './lib/cli.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { golfTag } from '../src/golf-tags.js';
 import { stripIdentity } from './strip-identity.mjs';
+
+const usage = cliUsage(import.meta.url, '--course <slug> [--emulator] [--write] [--key <file>]',
+    'Use --emulator for a local dry run. --write updates public/courses/<slug>.traced.json. Without --emulator, --write reads production (owner only).');
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -45,7 +49,7 @@ const has = (name) => args.includes(`--${name}`);
 
 const course = opt('course');
 if (!course) {
-    console.error('usage: node scripts/export-hand-traces.mjs --course <slug> [--write] [--key <sa.json>] [--emulator]');
+    console.error(usage);
     process.exit(1);
 }
 const write = has('write');

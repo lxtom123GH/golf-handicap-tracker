@@ -7,10 +7,14 @@
 // preview +4300. The emulators are started by playwright.config.js's
 // webServer with a generated config, under the offline demo- project. An
 // existing listener on those ports is refused (reuseExistingServer: false).
+import { cliUsage } from './lib/cli.js';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { E2E_PROJECT_ID, assertEmulatorEnvIsLoopback } from '../tests/e2e/helpers/e2e-safety.js';
+
+cliUsage(import.meta.url, '[playwright test options...]',
+    'Run Playwright on private demo ports. E2E_PORT_BASE defaults to 30000 (range 1024-55000).');
 
 assertEmulatorEnvIsLoopback();
 

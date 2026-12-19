@@ -22,11 +22,15 @@
 // A generated config (.firebase.emu-run.json, deleted afterwards) carries the
 // chosen ports; the base config file is never modified.
 
+import { cliUsage } from './lib/cli.js';
 import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+cliUsage(import.meta.url, '[--config firebase.json] [--project <id>] --only <services> -- "<test command>"',
+    'Run a command with local emulators. Use comma-separated services and EMU_<SERVICE>_PORT to pin a port.');
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN_ID = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
