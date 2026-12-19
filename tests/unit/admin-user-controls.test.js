@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ users: [], updateDoc: vi.fn(), deleteDoc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ users: [], updateDoc: vi.fn() }));
 vi.mock('../../src/firebase-config.js', () => ({ db: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: (_db, name) => name,
     doc: (_db, collection, id) => ({ collection, id }),
     getDocs: async collection => ({ forEach: fn => {
         if (collection === 'users') mocks.users.forEach(u => fn({ id: u.id, data: () => u.data }));
-        if (collection === 'preapproved_emails') fn({ id: "o'brien@example.test" });
     } }),
     updateDoc: (...args) => mocks.updateDoc(...args),
-    setDoc: vi.fn(), deleteDoc: mocks.deleteDoc, addDoc: vi.fn(), serverTimestamp: vi.fn(),
+    setDoc: vi.fn(), deleteDoc: vi.fn(), addDoc: vi.fn(), serverTimestamp: vi.fn(),
 }));
 await import('../../src/admin.js');
 
@@ -46,26 +45,22 @@ describe('admin user control labels and existing handlers', () => {
         expect(inputs[0].checked).toBe(false);
         expect(inputs[1].checked).toBe(true);
         expect(inputs[2].value).toBe('700');
-        expect(inputs.every(el => !el.hasAttribute('onchange'))).toBe(true);
-        inputs[0].checked = true;
-        inputs[1].checked = false;
-        inputs[2].value = '600';
-        inputs.forEach(input => input.dispatchEvent(new Event('change')));
-        const ref = { collection: 'users', id: 'test-pending' };
-        expect(mocks.updateDoc.mock.calls).toEqual([
-            [ref, { isApproved: true }],
-            [ref, { isCoach: false }],
-            [ref, { videoQuotaBytes: 600 * 1024 * 1024 }],
-        ]);
     });
 
-    it('removes an address containing a quote without an inline handler', async () => {
-        document.body.innerHTML += '<table><tbody id="admin-emails-list"></tbody></table>';
+    it('passes quoted document IDs as data to each control', async () => {
+        const id = "O'Neil & <test>";
+        mocks.users[0].id = id;
         await window.refreshAdminDashboard();
-        const button = document.querySelector('#admin-emails-list button');
-        expect(button.hasAttribute('onclick')).toBe(false);
-        button.click();
-        expect(mocks.deleteDoc).toHaveBeenCalledWith({ collection: 'preapproved_emails', id: "o'brien@example.test" });
+        const handlers = ['toggleUserApproval', 'toggleCoachRole', 'setVideoQuota'];
+        const inputs = document.querySelectorAll('input');
+        expect(inputs).toHaveLength(3);
+        expect(document.querySelector('[onchange]')).toBeNull();
+        handlers.forEach((name, i) => {
+            const spy = vi.spyOn(window, name).mockImplementation(() => {});
+            inputs[i].dispatchEvent(new Event('change'));
+            expect(spy).toHaveBeenCalledWith(id, [false, true, '700'][i]);
+            spy.mockRestore();
+        });
     });
 
     it('escapes names in text and attribute contexts', async () => {
@@ -85,6 +80,9 @@ describe('admin user control labels and existing handlers', () => {
         window.currentUserIsAdmin = true;
         await window.toggleUserApproval('test-pending', true);
         expect(mocks.updateDoc).toHaveBeenCalledWith(
-            { collection: 'users', id: 'test-pending' }, { isApproved: true });
+            { collection: 'users', id: 'test-pending' }, { isApproved: true, approvalRevoked: false });
+        await window.toggleUserApproval('test-pending', false);
+        expect(mocks.updateDoc).toHaveBeenLastCalledWith(
+            { collection: 'users', id: 'test-pending' }, { isApproved: false, approvalRevoked: true });
     });
 });

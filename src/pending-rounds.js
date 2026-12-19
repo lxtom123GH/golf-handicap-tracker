@@ -25,6 +25,7 @@ import { InputMessage, userErrorMessage } from './user-messages.js';
 // write a handicap record they do not own.
 
 import { db, auth } from './firebase-config.js';
+import { cardSideGame } from './side-games.js';
 import { escapeHtml } from './escape.js';
 import {
     collection, doc, addDoc, updateDoc, deleteDoc, getDocs, getDocsFromServer,
@@ -99,7 +100,8 @@ function sameValue(a, b) {
         && keys.every(k => Object.hasOwn(b, k) && sameValue(a[k], b[k]));
 }
 
-const sameScores = (a, b) => SCORECARD_FIELDS.every(key => sameValue(a[key], b[key]));
+const sameGame = (a, b) => a.sideGame === b.sideGame && sameValue(a.bbbAwards, b.bbbAwards);
+const sameScores = (a, b) => sameGame(a, b) && SCORECARD_FIELDS.every(key => sameValue(a[key], b[key]));
 
 // Older clients wrote the round first and could leave the proposal pending.
 // Their marker-supplied roundId (or embedded id) is ONLY a lookup hint.
@@ -147,13 +149,18 @@ export async function approve(pending) {
             throw new InputMessage('That card has changed. Refresh your cards and review it again.');
         }
 
+        const game = cardSideGame(uid, card);
+        if (!sameGame(game, card)) {
+            throw new InputMessage('Check the side game with your marker and ask for a new card.');
+        }
+
         const recorded = await alreadyRecorded(tx, card, { uid, pendingId: pendingRef.id, roundId: roundRef.id });
         if (!recorded) {
             const roundFields = Object.fromEntries(SCORECARD_FIELDS
                 .filter(key => Object.hasOwn(card, key))
                 .map(key => [key, card[key]]));
             tx.set(roundRef, {
-                ...roundFields, uid, visibility: 'private',
+                ...roundFields, ...game, uid, visibility: 'private',
                 pendingId: pendingRef.id,
                 attestedBy: card.markerUid,
                 attestedByName: card.markerName || null,
@@ -215,10 +222,9 @@ export async function renderPendingCards() {
         row.style.cssText = 'display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #dbeafe;';
         const who = c.markerName ? `${c.markerName} marked` : 'Someone marked';
         const where = c.course ? ` at ${c.course}` : '';
-        const gross = Number.isFinite(c.totalGross) ? c.totalGross : c.adjustedGross;
         row.innerHTML = `<div style="flex:1;">
                 <strong>${escapeHtml(who)} your card${escapeHtml(where)}</strong>
-                <div style="color:#475569; font-size:0.9rem;">${escapeHtml(String(gross ?? '—'))} strokes${c.holesPlayed ? ` over ${escapeHtml(String(c.holesPlayed))} holes` : ''}</div>
+                <div style="color:#475569; font-size:0.9rem;">${escapeHtml(String(c.adjustedGross ?? '—'))} adjusted strokes${c.holesPlayed ? ` over ${escapeHtml(String(c.holesPlayed))} holes` : ''}</div>
             </div>`;
 
         const yes = document.createElement('button');

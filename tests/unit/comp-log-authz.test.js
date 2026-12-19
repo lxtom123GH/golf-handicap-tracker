@@ -113,11 +113,11 @@ it('keeps shared scores numeric and confines text and IDs to their own DOM field
     UI.compRecentRoundsTbody = document.createElement('tbody');
     AppState.currentUser = { uid: 'viewer' };
     setActiveCompetition('comp');
-    expect(document.querySelector('.dynamic-rule-input').dataset.rulepts).toBe(markup);
+    expect(document.querySelector('.dynamic-rule-input').dataset.rulepts).toBe('0');
     expect(document.querySelector('i')).toBeNull();
 
     const render = onSnapshot.mock.lastCall[1];
-    render({ docs: [
+    render([
         { id: markup, data: () => ({
             id: 'forged', uid: 'viewer', playerName: markup,
             totalPoints: markup, ruleCounts: { constructor: markup },
@@ -125,12 +125,12 @@ it('keeps shared scores numeric and confines text and IDs to their own DOM field
         { id: 'second', data: () => ({
             uid: 'viewer', playerName: 'Player', totalPoints: 7, ruleCounts: { constructor: 2 },
         }) },
-    ] });
+    ]);
     const recent = UI.compRecentRoundsTbody;
     expect(recent.querySelector('i')).toBeNull();
     expect(recent.querySelector('button').dataset.id).toBe(markup);
     expect(recent.rows[0].cells[1].textContent).toBe(markup);
-    expect(recent.rows[0].cells[2].textContent).toBe('—');
+    expect(recent.rows[0].cells[2].textContent).toBe('0');
     expect(UI.compLeaderboardTbody.querySelector('i')).toBeNull();
     expect(UI.compLeaderboardTbody.rows[0].cells[2].textContent).toBe('7');
     expect(UI.compLeaderboardTbody.rows[0].cells[4].textContent).toBe('2');

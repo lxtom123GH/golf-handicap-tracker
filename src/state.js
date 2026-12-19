@@ -4,6 +4,7 @@
 // ==========================================
 
 import { starterBag } from './bag.js';
+import { cardSideGame } from './side-games.js';
 
 const initialState = {
     currentUser: null,
@@ -31,7 +32,8 @@ const initialState = {
     currentRoundHoles: 9,
     currentRoundCourseName: '',
     currentRoundTee: null,
-    currentSideGame: null, // '' | 'skins' | 'matchplay' | 'nassau' — derived-view side game
+    currentSideGame: null, // null | 'skins' | 'matchplay' | 'nassau' | 'bbb'
+    bbbAwards: undefined, // BBB only: course hole → { bingo, bango, bongo } winner UIDs
     // {rating, slope, par, counting} resolved ONCE at Start Round and persisted
     // with the round — previously the save re-read the tee <select>, which
     // resets on reload, so resumed rounds saved with NaN ratings (BL-UX-08).
@@ -167,13 +169,14 @@ const objectOrEmpty = (value) =>
 // Shared scores come from other clients. Use the snapshot ID for actions
 // and keep aggregation numeric even if a malformed row contains strings.
 export function normalizeCompetitionRound(raw, id) {
+    const points = value => finiteNumberOrNull(typeof value === 'string' ? Number(value) : value) ?? 0;
     return {
         ...raw,
         id,
         playerName: typeof raw.playerName === 'string' ? raw.playerName : '',
-        totalPoints: finiteNumberOrNull(raw.totalPoints),
+        totalPoints: points(raw.totalPoints),
         ruleCounts: Object.fromEntries(Object.entries(objectOrEmpty(raw.ruleCounts))
-            .filter(([, value]) => Number.isFinite(value))),
+            .map(([name, value]) => [name, points(value)])),
     };
 }
 
@@ -186,6 +189,7 @@ export function normalizeCompetitionRound(raw, id) {
  * @returns {Object} Normalised WHS round object.
  */
 export function normalizeRoundDoc(raw = {}) {
+    const { sideGame, bbbAwards, ...fields } = raw;
     const uid = raw.uid ?? raw.userId ?? null;
     const course = raw.course ?? raw.courseName ?? '';
     const adjustedGross = finiteNumberOrNull(raw.adjustedGross);
@@ -194,7 +198,8 @@ export function normalizeRoundDoc(raw = {}) {
         : null;
 
     return {
-        ...raw,
+        ...fields,
+        ...cardSideGame(uid, { sideGame, bbbAwards }),
         uid,
         course,
         rating: finiteNumberOrNull(raw.rating),

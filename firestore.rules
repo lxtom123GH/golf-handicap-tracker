@@ -38,6 +38,42 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
     }
 
+    // Check the caller's stored account before applying the usual ownership
+    // and role checks. Registration and profile creation remain available.
+    function canWriteContent() {
+      return isAuthenticated() && isApprovedMember();
+    }
+
+    function isApprovedMember() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return u.get('isApproved', false) == true || u.get('isAdmin', false) == true;
+    }
+
+    // Tie guest rounds to both the caller and their guest record. CREATE keeps
+    // the strict check: the guest document must exist and name the caller, so
+    // nobody can invent guest ids and log rounds under them.
+    function isOwnGuestRound(round) {
+      return round.get('guestOwnerUid', null) == request.auth.uid
+        && round.uid is string
+        && round.uid.matches('^guest_.+')
+        && exists(/databases/$(database)/documents/guests/$(round.uid))
+        && get(/databases/$(database)/documents/guests/$(round.uid)).data.ownerUid == request.auth.uid;
+    }
+
+    // A removed guest's rounds are deliberately kept (deleteGuest,
+    // src/guests.js), so reads, updates and deletes must not depend on the
+    // guest document still existing - not even after another account
+    // re-registers the same guest id, which would otherwise orphan the
+    // historical rounds. guestOwnerUid can only ever name the account that
+    // created the round (create requires it == caller via the strict rule
+    // above, and update may not change it), so this check never discloses an
+    // existing round to an account that did not create it.
+    function keepsHistoricalGuestAccess(round) {
+      return round.get('guestOwnerUid', null) == request.auth.uid
+        && round.uid is string
+        && round.uid.matches('^guest_.+');
+    }
+
     // Include both current and legacy coach assignments.
     function isCoachOf(studentUid) {
       let studentData = get(/databases/$(database)/documents/users/$(studentUid)).data;
@@ -87,27 +123,27 @@ service cloud.firestore {
       // Keep each trace bounded here and validate coordinate geometry in the mapper/export path.
       match /holeTraces/{traceId} {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-        allow create, update: if isAuthenticated()
+        allow create, update: if canWriteContent()
           && request.auth.uid == userId
           && request.resource.data.features is map
           && request.resource.data.features.features is list
           && request.resource.data.features.features.size() > 0
           && request.resource.data.features.features.size() <= 12
           && request.resource.data.authorUid == request.auth.uid;
-        allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow delete: if canWriteContent() && (request.auth.uid == userId || isAdmin());
       }
 
       // Keep intended hole plans available to the player and assigned coach.
       match /holePlans/{planId} {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId) || isAdmin());
-        allow create, update: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId))
+        allow create, update: if canWriteContent() && (request.auth.uid == userId || isCoachOf(userId))
           && request.resource.data.authorUid == request.auth.uid
           && request.resource.data.line is list
           && request.resource.data.line.size() >= 2
           && request.resource.data.line.size() <= 48
           && request.resource.data.note is string
           && request.resource.data.note.size() <= 200;
-        allow delete: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId));
+        allow delete: if canWriteContent() && (request.auth.uid == userId || isCoachOf(userId));
       }
 
       // Flight recorder chunks (diagnostics only; see src/diagnostics/).
@@ -122,7 +158,7 @@ service cloud.firestore {
       match /diagnosticChunks/{chunkId} {
         function diagUploadAllowed() {
           let cfg = get(/databases/$(database)/documents/diagnosticsConfig/upload).data;
-          return isAuthenticated()
+          return canWriteContent()
             && request.auth.uid == userId
             && cfg.enabled == true
             && cfg.uid == userId;
@@ -171,6 +207,7 @@ service cloud.firestore {
           // (src/approval.js), and must not be a way to skip that decision.
           && request.resource.data.isApproved is bool
           && (request.resource.data.isApproved != true || isPreapprovedIdentity())
+          && !('approvalRevoked' in request.resource.data)
           && !('videoQuotaBytes' in request.resource.data)
           && (!('email' in request.resource.data)
               || request.resource.data.email == request.auth.token.email)) ||
@@ -179,13 +216,19 @@ service cloud.firestore {
       );
       allow update: if isAuthenticated() && (
         (request.auth.uid == userId &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isCoach', 'isApproved', 'videoQuotaBytes']) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isCoach', 'isApproved', 'approvalRevoked', 'videoQuotaBytes']) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
             || request.resource.data.email == request.auth.token.email)) ||
         (request.auth.uid == userId && resource.data.isApproved == false
+          && resource.data.get('approvalRevoked', false) == false
           && request.resource.data.isApproved == true && isPreapprovedIdentity()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isApproved'])) ||
+        // Record revocation in the same write. An old client must not leave
+        // a revoked account indistinguishable from a new password signup.
         (isAdmin() &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isApproved']) ||
+            (request.resource.data.isApproved == true && request.resource.data.get('approvalRevoked', false) == false) ||
+            (request.resource.data.isApproved == false && request.resource.data.get('approvalRevoked', false) == true)) &&
           (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
             || identityIsAccountedFor(request.resource.data.email, request))) ||
         // A coach may remove only their own link from a student's coach list.
@@ -195,15 +238,19 @@ service cloud.firestore {
           !(request.auth.uid in request.resource.data.coaches) &&
           resource.data.get('coaches', []).removeAll([request.auth.uid]) == request.resource.data.coaches)
       );
-      allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      // A revoked owner cannot discard the flag by recreating the account document.
+      allow delete: if isAuthenticated() && (
+        (request.auth.uid == userId && resource.data.get('approvalRevoked', false) == false) || isAdmin()
+      );
 
       match /coachNotes/{noteId} {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId) || isAdmin());
-        allow write: if isAuthenticated() && (isCoachOf(userId) || isAdmin());
+        allow write: if canWriteContent() && (isCoachOf(userId) || isAdmin());
       }
 
       match /prefs/{prefId} {
-        allow read, write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow write: if canWriteContent() && (request.auth.uid == userId || isAdmin());
       }
 
       // The player's Handicap Index history: up to 50 dated published
@@ -212,27 +259,28 @@ service cloud.firestore {
       // coach(es) and admin. The current index stays public on profiles/{uid}.
       match /private/handicap {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId) || isAdmin());
-        allow create, update: if isAuthenticated() && (request.auth.uid == userId || isAdmin())
+        allow create, update: if canWriteContent() && (request.auth.uid == userId || isAdmin())
           && request.resource.data.keys().hasOnly(['indexHistory', 'updatedAt'])
           && request.resource.data.indexHistory is list
           && request.resource.data.indexHistory.size() <= 50;
-        allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow delete: if canWriteContent() && (request.auth.uid == userId || isAdmin());
       }
 
       match /practice_plans/{planId} {
-        allow read, write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow write: if canWriteContent() && (request.auth.uid == userId || isAdmin());
       }
 
       match /assignedDrills/{drillId} {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isCoachOf(userId) || isAdmin());
         // The student may only flip completion state; completedAt travels with
         // it (powers the coach's before/after drill-impact view).
-        allow update: if isAuthenticated() && (
+        allow update: if canWriteContent() && (
           (request.auth.uid == userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completed', 'completedAt'])) ||
           isCoachOf(userId) ||
           isAdmin()
         );
-        allow create, delete: if isAuthenticated() && (isCoachOf(userId) || isAdmin());
+        allow create, delete: if canWriteContent() && (isCoachOf(userId) || isAdmin());
       }
     }
 
@@ -301,19 +349,40 @@ service cloud.firestore {
       allow read: if isAuthenticated() && (
         resource.data.ownerUid == request.auth.uid || isAdmin()
       );
-      allow create: if isAuthenticated()
+      allow create: if canWriteContent()
         && guestId.matches('^guest_.+')
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0
         && request.resource.data.displayName.size() <= 60;
-      allow update: if isAuthenticated()
+      allow update: if canWriteContent()
         && resource.data.ownerUid == request.auth.uid
         // Ownership is not transferable by the client: handing your guest to
         // someone else would move a handicap record out from under the person
         // who built it, and there is no product reason to allow it.
         && request.resource.data.ownerUid == resource.data.ownerUid;
-      allow delete: if isAuthenticated() && resource.data.ownerUid == request.auth.uid;
+      allow delete: if canWriteContent() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Only the three named awards for this golfer can appear on a scorecard.
+    function ownsHole(wins, hole, uid) {
+      let awards = wins.get(hole, {});
+      return awards is map && awards.keys().hasOnly(['bingo', 'bango', 'bongo'])
+        && awards.values().hasOnly([uid]);
+    }
+
+    function validAwards(data, uid) {
+      let wins = data.get('bbbAwards', {});
+      return !('bbbAwards' in data)
+        || (data.get('sideGame', '') == 'bbb' && wins is map
+          && wins.keys().hasOnly(['1','2','3','4','5','6','7','8','9',
+                                 '10','11','12','13','14','15','16','17','18'])
+          && ownsHole(wins, '1', uid) && ownsHole(wins, '2', uid) && ownsHole(wins, '3', uid)
+          && ownsHole(wins, '4', uid) && ownsHole(wins, '5', uid) && ownsHole(wins, '6', uid)
+          && ownsHole(wins, '7', uid) && ownsHole(wins, '8', uid) && ownsHole(wins, '9', uid)
+          && ownsHole(wins, '10', uid) && ownsHole(wins, '11', uid) && ownsHole(wins, '12', uid)
+          && ownsHole(wins, '13', uid) && ownsHole(wins, '14', uid) && ownsHole(wins, '15', uid)
+          && ownsHole(wins, '16', uid) && ownsHole(wins, '17', uid) && ownsHole(wins, '18', uid));
     }
 
     // MARKER-ATTESTED CARDS. In golf one player marks the card and the player
@@ -321,12 +390,9 @@ service cloud.firestore {
     // fourball, each registered partner gets a pre-filled card, and it reaches
     // their handicap record only when THEY approve it.
     //
-    // WHY THIS NEEDS NO WIDENING OF whs_rounds AT ALL. Approving writes the
-    // round under the approver's OWN credentials, so the self-only create rule
-    // below is untouched. A pending card is a proposal, not a record - it holds
-    // no handicap weight until its owner accepts it, and nobody but its owner
-    // can accept it. That is the whole security argument, and it is why this is
-    // better than letting a marker write somebody else's record directly.
+    // The player signs under their own credentials. The round and decision
+    // are checked together on creation. Legacy partial approvals may still
+    // need just the status change.
     match /pending_rounds/{pendingId} {
       // The player it is for, and the marker who filled it in, can both see it:
       // the marker needs to know whether it was accepted.
@@ -338,18 +404,32 @@ service cloud.firestore {
       // Anyone may PROPOSE a card to anyone - that is what marking a card is -
       // but only as themselves, and only a plausible one. The proposal carries
       // no weight until accepted, so the blast radius of a spammed card is a
-      // row the recipient declines.
-      allow create: if isAuthenticated()
+      // row the recipient declines. It must not carry access grants or a
+      // chosen document identity either: guestOwnerUid, visibility and roundId
+      // are decided by the RULES and the approver at signing time (no client
+      // write path sends them - the card writer's payload never includes them).
+      // A just-registered (pending) account cannot mark cards: gating the
+      // proposal keeps the approval queue free of spam from throwaway sign-ups.
+      allow create: if canWriteContent()
         && request.resource.data.markerUid == request.auth.uid
         && request.resource.data.playerUid is string
         && request.resource.data.playerUid != request.auth.uid
         && request.resource.data.status == 'pending'
+        && !('guestOwnerUid' in request.resource.data)
+        && !('visibility' in request.resource.data)
+        && !('roundId' in request.resource.data)
+        && request.resource.data.get('uid', request.resource.data.playerUid) == request.resource.data.playerUid
+        && validAwards(request.resource.data, request.resource.data.playerUid)
         && request.resource.data.adjustedGross is number
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
-      // Only the PLAYER decides. A marker cannot approve their own proposal,
-      // which is the entire point of an attestation.
-      allow update: if isAuthenticated()
+      // Only the PLAYER decides, exactly once, and only the status changes.
+      // The client writes nothing but { status } (src/pending-rounds.js), so a
+      // settled card cannot be flipped approved -> declined - which would
+      // otherwise hide a signed round from the marker while it still counts -
+      // nor have its scores rewritten after the fact. A marker cannot approve
+      // their own proposal, which is the entire point of an attestation.
+      allow update: if canWriteContent()
         && resource.data.playerUid == request.auth.uid
         && request.resource.data.playerUid == resource.data.playerUid
         && request.resource.data.markerUid == resource.data.markerUid
@@ -357,7 +437,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status in ['approved', 'declined'];
       // Either party may clear it away once it is settled.
-      allow delete: if isAuthenticated() && (
+      allow delete: if canWriteContent() && (
         resource.data.playerUid == request.auth.uid ||
         resource.data.markerUid == request.auth.uid
       );
@@ -368,20 +448,11 @@ service cloud.firestore {
         return data.keys().hasAny(['attestedBy', 'attestedByName', 'approvedAt', 'pendingId']);
       }
 
-      // A marker could supply guestOwnerUid on old cards for registered players.
-      function namesGuestHost(data) {
-        return data.get('guestOwnerUid', null) == request.auth.uid
-          && data.uid is string && data.uid.matches('^guest_.+')
-          && !isAttested(data);
+      function canEditRound() {
+        return resource.data.uid == request.auth.uid || isAdmin()
+          || (!isAttested(resource.data) && keepsHistoricalGuestAccess(resource.data));
       }
 
-      function isOwnGuestRound(data) {
-        return namesGuestHost(data)
-          && exists(/databases/$(database)/documents/guests/$(data.uid))
-          && get(/databases/$(database)/documents/guests/$(data.uid)).data.ownerUid == request.auth.uid;
-      }
-
-      // Only create a signed record in the same commit as the player's decision.
       function validApproval(data) {
         let cardPath = /databases/$(database)/documents/pending_rounds/$(data.pendingId);
         let card = get(cardPath).data;
@@ -389,6 +460,7 @@ service cloud.firestore {
           && card.playerUid == request.auth.uid && card.status == 'pending'
           && getAfter(cardPath).data.status == 'approved'
           && data.uid == request.auth.uid && data.attestedBy == card.markerUid
+          && data.get('attestedByName', null) == card.get('markerName', null)
           && data.approvedAt == request.time && data.visibility == 'private'
           // Match SCORECARD_FIELDS in pending-rounds.js, including whether
           // optional values were present. Older cards can omit these fields.
@@ -396,14 +468,14 @@ service cloud.firestore {
             'holeScores', 'course', 'courseName', 'rating', 'slope', 'par',
             'adjustedGross', 'notCounting', 'notCountingReason', 'totalGross',
             'totalScore', 'totalStableford', 'dailyHandicap', 'isLiveTracked',
-            'liveRoundsMode', 'holesPlayed', 'stats', 'totalPutts', 'date'
+            'liveRoundsMode', 'holesPlayed', 'stats', 'totalPutts', 'date',
+            'sideGame', 'bbbAwards'
           ]);
       }
 
-      // Legacy signed cards can also carry marker-supplied public visibility.
       allow read: if isAuthenticated() && (
         resource.data.uid == request.auth.uid ||
-        isOwnGuestRound(resource.data) ||
+        keepsHistoricalGuestAccess(resource.data) ||
         (resource.data.get('visibility', 'private') == 'public' && !isAttested(resource.data)
           && !('guestOwnerUid' in resource.data)) ||
         isCoachOf(resource.data.uid) || isAdmin()
@@ -411,33 +483,32 @@ service cloud.firestore {
       // Plausibility guard (re-tested by tests/rules): every client write path
       // (oncourse save, manual addRound, admin CSV import) sends a numeric
       // adjustedGross; 200 caps an 18-hole AGS.
-      allow create: if isAuthenticated()
-        && ('guestOwnerUid' in request.resource.data
-          ? isOwnGuestRound(request.resource.data)
-          : (request.resource.data.uid == request.auth.uid || isAdmin()))
-        && (!isAttested(request.resource.data) || validApproval(request.resource.data))
+      allow create: if canWriteContent()
+        && validAwards(request.resource.data, request.resource.data.uid)
+        && (isAttested(request.resource.data) || roundId.matches('^attested_.*')
+            ? validApproval(request.resource.data)
+            : true)
+        && ((!('guestOwnerUid' in request.resource.data)
+              && (request.resource.data.uid == request.auth.uid || isAdmin()))
+            || isOwnGuestRound(request.resource.data))
         && request.resource.data.adjustedGross is number
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
-      allow update: if isAuthenticated()
+      allow update: if canWriteContent()
+        && canEditRound()
         && request.resource.data.uid == resource.data.uid
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid'])
-        // A recycled proposal ID must never replace a score or its signature.
-        && ((!isAttested(resource.data) && !isAttested(request.resource.data))
-          || request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['notCounting', 'audioUrl', 'aiSummary']))
+        && (isAttested(resource.data)
+          ? request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['notCounting', 'audioUrl', 'aiSummary'])
+          : !isAttested(request.resource.data))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sideGame', 'bbbAwards'])
+          || validAwards(request.resource.data, resource.data.uid))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adjustedGross'])
           || (request.resource.data.adjustedGross is number
               && request.resource.data.adjustedGross > 0
-              && request.resource.data.adjustedGross <= 200))
-        && (resource.data.uid == request.auth.uid || isAdmin() || isOwnGuestRound(resource.data));
-      allow delete: if isAuthenticated() && (
-        resource.data.uid == request.auth.uid || isAdmin()
-        || isOwnGuestRound(resource.data)
-        // deleteGuest keeps old rounds for the original host to remove explicitly.
-        || (namesGuestHost(resource.data)
-          && !exists(/databases/$(database)/documents/guests/$(resource.data.uid)))
-      );
+              && request.resource.data.adjustedGross <= 200));
+      allow delete: if canWriteContent() && canEditRound();
     }
 
     // Keep video metadata aligned with the Storage path and per-file size limits.
@@ -448,17 +519,17 @@ service cloud.firestore {
         isAdmin()
       );
       // Bind metadata to the owner's Storage prefix before server-side video analysis.
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid
+      allow create: if canWriteContent() && request.resource.data.uid == request.auth.uid
         && request.resource.data.bytes is number
         && request.resource.data.bytes > 0
         && request.resource.data.bytes < 100 * 1024 * 1024
         && request.resource.data.path is string
         && request.resource.data.path.matches('videos/' + request.resource.data.uid + '/[^/]+');
       // Owners and their coaches may edit annotations while file metadata stays fixed.
-      allow update: if isAuthenticated()
+      allow update: if canWriteContent()
         && (resource.data.uid == request.auth.uid || isCoachOf(resource.data.uid) || isAdmin())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['annotations']);
-      allow delete: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow delete: if canWriteContent() && (resource.data.uid == request.auth.uid || isAdmin());
     }
 
     match /shots/{shotId} {
@@ -468,11 +539,11 @@ service cloud.firestore {
         isCoachOf(resource.data.uid) ||
         isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
-      allow update: if isAuthenticated()
+      allow create: if canWriteContent() && request.resource.data.uid == request.auth.uid;
+      allow update: if canWriteContent()
         && request.resource.data.uid == resource.data.uid
         && (resource.data.uid == request.auth.uid || isAdmin());
-      allow delete: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow delete: if canWriteContent() && (resource.data.uid == request.auth.uid || isAdmin());
     }
 
     match /practice_rounds/{roundId} {
@@ -482,11 +553,11 @@ service cloud.firestore {
         isCoachOf(resource.data.uid) ||
         isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
-      allow update: if isAuthenticated()
+      allow create: if canWriteContent() && request.resource.data.uid == request.auth.uid;
+      allow update: if canWriteContent()
         && request.resource.data.uid == resource.data.uid
         && (resource.data.uid == request.auth.uid || isAdmin());
-      allow delete: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow delete: if canWriteContent() && (resource.data.uid == request.auth.uid || isAdmin());
     }
 
     // =========================================================================
@@ -500,8 +571,8 @@ service cloud.firestore {
         request.auth.uid in resource.data.invitedUIDs || 
         isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if canWriteContent() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if canWriteContent() && (resource.data.ownerId == request.auth.uid || isAdmin());
     }
 
     match /comp_rounds/{compRoundId} {
@@ -513,7 +584,7 @@ service cloud.firestore {
       );
       // Every row belongs to a readable competition. Owners and admins may record
       // participant scores; participants may record their own or another participant's row.
-      allow create: if isAuthenticated()
+      allow create: if canWriteContent()
         && request.resource.data.compId != null
         && canReadCompetition(request.resource.data.compId)
         && (
@@ -524,11 +595,11 @@ service cloud.firestore {
            isCompParticipant(request.resource.data.compId, request.resource.data.uid))
         );
       // Competition owners can remove all result rows when deleting their competition.
-      allow update: if isAuthenticated()
+      allow update: if canWriteContent()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.compId == resource.data.compId
         && (resource.data.uid == request.auth.uid || isAdmin());
-      allow delete: if isAuthenticated() && (
+      allow delete: if canWriteContent() && (
         resource.data.uid == request.auth.uid ||
         isAdmin() ||
         (resource.data.compId != null &&
@@ -568,7 +639,7 @@ service cloud.firestore {
     // A following edge requires the followed player's recorded consent.
     match /users/{userId}/following/{followedId} {
       allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-      allow create: if isAuthenticated() && request.auth.uid == userId
+      allow create: if canWriteContent() && request.auth.uid == userId
         && request.resource.data.followedUid == followedId
         && exists(/databases/$(database)/documents/users/$(followedId)/followers/$(request.auth.uid));
       allow update: if false;
@@ -579,7 +650,7 @@ service cloud.firestore {
     match /users/{followedId}/followRequests/{requesterId} {
       allow read: if isAuthenticated() && (request.auth.uid == followedId || request.auth.uid == requesterId || isAdmin());
       // Ask on your own behalf only, and not of yourself.
-      allow create: if isAuthenticated() && request.auth.uid == requesterId
+      allow create: if canWriteContent() && request.auth.uid == requesterId
         && requesterId != followedId
         && request.resource.data.requesterUid == requesterId;
       allow update: if false; // withdraw and re-ask; there is nothing to edit
@@ -592,7 +663,7 @@ service cloud.firestore {
     // relationship, and a server trigger mirrors accepted edges for feed delivery.
     match /users/{followedId}/followers/{followerId} {
       allow read: if isAuthenticated() && (request.auth.uid == followedId || request.auth.uid == followerId || isAdmin());
-      allow create: if isAuthenticated() && (request.auth.uid == followedId || isAdmin());
+      allow create: if canWriteContent() && (request.auth.uid == followedId || isAdmin());
       allow update: if false; // acceptance is a fact, not a mutable record
       allow delete: if isAuthenticated() && (request.auth.uid == followedId || request.auth.uid == followerId || isAdmin());
     }

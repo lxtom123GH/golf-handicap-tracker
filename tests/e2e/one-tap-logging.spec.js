@@ -238,4 +238,14 @@ test('On-course settings: the map gear opens live settings without leaving the r
     expect(await page.evaluate(() => localStorage.getItem('golf.rotateMap'))).toBe('on');
     await expect(page.locator('body')).toHaveClass(/round-active/);
     await expect(page.locator('#oncourse-hub')).toBeVisible();
+
+    // The strip's Fast switch is hidden on the map; ⚙ holds the same one.
+    // Turning it on leaves the map for the plain card and closes the sheet.
+    await page.locator('#play-setting-fast-card').click();
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('body')).toHaveClass(/fast-card/);
+    await expect(page.locator('body')).not.toHaveClass(/play-mode/);
+    expect(await page.evaluate(() => localStorage.getItem('fastCard'))).toBe('on');
+    await expect(page.locator('#btn-oc-fast-card')).toBeVisible();
+    await expect(page.locator('#btn-oc-fast-card')).toHaveAttribute('aria-pressed', 'true');
 });

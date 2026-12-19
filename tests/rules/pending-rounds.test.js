@@ -41,7 +41,17 @@ beforeAll(async () => {
         },
     });
 });
-beforeEach(async () => { await testEnv.clearFirestore(); });
+
+beforeEach(async () => {
+    await testEnv.clearFirestore();
+    // Marking cards and writing rounds are approved-account actions.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await db.doc('users/' + MARKER).set({ isApproved: true });
+        await db.doc('users/' + STRANGER).set({ isApproved: true });
+        await db.doc('users/' + PLAYER).set({ isApproved: true });
+    });
+});
 afterAll(async () => { await testEnv.cleanup(); });
 
 const db = (uid) => testEnv.authenticatedContext(uid).firestore();
@@ -231,7 +241,7 @@ describe('Atomic approval and retries', () => {
 
     it('saves a private card once and protects it when the marker reuses the ID', async () => {
         const proposal = db(MARKER).doc('pending_rounds/p1');
-        await proposal.set(card({ guestOwnerUid: MARKER, visibility: 'public', date: new Date() }));
+        await seedPending('p1', { guestOwnerUid: MARKER, visibility: 'public', date: new Date() });
         await approve((await listPendingForMe())[0]);
         expect((await proposal.get()).data().status).toBe('approved');
         const ref = playerDb.doc(path);
@@ -305,6 +315,93 @@ describe('The handicap record itself is untouched by any of this', () => {
                 uid: PLAYER, course: 'Keperra', adjustedGross: 84,
                 rating: 70.5, slope: 124, holesPlayed: 18, date: new Date(),
             })
+        );
+    });
+
+    it('refuses a marker reserving another player\'s attested round id', async () => {
+        await assertFails(db(MARKER).doc(`whs_rounds/attested_${PLAYER}_x`).set({
+            uid: MARKER, adjustedGross: 84,
+        }));
+    });
+
+    it('requires approval for the player’s attested round', async () => {
+        await assertFails(db(PLAYER).doc(`whs_rounds/attested_${PLAYER}_x`).set({
+            uid: PLAYER, adjustedGross: 84, attestedBy: MARKER,
+        }));
+    });
+
+    it('refuses re-attesting OVER an existing round when a marker reuses a proposal id', async () => {
+        // A marker may delete an approved proposal and recreate it under the
+        // same document id with different scores. The player approving that
+        // replacement must not overwrite the round they already signed:
+        // approvedAt only ever changes on a create, never an update.
+        const destination = `attested_${PLAYER}_p1`;
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await ctx.firestore().collection('pending_rounds').doc('p1').set(card());
+            await ctx.firestore().doc(`whs_rounds/${destination}`).set({
+                uid: PLAYER, course: 'Keperra', adjustedGross: 84, rating: 70.5,
+                slope: 124, holesPlayed: 18, visibility: 'private',
+                attestedBy: MARKER, attestedByName: 'Alex',
+                approvedAt: new Date('2026-12-01'),
+            });
+        });
+        const overwrite = db(PLAYER).doc(`whs_rounds/${destination}`);
+        await assertFails(overwrite.set({
+            uid: PLAYER, course: 'Keperra', adjustedGross: 91, rating: 70.5,
+            slope: 124, holesPlayed: 18, visibility: 'private',
+            attestedBy: MARKER, attestedByName: 'Alex', approvedAt: new Date(),
+        }));
+        // Counting preferences remain editable on an older signed round.
+        await assertSucceeds(overwrite.update({ notCounting: true }));
+        await assertFails(overwrite.update({ adjustedGross: 85 }));
+    });
+});
+
+describe('A settled card stays settled (issue #194, hole a)', () => {
+    it('refuses flipping an approved card back to declined, or re-approving it', async () => {
+        // The whs round written at approval keeps counting; the marker must
+        // still be able to see their card was accepted.
+        await seedPending();
+        await assertSucceeds(
+            db(PLAYER).collection('pending_rounds').doc('p1').update({ status: 'approved' })
+        );
+        await assertFails(
+            db(PLAYER).collection('pending_rounds').doc('p1').update({ status: 'declined' })
+        );
+        await assertFails(
+            db(PLAYER).collection('pending_rounds').doc('p1').update({ status: 'approved' })
+        );
+    });
+
+    it('refuses rewriting the card while signing it', async () => {
+        await seedPending();
+        await assertFails(
+            db(PLAYER).collection('pending_rounds').doc('p1')
+                .update({ status: 'approved', adjustedGross: 70 })
+        );
+    });
+});
+
+describe('A proposal carries no access grants (issue #194, hole b)', () => {
+    // No client write path sends these: the on-course card writer's payload
+    // (src/oncourse.js) holds scoring fields only. Ownership, visibility and
+    // document identity are decided by the approver and the rules at signing.
+    it.each([
+        ['guestOwnerUid', MARKER],
+        ['visibility', 'public'],
+        ['roundId', 'round_123'],
+    ])('refuses a proposal carrying %s', async (field, value) => {
+        await assertFails(db(MARKER).collection('pending_rounds').add(card({ [field]: value })));
+    });
+
+    it.each([
+        ['guestOwnerUid', MARKER],
+        ['visibility', 'public'],
+    ])('refuses %s even on an otherwise plausible card', async (field, value) => {
+        await assertFails(
+            db(MARKER).collection('pending_rounds').add(card({
+                [field]: value, rating: 70.5, slope: 124, holesPlayed: 18,
+            }))
         );
     });
 });

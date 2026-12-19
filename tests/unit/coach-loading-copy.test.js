@@ -10,6 +10,7 @@ vi.mock('../../src/analytics.js', () => ({ aggregateShotPatterns:vi.fn() }));
 vi.mock('../../src/modules/hole-plan-card.js', () => ({ mountHolePlanCard:vi.fn() }));
 vi.mock('../../src/modules/intent-render.js', () => ({ renderIntentPanel:vi.fn() }));
 vi.mock('../../src/videos.js', () => ({ renderVideoLibrary: vi.fn() }));
+import { where } from 'firebase/firestore';
 import { bindCoachTools, bindCoachDashboard } from '../../src/coach.js';
 
 describe('coach list state copy', () => {
@@ -46,7 +47,8 @@ describe('coach list state copy', () => {
     });
 });
 
-it('renders player-supplied statistics as text in the coach view', async () => {
+it('queries the snapshot player and renders invalid statistics as missing', async () => {
+    where.mockClear();
     document.body.innerHTML = `<div id="coach-roster-list"></div><div id="coach-view-name"></div>
         <table><tbody id="coach-whs-tbody"></tbody></table><span id="coach-view-hi"></span>
         <span id="coach-stat-putts"></span><span id="coach-stat-fwy"></span><span id="coach-stat-gir"></span>`;
@@ -67,7 +69,9 @@ it('renders player-supplied statistics as text in the coach view', async () => {
     const tbody = document.getElementById('coach-whs-tbody');
     await vi.waitFor(() => expect(tbody.rows).toHaveLength(1));
     expect(tbody.querySelector('i')).toBeNull();
-    expect([...tbody.rows[0].cells].slice(-3).map(td => td.textContent)).toEqual([markup, markup, markup]);
+    expect([...tbody.rows[0].cells].slice(-3).map(td => td.textContent)).toEqual(['--', '--', '--']);
+    expect(where).toHaveBeenCalledWith('uid', '==', 'student');
+    expect(where).not.toHaveBeenCalledWith('uid', '==', 'forged');
 });
 
 // PR #17 review, 13 Oct, P3 (issuecomment-6146051522).

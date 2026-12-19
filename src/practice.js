@@ -501,7 +501,7 @@ function renderPracticeDashboard() {
         </h3>
         <div style="display:flex; justify-content:space-around; margin-top:20px;">
             <div style="text-align:center;">
-                <div style="font-size:2rem; font-weight:800; color:var(--primary-color);">${bestScore}</div>
+                <div style="font-size:2rem; font-weight:800; color:var(--primary-color);">${escapeHtml(bestScore)}</div>
                 <div style="font-size:0.8rem; color:#64748b; font-weight:bold; text-transform:uppercase;">Personal Best</div>
             </div>
             <div style="text-align:center;">

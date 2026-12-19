@@ -5,7 +5,7 @@
 
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
-import { csvRows } from './csv-rows.js';
+import { csvRows, buildCsvRound } from './csv-rows.js';
 import { escapeHtml } from './escape.js';
 
 window.refreshAdminDashboard = async () => {
@@ -28,14 +28,14 @@ window.refreshAdminDashboard = async () => {
                 <td>
                     <label class="toggle-switch admin-user-toggle">
                         <span class="admin-user-field">Approved</span>
-                        <input type="checkbox" class="admin-approval" aria-label="Approved ${userLabel}" ${data.isApproved ? 'checked' : ''}>
+                        <input type="checkbox" aria-label="Approved ${userLabel}" ${data.isApproved ? 'checked' : ''} data-action="toggleUserApproval">
                         <span class="toggle-slider"></span>
                     </label>
                 </td>
                 <td>
                     <label class="toggle-switch admin-user-toggle">
                         <span class="admin-user-field">Coach</span>
-                        <input type="checkbox" class="admin-coach" aria-label="Coach ${userLabel}" ${data.isCoach ? 'checked' : ''}>
+                        <input type="checkbox" aria-label="Coach ${userLabel}" ${data.isCoach ? 'checked' : ''} data-action="toggleCoachRole">
                         <span class="toggle-slider"></span>
                     </label>
                 </td>
@@ -43,13 +43,17 @@ window.refreshAdminDashboard = async () => {
                     <label class="admin-user-quota"><span class="admin-user-field">Video quota (MB)</span>
                     <input type="number" min="0" step="100" aria-label="Video quota (MB) for ${userLabel}"
                         value="${Number(data.videoQuotaBytes) > 0 ? Math.round(data.videoQuotaBytes / (1024 * 1024)) : 500}"
-                        style="width:80px;"></label>
+                        style="width:80px;"
+                        data-action="setVideoQuota"></label>
                     <div style="font-size:0.7rem; color:var(--text-muted);">${Math.round((Number(data.videoBytesUsed) || 0) / (1024 * 1024))} MB used</div>
                 </td>
             `;
-            tr.querySelector('.admin-approval').addEventListener('change', e => window.toggleUserApproval(d.id, e.target.checked));
-            tr.querySelector('.admin-coach').addEventListener('change', e => window.toggleCoachRole(d.id, e.target.checked));
-            tr.querySelector('.admin-user-quota input').addEventListener('change', e => window.setVideoQuota(d.id, e.target.value));
+            tr.querySelector('[data-action="toggleUserApproval"]').addEventListener('change',
+                e => window.toggleUserApproval(d.id, e.target.checked));
+            tr.querySelector('[data-action="toggleCoachRole"]').addEventListener('change',
+                e => window.toggleCoachRole(d.id, e.target.checked));
+            tr.querySelector('[data-action="setVideoQuota"]').addEventListener('change',
+                e => window.setVideoQuota(d.id, e.target.value));
             if (usersList) usersList.appendChild(tr);
         });
     } catch (e) {
@@ -109,7 +113,7 @@ async function loadPreapprovedEmails() {
 window.toggleUserApproval = async function (uid, isApproved) {
     if (!window.currentUserIsAdmin) return;
     try {
-        await updateDoc(doc(db, "users", uid), { isApproved });
+        await updateDoc(doc(db, "users", uid), { isApproved, approvalRevoked: !isApproved });
     } catch (e) {
         alert("Could not update account approval. Reopen Admin to check its current status before trying again.");
         console.error(e);
@@ -210,11 +214,9 @@ export function bindAdminInvite() {
                 }
 
                 try {
-                    await addDoc(collection(db, 'whs_rounds'), {
-                        uid: targetUid, course: row.course, rating: cr, slope: sr,
-                        adjustedGross: gross, holes, notCounting: row.isCounting === 'false',
-                        date: new Date(row.date), importedAt: serverTimestamp()
-                    });
+                    await addDoc(collection(db, 'whs_rounds'), buildCsvRound(
+                        targetUid, row, { rating: cr, slope: sr, adjustedGross: gross, holes }, serverTimestamp()
+                    ));
                     imported++;
                 } catch (_) { errors++; }
             }
