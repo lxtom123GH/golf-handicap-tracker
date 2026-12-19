@@ -67,9 +67,9 @@ async function enforceAiQuota(uid) {
 // ==========================================
 exports.askAiCoach = onCall({ region: REGION, secrets: ["GEMINI_API_KEY"], enforceAppCheck: true }, async (request) => {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Login required.');
-    const prompt = request.data.prompt;
+    const prompt = request.data?.prompt;
     if (!prompt) throw new HttpsError('invalid-argument', 'No prompt provided.');
-    if (typeof prompt !== 'string' || prompt.length > 4000) {
+    if (typeof prompt !== 'string' || prompt.length > 4000 || !prompt.trim()) {
         throw new HttpsError('invalid-argument', 'Prompt missing or too long.');
     }
     await enforceAiQuota(request.auth.uid);
@@ -94,9 +94,9 @@ exports.askAiCoach = onCall({ region: REGION, secrets: ["GEMINI_API_KEY"], enfor
 // ==========================================
 exports.processRulesQuery = onCall({ region: REGION, secrets: ["GEMINI_API_KEY"], enforceAppCheck: true }, async (request) => {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Login required.');
-    const query = request.data.query;
+    const query = request.data?.query;
     if (!query) throw new HttpsError('invalid-argument', 'No query provided.');
-    if (typeof query !== 'string' || query.length > 4000) {
+    if (typeof query !== 'string' || query.length > 4000 || !query.trim()) {
         throw new HttpsError('invalid-argument', 'Query missing or too long.');
     }
     await enforceAiQuota(request.auth.uid);
@@ -186,8 +186,8 @@ Warm, direct, and strategically sharp. Think: a caddie who also plays D&D. No co
 exports.generateAudioBriefing = onCall({ region: REGION, secrets: ["GEMINI_API_KEY"], enforceAppCheck: true }, async (request) => {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Login required.');
 
-    const { audioUrl } = request.data;
-    if (!audioUrl) throw new HttpsError('invalid-argument', 'No audioUrl provided.');
+    const audioUrl = request.data?.audioUrl;
+    if (typeof audioUrl !== 'string' || !audioUrl) throw new HttpsError('invalid-argument', 'No audioUrl provided.');
 
     let parsedUrl;
     try {
