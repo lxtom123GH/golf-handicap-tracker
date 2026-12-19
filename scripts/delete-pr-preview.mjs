@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const PROJECT = process.env.FIREBASE_PROJECT || 'golf-handicap-tracker-b677c';
 
@@ -26,9 +26,10 @@ export function channelsForPr(pr, channelNames) {
 }
 
 function firebase(args) {
-    // npx is a .cmd on Windows (the self-hosted runner), so go through the shell.
-    return execFileSync('npx', ['--yes', 'firebase-tools@15', ...args, '--project', PROJECT, '--non-interactive'],
-        { encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
+    // The lockfile pins this CLI. Pass channel IDs directly as arguments.
+    const cli = fileURLToPath(new URL('../node_modules/firebase-tools/lib/bin/firebase.js', import.meta.url));
+    return execFileSync(process.execPath, [cli, ...args, '--project', PROJECT, '--non-interactive'],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
 function main() {

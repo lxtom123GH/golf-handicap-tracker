@@ -176,7 +176,7 @@ describe('competitions.js renderers escape stored rule and score values', () => 
 });
 
 // -------------------------------------------------------------------- ui.js
-describe('ui.js WHS history table escapes stored audioUrl and round id', () => {
+describe('ui.js WHS history table confines stored audio and round IDs', () => {
     beforeEach(async () => {
         document.body.innerHTML = `
             <span id="record-player-name"></span>
@@ -193,7 +193,7 @@ describe('ui.js WHS history table escapes stored audioUrl and round id', () => {
         AppState.handicapIndex = 18.0;
     });
 
-    it('a stored audioUrl cannot break out of the data-url/data-id attributes', async () => {
+    it('keeps audio URLs out of the DOM and the round ID in its own attribute', async () => {
         const { renderRoundsHistory } = await import('../../src/ui.js');
         renderRoundsHistory([{
             id: ATTR, uid: 'me', course: 'Keperra', adjustedGross: 88,
@@ -204,9 +204,9 @@ describe('ui.js WHS history table escapes stored audioUrl and round id', () => {
         expect(body.querySelector('img, svg')).toBeNull();
         const btn = body.querySelector('.play-audio-btn');
         expect(btn).not.toBeNull();
-        // The attribute source is entity-escaped (no element break-out); the
-        // parsed DOM value round-trips to the raw stored string.
-        expect(btn.getAttribute('data-url')).toBe(`javascript:${ATTR}`);
+        // The playback listener captures the URL directly.
+        expect(body.querySelector('[data-url]')).toBeNull();
+        expect(body.innerHTML).not.toContain('javascript:');
         expect(body.querySelector('.briefing-btn').getAttribute('data-id')).toBe(ATTR);
     });
 

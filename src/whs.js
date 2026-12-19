@@ -447,7 +447,7 @@ export function listenToWHSRounds() {
 
         const newRounds = [];
         snapshot.forEach((doc) => {
-            newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() }));
+            newRounds.push(normalizeRoundDoc({ ...doc.data(), id: doc.id }));
         });
 
         const viewed = AppState.viewingPlayerId;

@@ -237,7 +237,7 @@ export function bindCoachDashboard() {
         const snap = await getDocs(q);
         const athletes = [];
         snap.forEach(d => {
-            athletes.push({ uid: d.id, ...d.data() });
+            athletes.push({ ...d.data(), uid: d.id });
         });
 
         if (rosterCount) rosterCount.textContent = `${athletes.length} athlete${athletes.length !== 1 ? 's' : ''}`;

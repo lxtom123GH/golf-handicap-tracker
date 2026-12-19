@@ -156,19 +156,23 @@ async function main() {
   if (ports.firestore) childEnv.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${ports.firestore}`;
   if (ports.auth) childEnv.FIREBASE_AUTH_EMULATOR_HOST = `http://127.0.0.1:${ports.auth}`;
 
-  const innerCmd = opts.cmd.join(' ');
+  // Only the command after "--" is a trusted shell command for emulators:exec.
+  // Invoke the installed CLI directly so the other arguments stay literal.
   const fbArgs = [
-    'firebase', 'emulators:exec',
+    resolve(REPO, 'node_modules/firebase-tools/lib/bin/firebase.js'), 'emulators:exec',
     '--config', GEN_CFG,
     ...(opts.project ? ['--project', opts.project] : []),
     '--only', opts.only,
-    `"${innerCmd}"`,
+    opts.cmd.join(' '),
   ];
 
   let code = 1;
   try {
-    const child = spawn('npx', fbArgs, { cwd: REPO, stdio: 'inherit', shell: true, env: childEnv });
-    code = await new Promise((res) => child.on('exit', res));
+    const child = spawn(process.execPath, fbArgs, { cwd: REPO, stdio: 'inherit', env: childEnv });
+    code = await new Promise((res, reject) => {
+      child.once('error', reject);
+      child.once('exit', res);
+    });
   } finally {
     try { unlinkSync(GEN_CFG); } catch { /* already gone */ }
   }

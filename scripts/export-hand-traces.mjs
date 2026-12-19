@@ -35,6 +35,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { golfTag } from '../src/golf-tags.js';
 import { stripIdentity } from './strip-identity.mjs';
+import { isCourseSlug } from './course-paths.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -44,7 +45,7 @@ const opt = (name) => {
 const has = (name) => args.includes(`--${name}`);
 
 const course = opt('course');
-if (!course) {
+if (!isCourseSlug(course)) {
     console.error('usage: node scripts/export-hand-traces.mjs --course <slug> [--write] [--key <sa.json>] [--emulator]');
     process.exit(1);
 }

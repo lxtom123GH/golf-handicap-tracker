@@ -3,9 +3,23 @@
 // margin, so rotation/shot framing never shows the flat ground fill.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
+import { isCourseSlug, isHoleNumber } from '../../scripts/course-paths.mjs';
 
 const keperra = JSON.parse(readFileSync('public/courses/keperra.json', 'utf8'));
 const R = 6378137;
+
+describe('course filename boundaries', () => {
+    it.each(['../outside', '..\\outside', 'sub/folder', '', true, undefined])('rejects %s as a filename component', value => {
+        expect(isCourseSlug(value)).toBe(false);
+        expect(isHoleNumber(value)).toBe(false);
+    });
+
+    it('allows course slugs and numeric hole keys', () => {
+        expect(isCourseSlug('test-club_2')).toBe(true);
+        expect(isHoleNumber('test-club_2')).toBe(false);
+        expect(Object.keys(keperra.holes).every(isHoleNumber)).toBe(true);
+    });
+});
 const to3857 = (lon, lat) => [(lon / 180) * Math.PI * R, Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * R];
 
 describe('course context imagery', () => {

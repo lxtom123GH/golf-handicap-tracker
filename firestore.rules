@@ -364,17 +364,35 @@ service cloud.firestore {
       allow delete: if canWriteContent() && resource.data.ownerUid == request.auth.uid;
     }
 
+    // Only the three named awards for this golfer can appear on a scorecard.
+    function ownsHole(wins, hole, uid) {
+      let awards = wins.get(hole, {});
+      return awards is map && awards.keys().hasOnly(['bingo', 'bango', 'bongo'])
+        && awards.values().hasOnly([uid]);
+    }
+
+    function validAwards(data, uid) {
+      let wins = data.get('bbbAwards', {});
+      return !('bbbAwards' in data)
+        || (data.get('sideGame', '') == 'bbb' && wins is map
+          && wins.keys().hasOnly(['1','2','3','4','5','6','7','8','9',
+                                 '10','11','12','13','14','15','16','17','18'])
+          && ownsHole(wins, '1', uid) && ownsHole(wins, '2', uid) && ownsHole(wins, '3', uid)
+          && ownsHole(wins, '4', uid) && ownsHole(wins, '5', uid) && ownsHole(wins, '6', uid)
+          && ownsHole(wins, '7', uid) && ownsHole(wins, '8', uid) && ownsHole(wins, '9', uid)
+          && ownsHole(wins, '10', uid) && ownsHole(wins, '11', uid) && ownsHole(wins, '12', uid)
+          && ownsHole(wins, '13', uid) && ownsHole(wins, '14', uid) && ownsHole(wins, '15', uid)
+          && ownsHole(wins, '16', uid) && ownsHole(wins, '17', uid) && ownsHole(wins, '18', uid));
+    }
+
     // MARKER-ATTESTED CARDS. In golf one player marks the card and the player
     // signs it, and that is exactly the flow here: you keep score for the
     // fourball, each registered partner gets a pre-filled card, and it reaches
     // their handicap record only when THEY approve it.
     //
-    // WHY THIS NEEDS NO WIDENING OF whs_rounds AT ALL. Approving writes the
-    // round under the approver's OWN credentials, so the self-only create rule
-    // below is untouched. A pending card is a proposal, not a record - it holds
-    // no handicap weight until its owner accepts it, and nobody but its owner
-    // can accept it. That is the whole security argument, and it is why this is
-    // better than letting a marker write somebody else's record directly.
+    // The player signs under their own credentials. The round and decision
+    // are checked together on creation. Legacy partial approvals may still
+    // need just the status change.
     match /pending_rounds/{pendingId} {
       // The player it is for, and the marker who filled it in, can both see it:
       // the marker needs to know whether it was accepted.
@@ -400,6 +418,8 @@ service cloud.firestore {
         && !('guestOwnerUid' in request.resource.data)
         && !('visibility' in request.resource.data)
         && !('roundId' in request.resource.data)
+        && request.resource.data.get('uid', request.resource.data.playerUid) == request.resource.data.playerUid
+        && validAwards(request.resource.data, request.resource.data.playerUid)
         && request.resource.data.adjustedGross is number
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
@@ -424,24 +444,51 @@ service cloud.firestore {
     }
 
     match /whs_rounds/{roundId} {
-      // Limit shot access to the owner, permitted viewers, and admins.
+      function isAttested(data) {
+        return data.keys().hasAny(['attestedBy', 'attestedByName', 'approvedAt', 'pendingId']);
+      }
+
+      function canEditRound() {
+        return resource.data.uid == request.auth.uid
+          || (resource.data.get('attestedBy', null) != request.auth.uid && isAdmin())
+          || (!isAttested(resource.data) && keepsHistoricalGuestAccess(resource.data));
+      }
+
+      function validApproval(data) {
+        let cardPath = /databases/$(database)/documents/pending_rounds/$(data.pendingId);
+        let card = get(cardPath).data;
+        return roundId == 'attested_' + request.auth.uid + '_' + data.pendingId
+          && card.playerUid == request.auth.uid && card.status == 'pending'
+          && getAfter(cardPath).data.status == 'approved'
+          && data.uid == request.auth.uid && data.attestedBy == card.markerUid
+          && data.get('attestedByName', null) == card.get('markerName', null)
+          && data.approvedAt == request.time && data.visibility == 'private'
+          // Match SCORECARD_FIELDS in pending-rounds.js, including whether
+          // optional values were present. Older cards can omit these fields.
+          && !data.diff(card).affectedKeys().hasAny([
+            'holeScores', 'course', 'courseName', 'rating', 'slope', 'par',
+            'adjustedGross', 'notCounting', 'notCountingReason', 'totalGross',
+            'totalScore', 'totalStableford', 'dailyHandicap', 'isLiveTracked',
+            'liveRoundsMode', 'holesPlayed', 'stats', 'totalPutts', 'date',
+            'sideGame', 'bbbAwards'
+          ]);
+      }
+
       allow read: if isAuthenticated() && (
-        resource.data.uid == request.auth.uid || 
-        isCoachOf(resource.data.uid) || 
-        isAdmin() ||
-        // A guest's rounds are readable by the host who owns the guest -
-        // otherwise you could log your brother's card and never see it again.
+        resource.data.uid == request.auth.uid ||
         keepsHistoricalGuestAccess(resource.data) ||
-        (resource.data.visibility == "public") // Fallback for social if implemented
+        (resource.data.get('visibility', 'private') == 'public' && !isAttested(resource.data)
+          && !('guestOwnerUid' in resource.data)) ||
+        isCoachOf(resource.data.uid) || isAdmin()
       );
       // Plausibility guard (re-tested by tests/rules): every client write path
       // (oncourse save, manual addRound, admin CSV import) sends a numeric
       // adjustedGross; 200 caps an 18-hole AGS.
       allow create: if canWriteContent()
-        // Only the player can reserve their approval destination.
-        && (!roundId.matches('^attested_.*')
-            || (request.auth.uid.matches('^[a-zA-Z0-9_-]+$')
-                && roundId.matches('^attested_' + request.auth.uid + '_.+')))
+        && validAwards(request.resource.data, request.resource.data.uid)
+        && (isAttested(request.resource.data) || roundId.matches('^attested_.*')
+            ? validApproval(request.resource.data)
+            : true)
         && ((!('guestOwnerUid' in request.resource.data)
               && (request.resource.data.uid == request.auth.uid || isAdmin()))
             || isOwnGuestRound(request.resource.data))
@@ -449,25 +496,20 @@ service cloud.firestore {
         && request.resource.data.adjustedGross > 0
         && request.resource.data.adjustedGross <= 200;
       allow update: if canWriteContent()
-        // approvedAt is written only by approve(); a serverTimestamp in an
-        // update always differs from the stored value, so this blocks any
-        // re-attestation OVER an existing record - e.g. a marker who deletes
-        // an approved proposal and re-creates it under the same id - while
-        // leaving score corrections (notCounting, audioUrl) untouched.
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid', 'approvedAt'])
+        && canEditRound()
         && request.resource.data.uid == resource.data.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestOwnerUid'])
+        && (isAttested(resource.data)
+          ? request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['notCounting', 'audioUrl', 'aiSummary'])
+          : !isAttested(request.resource.data))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sideGame', 'bbbAwards'])
+          || validAwards(request.resource.data, resource.data.uid))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['adjustedGross'])
           || (request.resource.data.adjustedGross is number
               && request.resource.data.adjustedGross > 0
-              && request.resource.data.adjustedGross <= 200))
-        && (
-        resource.data.uid == request.auth.uid || isAdmin()
-        || keepsHistoricalGuestAccess(resource.data)
-      );
-      allow delete: if canWriteContent() && (
-        resource.data.uid == request.auth.uid || isAdmin()
-        || keepsHistoricalGuestAccess(resource.data)
-      );
+              && request.resource.data.adjustedGross <= 200));
+      allow delete: if canWriteContent() && canEditRound();
     }
 
     // Keep video metadata aligned with the Storage path and per-file size limits.
