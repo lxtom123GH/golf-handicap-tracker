@@ -2847,6 +2847,11 @@ html {
     scroll-behavior: smooth;
 }
 
+/* Leave room for the fixed section buttons when Tab scrolls a control into view. */
+html:has(body[data-active-tab]:not(.round-active)) {
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
 /* .fixed-action-btn CSS removed — the floating Finish FAB was deleted in
    BL-UX-09 (one finish CTA); nothing renders the class any more. */
 

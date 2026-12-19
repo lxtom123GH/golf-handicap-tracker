@@ -85,6 +85,28 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 
             assert.deepEqual(failures, {});
         });
 
+        it('keeps setup keyboard focus above the fixed navigation through the past-round button', async () => {
+            await show(page, 'tab-oncourse');
+            await page.locator('#btn-mode-simple').focus();
+            const covered = [];
+            const order = [];
+            for (let i = 0; i < 40; i++) {
+                const stop = await page.evaluate(() => {
+                    const el = document.activeElement;
+                    const rect = el.getBoundingClientRect();
+                    const nav = document.querySelector('.tabs-container').getBoundingClientRect();
+                    return { id: el.id || el.tagName, visible: rect.top >= 0 && rect.bottom <= nav.top };
+                });
+                order.push(stop.id);
+                if (!stop.visible) covered.push(stop.id);
+                if (stop.id === 'btn-oc-log-past-round') break;
+                await page.keyboard.press('Tab');
+            }
+            assert.equal(order.at(-1), 'btn-oc-log-past-round');
+            assert.ok(order.includes('oc-course-select'));
+            assert.deepEqual(covered, []);
+        });
+
         it('announces both initial and changed round setup selections', async () => {
             await show(page, 'tab-oncourse');
             for (const pair of [['btn-mode-simple', 'btn-mode-detailed'], ['btn-round-9', 'btn-round-18']]) {
