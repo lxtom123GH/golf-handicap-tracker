@@ -1808,10 +1808,10 @@
             <div class="dashboard-grid">
 
                 <!-- This modal is opened from On Course and portalled to body to avoid transformed-container positioning. -->
-                <div class="modal-overlay hidden" id="add-round-container" role="dialog" aria-modal="true" aria-labelledby="log-round-title">
+                <dialog class="modal-overlay hidden" id="add-round-container" aria-labelledby="log-round-title">
                   <div class="modal-content" style="max-width:640px; max-height:90vh; overflow-y:auto;">
                     <div class="modal-header">
-                      <h3 id="log-round-title" style="margin:0;">⛳ Log a past round</h3>
+                      <h2 id="log-round-title" style="margin:0;">⛳ Log a past round</h2>
                       <button type="button" id="btn-close-log-round" class="btn btn-secondary btn-sm" style="width:auto; margin:0;" aria-label="Close">✕</button>
                     </div>
                     <div class="modal-body">
@@ -1957,7 +1957,7 @@
                     </form>
                     </div>
                   </div>
-                </div>
+                </dialog>
 
                 <!-- Read Only Warning -->
                 <section class="card add-round-section hidden" id="readonly-warning-container"

@@ -2910,6 +2910,20 @@ body.active-wizard-mode #oncourse-wizard {
     z-index: 9999;
 }
 
+/* Keep the existing full-viewport click surface in the browser's top layer. */
+dialog.modal-overlay {
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
+}
+
+dialog.modal-overlay::backdrop {
+    background: transparent;
+}
+
 .modal-content {
     background: white;
     width: 95%;
@@ -2930,6 +2944,7 @@ body.active-wizard-mode #oncourse-wizard {
     align-items: center;
 }
 
+.modal-header h2,
 .modal-header h3 {
     margin: 0;
     font-size: 1.1rem;

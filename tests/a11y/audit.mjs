@@ -89,5 +89,29 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 
                 assert.deepEqual(await states(), ['true', 'false']);
             }
         });
+
+        it('moves focus into past-round entry, isolates it and returns on Escape or Close', async () => {
+            await show(page, 'tab-oncourse');
+            const opener = page.locator('#btn-oc-log-past-round');
+            const active = () => page.evaluate(() => document.activeElement.id);
+            await opener.press('Enter');
+            assert.equal(await active(), 'btn-close-log-round');
+            await page.keyboard.press('Tab');
+            assert.equal(await active(), 'course-select');
+            await page.locator('#btn-logout').evaluate(button => button.focus());
+            assert.equal(await active(), 'course-select');
+            await page.keyboard.press('Shift+Tab');
+            assert.equal(await active(), 'btn-close-log-round');
+            await page.keyboard.press('Escape');
+            await page.locator('#add-round-container').waitFor({ state: 'hidden' });
+            assert.equal(await active(), 'btn-oc-log-past-round');
+            await opener.press('Enter');
+            await page.locator('#btn-close-log-round').press('Enter');
+            assert.equal(await active(), 'btn-oc-log-past-round');
+            await opener.press('Enter');
+            await page.mouse.click(50, viewport.height - 10);
+            assert.equal(await active(), 'btn-oc-log-past-round');
+            assert.equal(await page.locator('#add-round-container').isVisible(), false);
+        });
     });
 }

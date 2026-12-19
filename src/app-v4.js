@@ -616,7 +616,7 @@ export function bindWHSForm() {
                 UI.addRoundForm.reset();
                 courseSelect.dispatchEvent(new Event('change'));
                 document.querySelector('input[value="hole-by-hole"]').click(); // Reset to default mode
-                UI.addRoundContainer.classList.add('hidden'); // close the modal after a successful save
+                hideLogRound();
                 previousRoundEntryPlayerId = null;
                 showRoundSaveToast(ratingReason
                     ? `Round saved, but not counted: ${ratingReason}.`
@@ -639,8 +639,12 @@ export function bindWHSForm() {
     }
     const btnOpenLogRound = document.getElementById('btn-oc-log-past-round');
     const btnCloseLogRound = document.getElementById('btn-close-log-round');
-    const closeLogRound = () => {
+    function hideLogRound() {
+        if (logRoundModal.open) logRoundModal.close();
         logRoundModal.classList.add('hidden');
+    }
+    const closeLogRound = () => {
+        hideLogRound();
         if (previousRoundEntryPlayerId !== null && UI.playerSelect) {
             UI.playerSelect.value = previousRoundEntryPlayerId;
             UI.playerSelect.dispatchEvent(new Event('change'));
@@ -656,12 +660,18 @@ export function bindWHSForm() {
                 UI.playerSelect.dispatchEvent(new Event('change'));
             }
             logRoundModal.classList.remove('hidden');
+            logRoundModal.showModal?.();
+            btnCloseLogRound?.focus();
         });
     }
     if (btnCloseLogRound && logRoundModal) {
         btnCloseLogRound.addEventListener('click', closeLogRound);
     }
     if (logRoundModal) {
+        logRoundModal.addEventListener('cancel', (event) => {
+            event.preventDefault();
+            closeLogRound();
+        });
         logRoundModal.addEventListener('click', (e) => {
             if (e.target === logRoundModal) closeLogRound(); // click backdrop to close
         });
@@ -677,7 +687,7 @@ export function bindWHSForm() {
                 UI.recordPlayerNameEl.textContent = "Your";
                 UI.readonlyWarningContainer.classList.add('hidden');
             } else {
-                UI.addRoundContainer.classList.add('hidden'); // close the modal if switching to a read-only view
+                hideLogRound(); // close the modal if switching to a read-only view
                 UI.recordPlayerNameEl.textContent = e.target.options[e.target.selectedIndex].text + "'s";
                 UI.readonlyWarningContainer.classList.remove('hidden');
             }

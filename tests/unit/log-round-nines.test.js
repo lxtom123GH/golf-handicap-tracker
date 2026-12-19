@@ -131,8 +131,12 @@ describe('Log a past round: nine-hole cards', () => {
         const bad = [...$('add-round-form').elements].filter(el => el.willValidate && !el.checkValidity());
         expect(bad.map(el => el.id)).toEqual([]);
 
+        const dialog = $('add-round-container');
+        dialog.open = true;
+        dialog.close = vi.fn();
         await submit();
         expect(writes.last, 'the round should have been written').toBeTruthy();
+        expect(dialog.close).toHaveBeenCalledOnce();
         expect(writes.last.holesPlayed).toBe(9);
         expect(writes.last.rating).toBe(35);
         expect(writes.last.notCounting).toBe(false);
