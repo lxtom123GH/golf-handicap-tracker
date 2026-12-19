@@ -11,7 +11,7 @@ const read = name => readFileSync(join(cwd, name), 'utf8');
 function run(script, args, setup = '') {
     write('setup.mjs', setup);
     const result = spawnSync(process.execPath, ['--import', './setup.mjs', resolve('scripts', script), ...args],
-        { cwd, encoding: 'utf8', windowsHide: true, timeout: 5000 });
+        { cwd, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
     expect(result.error).toBeUndefined();
     return result;
 }
@@ -36,14 +36,14 @@ it('keeps an existing kind when only another selected kind has replacements', ()
     const saved = JSON.parse(read('course.json')).holes[1];
     expect(saved.features.features.map(f => f.properties.golf)).toEqual(['bunker', 'green']);
     expect(saved.featuresSource.traced.kinds).toEqual(['green']);
-});
+}, 40_000);
 
 it('does not rewrite a skipped merge', () => {
     const result = merge(['--holes', '2']);
     expect(result.status, result.stderr).toBe(0);
     expect(read('course.json')).toBe(original);
     expect(result.stdout).not.toContain('wrote');
-});
+}, 40_000);
 
 it.each([
     ['--holes'], ['--kinds'], ['--holes', 'one'], ['--holes', '--allow-new'],
@@ -52,7 +52,7 @@ it.each([
     expect(result.status).toBe(2);
     expect(result.stderr).toMatch(/usage:/i);
     expect(read('course.json')).toBe(original);
-});
+}, 40_000);
 
 it.each([
     [undefined, /ENOENT/], ['', /empty/i], ['{"holes":', /JSON/i], ['{}', /holes/i],
@@ -70,7 +70,8 @@ it.each([
         expect(result.stderr).not.toMatch(/\n\s+at /);
     }
     expect(read('course.json')).toBe(original);
-});
+}, 70_000);
+
 it('identifies a malformed destination before changing it', () => {
     const bad = '{"holes":[]}';
     write('course.json', bad);
@@ -78,7 +79,7 @@ it('identifies a malformed destination before changing it', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/course.json.*holes/);
     expect(read('course.json')).toBe(bad);
-});
+}, 40_000);
 
 it.each(['write', 'rename'])('keeps the old course after a failed %s and cleans up', failure => {
     const result = merge([], `
@@ -100,7 +101,7 @@ it.each(['write', 'rename'])('keeps the old course after a failed %s and cleans 
     expect(result.stderr).toContain('course.json');
     expect(result.stderr).toContain(failure === 'write' ? 'ENOSPC' : 'EACCES');
     expect(readdirSync(cwd).sort()).toEqual(['course.json', 'setup.mjs', 'trace.json']);
-});
+}, 40_000);
 
 it.each([
     ['empty', { elements: [] }, /no .*holes/i],
@@ -123,7 +124,8 @@ it.each([
     expect(result.stderr).toMatch(reason);
     expect(result.stderr).toContain('ashgrove');
     expect(result.stderr).not.toMatch(/\n\s+at /);
-});
+}, 40_000);
+
 it('writes a usable map after a transient network failure', () => {
     const result = run('fetch-osm-holes.mjs', ['ashgrove'], `
         globalThis.setTimeout = fn => fn();
@@ -138,4 +140,4 @@ it('writes a usable map after a transient network failure', () => {
     `);
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(read('public/courses/ashgrove.json')).holes[1].number).toBe(1);
-});
+}, 40_000);

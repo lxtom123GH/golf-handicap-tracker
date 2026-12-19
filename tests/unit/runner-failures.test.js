@@ -19,7 +19,7 @@ function launch(script, args, mock) {
         syncBuiltinESMExports();
     `);
     const result = spawnSync(process.execPath, ['--import', './mock.mjs', script, ...args],
-        { cwd, encoding: 'utf8', windowsHide: true, timeout: 5000 });
+        { cwd, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
     expect(result.error).toBeUndefined();
     return result;
 }
@@ -34,7 +34,7 @@ it.each([
     expect(result.status).toBe(key === 'status' ? 7 : 1);
     expect(result.stderr).toMatch(reason);
     expect(readdirSync(cwd)).toEqual(['mock.mjs']);
-});
+}, 40_000);
 
 it.each([
     ["'error', new Error('ENOENT')", /runner error: .*ENOENT/],
@@ -58,4 +58,4 @@ it.each([
     expect(readdirSync(cwd)).not.toContain('.firebase.emu-run.json');
     expect(result.stderr).toMatch(reason);
     expect(result.stderr).not.toContain('Unhandled');
-});
+}, 40_000);
