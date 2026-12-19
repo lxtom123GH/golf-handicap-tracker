@@ -9,7 +9,7 @@ import { UI } from './ui.js';
 import { bindPracticeCaddyUI } from './ui.js';
 import { escapeHtml } from './escape.js';
 import { showToast } from './modules/score-input.js';
-import { localToday, parseLocalDate } from './dates.js';
+import { localToday, parseLocalDate, toLocalDateString } from './dates.js';
 
 let unsubscribePractice = null;
 let unsubscribeAssignedDrills = null;
@@ -263,7 +263,8 @@ export function initPractice() {
                 if (r.data && Object.keys(r.data).length > 0) {
                     details = Object.entries(r.data).map(([k, v]) => `${k.replace('_', ' ')}: ${v}`).join(' | ');
                 }
-                return `${new Date(r.date?.toDate?.() || r.date).toLocaleDateString()},"${r.drillName}",${r.score},"${details}"`;
+                const day = r.date ? toLocalDateString(r.date.toDate?.() ?? r.date) : null;
+                return `${day ?? ''},"${r.drillName}",${r.score},"${details}"`;
             }).join('\n');
             const blob = new Blob([csv], { type: 'text/csv' });
             const url = window.URL.createObjectURL(blob);

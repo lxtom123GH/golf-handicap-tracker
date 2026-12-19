@@ -232,6 +232,15 @@ describe('computeStrategyComparison (BL-DEC-01)', () => {
         expect(decade.putts).toBe(31);
     });
 
+    it('does not count an impossible leap day as a March round', () => {
+        const rounds = [
+            { date: '2025-02-29' }, { date: null }, { date: 'invalid' },
+            { date: '2025-03-01', notCounting: true }, { date: '2025-03-01', totalStableford: 31 },
+        ];
+        const [result] = computeStrategyComparison(rounds, [{ start: '2025-03-01', end: null }]);
+        expect(result).toMatchObject({ rounds: 1, stableford: 31 });
+    });
+
     it('includes Tiger-5 per-18 only for rounds carrying holeScores', () => {
         const withDetail = round('2026-08-10', 32, 33, [
             { h: 1, par: 4, gross: 6, putts: 2 }, { h: 2, par: 5, gross: 5, putts: 2 },

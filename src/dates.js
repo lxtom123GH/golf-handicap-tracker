@@ -20,15 +20,21 @@
 /**
  * The YYYY-MM-DD calendar day of an instant, in the local zone.
  *
- * @param {Date} [date] - The instant to read; defaults to now.
+ * @param {Date|string} [date] - An instant or a YYYY-MM-DD day; defaults to now.
  * @returns {string|null} The local day as YYYY-MM-DD, or null if not a date.
  */
 export function toLocalDateString(date = new Date()) {
+    // A date-only string already names the player's day. Parsing it as an
+    // instant would shift it west of UTC and could roll 29 February into March.
+    if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+        return parseLocalDate(date) ? date.trim() : null;
+    }
     const d = (date instanceof Date) ? date : new Date(date);
     if (Number.isNaN(d.getTime())) return null;
+    const year = String(d.getFullYear()).padStart(4, '0');
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
-    return `${d.getFullYear()}-${month}-${day}`;
+    return `${year}-${month}-${day}`;
 }
 
 /**
@@ -58,10 +64,10 @@ export function parseLocalDate(value) {
     if (!m) return null;
     const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    const d = new Date(year, month - 1, day);
-    // setFullYear keeps years 0-99 out of the 1900s, and the round-trip check
-    // rejects a day that rolled over (31 February and friends).
-    d.setFullYear(year);
+    // Set all three fields together. The constructor would interpret year
+    // 0000 as 1900 and roll its valid leap day into March before we could fix it.
+    const d = new Date(2000, 0, 1);
+    d.setFullYear(year, month - 1, day);
     if (d.getMonth() !== month - 1 || d.getDate() !== day) return null;
     return d;
 }
