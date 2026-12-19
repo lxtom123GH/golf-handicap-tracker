@@ -287,7 +287,7 @@ let _savedRoundId = null;
  * reload: the end-of-round backup carries its id)? Abandon must not delete a
  * saved round (simplify C21, review P1).
  * @param {string|null} roundId
- * @returns {boolean}
+ * @returns {boolean|null} Null when the saved status cannot be checked.
  */
 export function roundAlreadySaved(roundId) {
     if (!roundId) return false;

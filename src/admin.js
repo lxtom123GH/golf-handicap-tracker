@@ -6,6 +6,7 @@
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
 import { csvRows, buildCsvRound } from './csv-rows.js';
+import { parseLocalDate } from './dates.js';
 import { escapeHtml } from './escape.js';
 
 window.refreshAdminDashboard = async () => {
@@ -178,37 +179,50 @@ export function bindAdminInvite() {
     const btnImport = document.getElementById('btn-import-csv');
     const importMsgEl = document.getElementById('import-msg');
     if (btnImport) {
+        function importError(message) {
+            importMsgEl.textContent = message;
+            importMsgEl.style.color = 'var(--danger)';
+        }
+
         async function importFile(file, targetUid) {
+            // File.text() and the CSV parser both materialise the full input.
+            if (file.size > 5 * 1024 * 1024) return importError('Split the CSV into files of 5 MiB or less, each with a header.');
             let text;
             try {
                 text = await file.text();
             } catch {
-                importMsgEl.textContent = 'Could not read the CSV file. Choose the file again and retry.';
-                importMsgEl.style.color = 'var(--danger)';
-                return;
+                return importError('Could not read the CSV file. Choose the file again and retry.');
             }
+            if (!text.trim()) return importError('The CSV is empty. Choose a file with round data.');
             const rows = csvRows(text);
             const headers = rows.next().value;
+            const columns = new Set(headers);
+            const hasScore = columns.has('adjustedGross') || (columns.has('stablefordPoints') && columns.has('dailyHandicap'));
+            if (!headers || columns.size !== headers.length || !hasScore ||
+                !['date', 'course', 'courseRating', 'slopeRating'].every(key => columns.has(key))) {
+                return importError('Invalid CSV header. Check the column names against the template.');
+            }
             let imported = 0, errors = 0;
+            const summary = () => `${imported} rounds added${errors ? `, ${errors} rows skipped (invalid data)` : ''}`;
 
             for (const values of rows) {
-                if (!headers || !values || values.length !== headers.length) {
+                if (!values || values.length !== headers.length) {
                     errors++;
                     continue;
                 }
                 const row = Object.fromEntries(headers.map((header, i) => [header, values[i]]));
-                let gross = parseFloat(row.adjustedGross);
-                const cr = parseFloat(row.courseRating);
-                const sr = parseFloat(row.slopeRating);
-                const holes = parseInt(row.holes) || 18;
-
-                if (isNaN(gross) && row.stablefordPoints && row.dailyHandicap) {
-                    const stbf = parseInt(row.stablefordPoints);
-                    const dh = parseInt(row.dailyHandicap);
-                    const par = parseInt(row.par) || 72;
-                    if (!isNaN(stbf) && !isNaN(dh)) gross = par + dh + 36 - stbf;
+                const cr = Number(row.courseRating);
+                const sr = Number(row.slopeRating);
+                const holes = Number(row.holes || 18);
+                let gross = Number(row.adjustedGross);
+                if (!row.adjustedGross && row.stablefordPoints && row.dailyHandicap) {
+                    const points = Number(row.stablefordPoints);
+                    const handicap = Number(row.dailyHandicap);
+                    const par = Number(row.par || 72);
+                    if ([points, handicap, par].every(Number.isInteger)) gross = par + handicap + 36 - points;
                 }
-                if (!row.date || !row.course || isNaN(gross) || isNaN(cr) || isNaN(sr)) {
+                if (!parseLocalDate(row.date) || !row.course.trim() || ![9, 18].includes(holes) ||
+                    ![gross, cr, sr].every(n => Number.isFinite(n) && n > 0)) {
                     errors++;
                     continue;
                 }
@@ -218,10 +232,14 @@ export function bindAdminInvite() {
                         targetUid, row, { rating: cr, slope: sr, adjustedGross: gross, holes }, serverTimestamp()
                     ));
                     imported++;
-                } catch (_) { errors++; }
+                } catch {
+                    return importError(`Import stopped at data record ${imported + errors + 1}. ${summary()}. ` +
+                        'The save could not be confirmed. Check the golfer’s rounds before retrying to avoid duplicates.');
+                }
             }
 
-            importMsgEl.textContent = `✅ Import complete: ${imported} rounds added${errors > 0 ? `, ${errors} rows skipped (invalid data)` : ''}.`;
+            if (!imported && !errors) return importError('The CSV has no data rows. Add rounds below the header.');
+            importMsgEl.textContent = `Import complete: ${summary()}.`;
             importMsgEl.style.color = errors > 0 ? '#92400e' : 'var(--success-readable)';
         }
 

@@ -168,7 +168,13 @@ async function main() {
   let code = 1;
   try {
     const child = spawn('npx', fbArgs, { cwd: REPO, stdio: 'inherit', shell: true, env: childEnv });
-    code = await new Promise((res) => child.on('exit', res));
+    code = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (status, signal) => {
+        if (signal) reject(new Error(`emulators:exec stopped by ${signal}`));
+        else resolve(status);
+      });
+    });
   } finally {
     try { unlinkSync(GEN_CFG); } catch { /* already gone */ }
   }

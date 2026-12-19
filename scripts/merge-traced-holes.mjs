@@ -14,43 +14,58 @@
 // per-feature provenance so the wizard's attribution line can say where a
 // polygon came from.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readCourse, replaceCourseFile } from './course-file.mjs';
 
-const args = process.argv.slice(2);
-const src = args[0];
-const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
-const into = opt('--into');
-const kinds = new Set((opt('--kinds', 'green')).split(',').map(s => s.trim()).filter(Boolean));
-const holesArg = opt('--holes', '');
-const only = holesArg ? new Set(holesArg.split(',').map(Number)) : null;
-const allowNew = args.includes('--allow-new');
-if (!src || !into) { console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]'); process.exit(2); }
+function usage() {
+    console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]');
+    process.exit(2);
+}
 
-const traced = JSON.parse(readFileSync(src, 'utf8'));
-const course = JSON.parse(readFileSync(into, 'utf8'));
-course.holes ||= {};
+const [src, ...args] = process.argv.slice(2);
+const options = new Map();
+for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (options.has(flag) || !['--into', '--kinds', '--holes', '--allow-new'].includes(flag)) usage();
+    if (flag === '--allow-new') options.set(flag, true);
+    else {
+        const value = args[++i];
+        if (!value?.trim() || value.startsWith('--')) usage();
+        options.set(flag, value);
+    }
+}
+const into = options.get('--into');
+if (!src || src.startsWith('--') || !into) usage();
+const kinds = new Set((options.get('--kinds') ?? 'green').split(',').map(s => s.trim()));
+const only = options.has('--holes') ? new Set(options.get('--holes').split(',').map(Number)) : null;
+if (kinds.has('') || (only && [...only].some(n => !Number.isSafeInteger(n) || n < 1))) usage();
+const allowNew = options.has('--allow-new');
+
+const traced = readCourse(src, { traced: true });
+const course = readCourse(into);
 const report = [];
+let changed = false;
 for (const [k, th] of Object.entries(traced.holes || {})) {
     const n = Number(k);
     if (only && !only.has(n)) continue;
-    let ch = course.holes[n];
-    if (!ch) {
-        if (!allowNew) { report.push(`hole ${n}: not in target, skipped (use --allow-new to copy the whole hole)`); continue; }
-        ch = course.holes[n] = { ...th, features: { type: 'FeatureCollection', features: [] } };
-    }
-    // `fairwayLine` is a hole-level field (brief §7b.2), merged by name like a kind.
-    let copiedLine = false;
-    if (kinds.has('fairwayLine') && Array.isArray(th.fairwayLine) && th.fairwayLine.length >= 3) {
-        ch.fairwayLine = th.fairwayLine.map(p => ({ lat: p.lat, lon: p.lon, widthM: Number(p.widthM) || 35 }));
-        copiedLine = true;
+    if (!course.holes[n] && !allowNew) {
+        report.push(`hole ${n}: not in target, skipped (use --allow-new to copy the whole hole)`);
+        continue;
     }
     const incoming = (th.features?.features || []).filter(f => kinds.has(f.properties?.golf));
-    if (!incoming.length && !copiedLine) { report.push(`hole ${n}: no ${[...kinds].join('/')} in the traced file, skipped`); continue; }
-    if (!incoming.length) { report.push(`hole ${n}: fairwayLine copied (${ch.fairwayLine.length} pts)`); ch.featuresSource = { ...(ch.featuresSource || {}), traced: { provider: traced.source?.provider, licence: traced.source?.licence, attribution: traced.source?.attribution, kinds: [...kinds], mergedAt: new Date().toISOString().slice(0, 10) } }; continue; }
-    ch.features ||= { type: 'FeatureCollection', features: [] };
-    const before = (ch.features.features || []).length;
-    const kept = (ch.features.features || []).filter(f => !kinds.has(f.properties?.golf));
-    const replaced = before - kept.length;
+    const replacedKinds = new Set(incoming.map(f => f.properties.golf));
+    const copyLine = kinds.has('fairwayLine') && Array.isArray(th.fairwayLine) && th.fairwayLine.length >= 3;
+    if (!incoming.length && !copyLine) {
+        report.push(`hole ${n}: no ${[...kinds].join('/')} in the traced file, skipped`);
+        continue;
+    }
+    const ch = course.holes[n] ??= { ...th, features: { type: 'FeatureCollection', features: [] } };
+    if (copyLine) {
+        ch.fairwayLine = th.fairwayLine.map(p => ({ lat: p.lat, lon: p.lon, widthM: Number(p.widthM) || 35 }));
+        replacedKinds.add('fairwayLine');
+    }
+    const existing = ch.features?.features || [];
+    const kept = existing.filter(f => !replacedKinds.has(f.properties?.golf));
+    const replaced = existing.length - kept.length;
     const stamped = incoming.map(f => ({
         ...f,
         properties: {
@@ -60,11 +75,20 @@ for (const [k, th] of Object.entries(traced.holes || {})) {
             tracedAt: traced.source?.tracedAt,
         },
     }));
-    ch.features.features = [...kept, ...stamped];
-    ch.featuresSource = { ...(ch.featuresSource || {}), traced: { provider: traced.source?.provider, licence: traced.source?.licence, attribution: traced.source?.attribution, kinds: [...kinds], mergedAt: new Date().toISOString().slice(0, 10) } };
-    report.push(`hole ${n}: +${stamped.length} ${[...kinds].join('/')} (replaced ${replaced} existing)`);
+    if (stamped.length) {
+        ch.features ||= { type: 'FeatureCollection' };
+        ch.features.features = [...kept, ...stamped];
+    }
+    changed = true;
+    ch.featuresSource = { ...(ch.featuresSource || {}), traced: { provider: traced.source?.provider, licence: traced.source?.licence, attribution: traced.source?.attribution, kinds: [...replacedKinds], mergedAt: new Date().toISOString().slice(0, 10) } };
+    report.push(`hole ${n}: +${stamped.length} ${[...replacedKinds].join('/')} (replaced ${replaced} existing)`);
+}
+if (!changed) {
+    console.log([...report, 'No matching features. Course unchanged.'].join('\n'));
+    process.exit(0);
 }
 course.attributions = Array.from(new Set([...(course.attributions || []), course.source?.attribution, traced.source?.attribution].filter(Boolean)));
-writeFileSync(into, JSON.stringify(course));
+const contents = JSON.stringify(course);
+replaceCourseFile(into, contents);
 console.log(report.join('\n'));
-console.log(`wrote ${into} (${Math.round(JSON.stringify(course).length / 1024)} KB)`);
+console.log(`wrote ${into} (${Math.round(contents.length / 1024)} KB)`);

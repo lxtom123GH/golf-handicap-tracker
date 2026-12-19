@@ -80,21 +80,24 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  */
 export function writeRoundBackup(backup) {
     const key = `${BACKUP_PREFIX}${Date.now()}`;
-    let json;
     try {
-        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
-        json = JSON.stringify(backup);
-        localStorage.setItem(key, json);
-        return key;
+        writeWithRecorderRetry(key, JSON.stringify(backup));
     } catch (e) {
-        // A backup outranks diagnostics: give back the flight recorder's
-        // fallback copy (if any) and retry once.
-        if (json !== undefined && releaseRecorderStorage()) {
-            try { localStorage.setItem(key, json); return key; } catch { /* still full */ }
-        }
-        // A backup that cannot be written must never break the save it backs up.
         console.warn("[Persistence] Round backup not written:", e);
         return null;
+    }
+    // Only retire an older backup once the replacement is on disk.
+    try { pruneRoundBackups(); }
+    catch (e) { console.warn("[Persistence] Could not prune round backups:", e); }
+    return key;
+}
+
+function writeWithRecorderRetry(key, json) {
+    try {
+        localStorage.setItem(key, json);
+    } catch (e) {
+        if (e.name !== 'QuotaExceededError' || !releaseRecorderStorage()) throw e;
+        localStorage.setItem(key, json);
     }
 }
 
@@ -102,27 +105,32 @@ export function writeRoundBackup(backup) {
  * True when an end-of-round backup exists for this round id, i.e. the round
  * was saved (simplify C21: Abandon must not delete a saved round).
  * @param {string} roundId
- * @returns {boolean}
+ * @returns {boolean|null} Null when storage cannot establish whether it was saved.
  */
 export function hasRoundBackup(roundId) {
     if (!roundId) return false;
-    // A one-line marker too: backups can be pruned when storage is full.
-    try { if (localStorage.getItem(LAST_SAVED_KEY) === roundId) return true; } catch { /* storage off */ }
-    // Review P2 (Codex): backups written before this change carry no roundId.
-    // Round ids are `round_<start ms>` and backup keys `round_backup_<save ms>`,
-    // and only one round is live at a time, so an id-less backup saved AFTER
-    // this round started is this round's save. Errs toward keeping the data.
     const started = Number(/^round_(\d+)/.exec(roundId)?.[1]);
-    return listRoundBackups().some(key => {
-        try {
-            const backup = JSON.parse(localStorage.getItem(key) || 'null');
-            if (backup?.roundId) return backup.roundId === roundId;
+    let uncertain = false;
+    try {
+        if (localStorage.getItem(LAST_SAVED_KEY) === roundId) return true;
+        for (const key of listRoundBackups()) {
             const savedAt = Number(key.slice(BACKUP_PREFIX.length));
-            return Number.isFinite(started) && savedAt >= started;
-        } catch {
-            return false;
+            const recent = Number.isFinite(started) && savedAt >= started;
+            const raw = localStorage.getItem(key);
+            let backup;
+            try { backup = JSON.parse(raw); }
+            catch {
+                if (recent) uncertain = true;
+                continue;
+            }
+            // A legacy backup has no id. Only one round can be live, so a
+            // backup made since it started is enough reason to keep its shots.
+            if (backup?.roundId ? backup.roundId === roundId : recent) return true;
         }
-    });
+    } catch {
+        return null;
+    }
+    return uncertain ? null : false;
 }
 
 /**
@@ -168,48 +176,54 @@ export function saveRoundState() {
         stateToSave[field] = AppState[field];
     });
 
-    // F-14: this write was bare, and it runs inside a stateChange listener —
-    // a QuotaExceededError here is swallowed by dispatchEvent, so the round
-    // silently stopped being saved with no error and no UI change. Prune the
-    // stale end-of-round backups (the things filling the quota) and retry once.
-    const payload = JSON.stringify(stateToSave);
     try {
-        localStorage.setItem(GOLF_APP_STATE_KEY, payload);
-    } catch (e) {
-        console.warn("[Persistence] Round state write failed; pruning backups and retrying.", e);
-        // The flight recorder's small fallback copy is given up first, before
-        // any round backup is pruned. It only exists when IndexedDB failed.
-        if (releaseRecorderStorage()) {
-            try {
-                localStorage.setItem(GOLF_APP_STATE_KEY, payload);
-                console.log("[Persistence] Round state saved after releasing diagnostics storage.");
-                return;
-            } catch { /* still full: prune backups below */ }
-        }
-        pruneRoundBackups(0);
+        const payload = JSON.stringify(stateToSave);
         try {
-            localStorage.setItem(GOLF_APP_STATE_KEY, payload);
-        } catch (e2) {
-            console.error("[Persistence] Round state STILL not saved — device storage is full.", e2);
-            alert("Your phone's storage is full, so this round can no longer be saved automatically. Finish and save the round, or free up space.");
-            return;
+            writeWithRecorderRetry(GOLF_APP_STATE_KEY, payload);
+        } catch (error) {
+            if (error.name !== 'QuotaExceededError') throw error;
+            retryAfterPruning(payload, error);
         }
+        warnedRoundId = null;
+    } catch (error) {
+        console.error("[Persistence] Round state not saved:", error);
+        if (warnedRoundId === AppState.activeRoundId) return;
+        warnedRoundId = AppState.activeRoundId;
+        const reason = error.name === 'QuotaExceededError' ? 'full' : 'unavailable';
+        alert(`Device storage is ${reason}. This round cannot be saved automatically. Finish and save before closing the app.`);
     }
-    console.log("[Persistence] Round state saved to localStorage.");
 }
 
-/**
- * Load round state from localStorage into AppState
- */
-export function loadRoundState() {
-    const saved = localStorage.getItem(GOLF_APP_STATE_KEY);
-    if (!saved) return false;
+let warnedRoundId = null;
 
+function retryAfterPruning(payload, error) {
+    for (const key of listRoundBackups()) {
+        const raw = localStorage.getItem(key);
+        // An unsynced round may have no other copy.
+        try { if (JSON.parse(raw)?.synced === false) continue; }
+        catch { /* unreadable backup */ }
+        localStorage.removeItem(key);
+        try {
+            localStorage.setItem(GOLF_APP_STATE_KEY, payload);
+            return;
+        } catch (retryError) {
+            if (retryError.name !== 'QuotaExceededError') throw retryError;
+        }
+    }
+    throw error;
+}
+
+let restoringRound = false;
+
+export function loadRoundState() {
     try {
+        const saved = localStorage.getItem(GOLF_APP_STATE_KEY);
+        if (!saved) return false;
         const parsed = JSON.parse(saved);
         if (!parsed.activeRoundId) return false;
 
-        // Apply fields to AppState
+        // The proxy emits a change per field. Never save a half-restored round.
+        restoringRound = true;
         PERSIST_FIELDS.forEach(field => {
             if (parsed[field] !== undefined) {
                 AppState[field] = parsed[field];
@@ -221,6 +235,8 @@ export function loadRoundState() {
     } catch (e) {
         console.error("[Persistence] Error loading state:", e);
         return false;
+    } finally {
+        restoringRound = false;
     }
 }
 
@@ -228,8 +244,12 @@ export function loadRoundState() {
  * Clear round state from localStorage
  */
 export function clearRoundState() {
-    localStorage.removeItem(GOLF_APP_STATE_KEY);
-    console.log("[Persistence] Round state cleared from localStorage.");
+    try {
+        localStorage.removeItem(GOLF_APP_STATE_KEY);
+    } catch (e) {
+        console.warn("[Persistence] Could not clear round state:", e);
+        alert("Could not clear this round from device storage. It may reappear when you reopen the app.");
+    }
 }
 
 // F-15: set while a hydrated round is being dropped from MEMORY only. The
@@ -341,7 +361,7 @@ window.addEventListener('stateChange', (e) => {
     const { property, newValue } = e.detail;
 
     // Auto-save when round fields change
-    if (PERSIST_FIELDS.includes(property)) {
+    if (!restoringRound && PERSIST_FIELDS.includes(property)) {
         if (_forgettingInMemory) {
             // F-15: memory-only teardown — the snapshot on disk is not ours to delete.
             return;

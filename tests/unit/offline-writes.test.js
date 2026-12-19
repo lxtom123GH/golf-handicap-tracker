@@ -324,6 +324,27 @@ describe('F-18 Abandon round works offline', () => {
         expect(getDocs).toHaveBeenCalled();
     });
 
+    it.each(['unreadable storage', 'damaged recent backup'])('keeps shots on exit with %s', async failure => {
+        const started = Number(roundId.split('_')[1]);
+        const key = `round_backup_${started + 1000}`;
+        localStorage.setItem(key, failure === 'unreadable storage' ? JSON.stringify({ roundId }) : '{');
+        const spy = vi.spyOn(Object.getPrototypeOf(localStorage), 'getItem');
+        if (failure === 'unreadable storage') {
+            spy.mockImplementation(() => { throw new DOMException('Unavailable', 'SecurityError'); });
+        }
+        getDocs.mockClear();
+        try {
+            document.getElementById('btn-oc-exit').click();
+            await settleUi();
+        } finally {
+            spy.mockRestore();
+        }
+        expect(window.confirm.mock.calls[0][0]).toMatch(/could not check.*shots.*kept/i);
+        expect(AppState.activeRoundId).toBeNull();
+        expect(getDocs).not.toHaveBeenCalled();
+        expect(writeBatch).not.toHaveBeenCalled();
+    });
+
     it('a saved round whose backups were pruned for space is still left (the saved-round marker)', async () => {
         localStorage.setItem('golf_last_saved_round', roundId);
         getDocs.mockClear();

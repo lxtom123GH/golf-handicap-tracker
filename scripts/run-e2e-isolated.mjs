@@ -38,6 +38,9 @@ const cli = fileURLToPath(new URL('../node_modules/@playwright/test/cli.js', imp
 let status;
 try {
     const r = spawnSync(process.execPath, [cli, 'test', ...process.argv.slice(2)], { stdio: 'inherit', env });
+    if (r.error) console.error(`Could not start Playwright: ${r.error.message}`);
+    else if (r.signal) console.error(`Playwright stopped by ${r.signal}.`);
+    else if (r.status !== 0) console.error(`Playwright failed with exit code ${r.status}.`);
     status = r.status ?? 1;
 } finally {
     unlinkSync(config);

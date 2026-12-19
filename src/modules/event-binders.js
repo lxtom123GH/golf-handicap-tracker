@@ -970,8 +970,12 @@ async function discardRoundOnce() {
     // Review P1: saving doesn't end the round (the locker room does), and a
     // reload there restores it as live. Abandoning THAT must never delete the
     // saved handicap round or its shots: leave it, keep the data.
-    if (roundAlreadySaved(AppState.activeRoundId)) {
-        if (confirm("This round was already sent to save. Leave it? It and its shots are kept (nothing is deleted).")) {
+    const saved = roundAlreadySaved(AppState.activeRoundId);
+    if (saved !== false) {
+        const message = saved
+            ? "This round was already sent to save. Leave it? It and its shots are kept (nothing is deleted)."
+            : "Could not check whether this round was saved. Leave anyway? Unsaved scores will be lost. Logged shots will be kept.";
+        if (confirm(message)) {
             endRoundCleanup();
         }
         return;
