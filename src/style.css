@@ -2955,6 +2955,40 @@ dialog.modal-overlay::backdrop {
     padding: 20px;
 }
 
+#hole-grid-container {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+#hole-grid-container > em {
+    grid-column: 1 / -1;
+}
+
+#hole-grid-container label {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.hole-score-input {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 5px;
+    text-align: center;
+    font-size: 1rem;
+}
+
+@media (max-width: 580px) {
+    #hole-grid-container {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
 .editor-btn-plus,
 .editor-btn-minus {
     display: flex;

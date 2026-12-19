@@ -32,6 +32,13 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 
             assert.deepEqual(errors, []);
         });
 
+        async function openGrid() {
+            await show(page, 'tab-oncourse');
+            await page.locator('#btn-oc-log-past-round').press('Enter');
+            await page.locator('#course-select').selectOption('Synthetic|Nine');
+            await page.locator('#hole-grid-container').scrollIntoViewIfNeeded();
+        }
+
         it('keeps sign-in controls in keyboard order with a visible outline', async () => {
             const stops = [];
             for (const id of ['auth-email', 'auth-password', 'btn-login', 'btn-register',
@@ -112,6 +119,26 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 1280, height: 720 
             await page.mouse.click(50, viewport.height - 10);
             assert.equal(await active(), 'btn-oc-log-past-round');
             assert.equal(await page.locator('#add-round-container').isVisible(), false);
+        });
+
+        it('names score inputs by physical hole and passes axe with the grid in view', async () => {
+            await openGrid();
+            const dialog = page.locator('#add-round-container');
+            const issues = await audit(page, 'past-round');
+            assert.deepEqual(issues, []);
+            for (let n = 10; n <= 18; n++) {
+                assert.equal(await dialog.getByRole('spinbutton', { name: new RegExp('Hole ' + n + ' strokes') }).count(), 1);
+            }
+        });
+
+        it('fits nine touch-sized score inputs without horizontal scrolling', async () => {
+            await openGrid();
+            const sizes = await page.locator('.hole-score-input').evaluateAll(inputs =>
+                inputs.map(el => [el.offsetWidth, el.offsetHeight]));
+            assert.equal(sizes.length, 9);
+            assert.ok(sizes.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(sizes));
+            assert.ok(await page.locator('#add-round-container .modal-content')
+                .evaluate(el => el.scrollWidth <= el.clientWidth));
         });
     });
 }
