@@ -13,7 +13,7 @@ import { renderIndexExplainer } from './modules/insights-render.js';
 import { coldStartPreview } from './cold-start.js';
 import { countCountingHoles, INITIAL_INDEX_HOLES } from './round-validity.js';
 import { parseLocalDate, isRoundDateInFuture } from './dates.js';
-import { isRoundPlayerId, minimumAdjustedGross } from './round-entry.js';
+import { isRoundPlayerId, minimumAdjustedGross, parseRoundDay } from './round-entry.js';
 import { RATING_MAX, SLOPE_MIN, SLOPE_MAX } from './course-data.js';
 import { privateHandicapPath, mergeIndexHistories } from './index-history.js';
 import { strokesReceived } from './stroke-allocation.js';
@@ -792,10 +792,8 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
         // order, which is exactly the ordering `orderBy("date","desc")` uses to
         // pick the most recent 20. The entry instant is still recorded, as
         // createdAt, where it cannot masquerade as the date played.
-        const played = parseLocalDate(datePlayed);
-        if (datePlayed !== undefined && (typeof datePlayed !== 'string' || !played
-            || datePlayed !== datePlayed.trim() || played.getFullYear() < 1
-            || isRoundDateInFuture(datePlayed))) return false;
+        const played = parseRoundDay(datePlayed);
+        if (datePlayed !== undefined && (!played || isRoundDateInFuture(datePlayed))) return false;
         const roundData = {
             uid,
             course: course,

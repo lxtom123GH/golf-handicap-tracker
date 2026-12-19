@@ -1873,7 +1873,7 @@ export function resolveRoundRatings(courseName, teeName) {
     const parEl = document.getElementById('oc-stat-par');
     const rating = crEl ? parseFloat(crEl.value) : NaN;
     const slope = srEl ? parseFloat(srEl.value) : NaN;
-    const par = parEl ? parseInt(parEl.value) : NaN;
+    const par = parEl?.value ? Number(parEl.value) : NaN;
     const counting = isPlausibleRating(rating, slope, par);
     return { rating, slope, par, ratable: false, counting };
 }

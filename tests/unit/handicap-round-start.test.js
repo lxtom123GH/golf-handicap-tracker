@@ -244,6 +244,35 @@ describe('on-course round-start handicap resolution', () => {
         expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBe(63);
     });
 
+    it.each(['', '   ', ' guest_a', 'a/b', null, 17, 'host-uid'])(
+        'checks the second player id %j before looking up the group', async uid => {
+            mocks.appState.liveRoundGroups = [group('host-uid'), group(uid)];
+            await bindStartRound()();
+            expect(mocks.appState.activeRoundId).toBeNull();
+            expect(mocks.oncourse.getPlayerHandicap).not.toHaveBeenCalled();
+            expect(globalThis.alert).toHaveBeenCalledWith(expect.stringMatching(/player/i));
+        });
+
+    it('requires a current player even when the group is already filled in', async () => {
+        mocks.appState.currentUser = null;
+        await bindStartRound()();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(mocks.oncourse.getPlayerHandicap).not.toHaveBeenCalled();
+    });
+
+    it.each(['current player', 'group'])('leaves setup open if the %s changes during lookup', async change => {
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(async () => {
+            if (change === 'group') mocks.appState.liveRoundGroups = [group('other')];
+            else mocks.appState.currentUser = { uid: 'other' };
+            return 18;
+        });
+        await bindStartRound()();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(mocks.appState.currentRoundRatings).toBeNull();
+        expect(mocks.mutateList).not.toHaveBeenCalled();
+        expect(globalThis.alert).toHaveBeenCalledWith(expect.stringMatching(/player/i));
+    });
+
     it('rejects a future date before changing round metadata', async () => {
         document.body.insertAdjacentHTML('beforeend', '<input id="oc-round-date" value="2026-10-01">');
         mocks.appState.currentRoundTee = 'old-tee';

@@ -1,3 +1,11 @@
+import { parseLocalDate } from './dates.js';
+
+export function parseRoundDay(value) {
+    if (typeof value !== 'string' || value !== value.trim()) return null;
+    const day = parseLocalDate(value);
+    return day && day.getFullYear() > 0 ? day : null;
+}
+
 // Keep the form's rating-relative floor for short courses. Even an all-ace
 // round needs one stroke per hole.
 export function minimumAdjustedGross(holes, rating) {
