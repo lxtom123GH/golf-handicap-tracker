@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import { readFileSync } from 'node:fs';
 import { aiErrorMessage } from '../../src/ai-errors.js';
+import { isAdmittedUser } from '../../src/approval.js';
 
 // Pre-publish security gate (2026-10-09): pending (self-registered, not yet
 // approved) accounts could call every paid Gemini callable and upload audio
@@ -36,6 +37,20 @@ function fakeDb(users) {
 }
 
 describe('isApprovedMember', () => {
+    it.each([
+        [{ isApproved: true }, true],
+        [{ isAdmin: true }, true],
+        [{ isApproved: false, isAdmin: true }, true],
+        [{ isApproved: false, isAdmin: false }, false],
+        [{ isApproved: 'true', isAdmin: 1 }, false],
+        [{}, false],
+        [null, false],
+        [undefined, false],
+    ])('agrees with the client for %j', (profile, expected) => {
+        expect(isAdmittedUser(profile)).toBe(expected);
+        expect(isApprovedMember(profile)).toBe(expected);
+    });
+
     it('admits isApproved === true and admins', () => {
         expect(isApprovedMember({ isApproved: true })).toBe(true);
         expect(isApprovedMember({ isAdmin: true })).toBe(true);
