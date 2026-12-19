@@ -115,3 +115,80 @@ it('checks the handicap document separately from its siblings', async () => {
     await assertFails(sibling.set(history));
     await assertFails(sibling.get());
 });
+
+describe('feed and follows', () => {
+    it('checks a feed entry before, during and after a follow', async () => {
+        const path = 'feed/one';
+        await seed({ [path]: { actorUid: 'player', type: 'round_logged' } });
+        const player = client('player');
+        const fan = client('other');
+        const consent = player.doc('users/player/followers/other');
+        await assertSucceeds(player.doc(path).get());
+        await assertSucceeds(client('admin').doc(path).get());
+        await assertFails(client('anonymous').doc(path).get());
+        await assertFails(fan.doc(path).get());
+        await assertSucceeds(consent.set({ followerUid: 'other' }));
+        await assertSucceeds(fan.doc('users/other/following/player').set({ followedUid: 'player' }));
+        await assertSucceeds(fan.doc(path).get());
+        await assertSucceeds(consent.delete());
+        await assertFails(fan.doc(path).get({ source: 'server' }));
+    });
+
+    it.each(['player', 'admin'])('checks feed writes as %s', async uid => {
+        const entry = { actorUid: 'player', type: 'round_logged' };
+        await seed({ 'feed/one': entry });
+        const db = client(uid);
+        await assertFails(db.doc('feed/new').set(entry));
+        await assertFails(db.doc('feed/one').update({ type: 'updated' }));
+        await assertFails(db.doc('feed/one').delete());
+    });
+
+    it('checks the requester, followed player and stored identifiers', async () => {
+        const fan = client('other');
+        const request = fan.doc('users/player/followRequests/other');
+        await assertFails(fan.doc('users/other/followRequests/other').set({ requesterUid: 'other' }));
+        await assertFails(request.set({ requesterUid: 'coach' }));
+        await assertFails(client('coach').doc(request.path).set({ requesterUid: 'other' }));
+        await assertSucceeds(request.set({ requesterUid: 'other' }));
+
+        const following = fan.doc('users/other/following/player');
+        await assertFails(following.set({ followedUid: 'player' }));
+        await assertSucceeds(client('player').doc('users/player/followers/other').set({ followerUid: 'other' }));
+        await assertFails(following.set({ followedUid: 'coach' }));
+        await assertFails(client('coach').doc(following.path).set({ followedUid: 'player' }));
+        await assertSucceeds(following.set({ followedUid: 'player' }));
+    });
+
+    describe.each([
+        ['users/player/followRequests/other', ['player', 'other', 'admin']],
+        ['users/player/followers/other', ['player', 'other', 'admin']],
+        ['users/other/following/player', ['other', 'admin']],
+    ])('%s', (path, participants) => {
+        it.each(['player', 'other', 'coach', 'admin', 'anonymous'])('checks an existing entry as %s', async uid => {
+            await seed({ [path]: { createdAt: 1 } });
+            const ref = client(uid).doc(path);
+            const access = check(participants.includes(uid));
+            await access(ref.get());
+            await assertFails(ref.update({ createdAt: 2 }));
+            await access(ref.delete());
+        });
+    });
+});
+
+it.each(['player', 'coach', 'other', 'admin', 'anonymous'])('checks competition edits as %s', async uid => {
+    const cup = { ownerId: 'coach', invitedUIDs: ['player'], visibility: 'private' };
+    await seed({
+        'competitions/cup': cup,
+        'competitions/second': cup,
+        'comp_rounds/one': { compId: 'cup', uid: 'player', totalPoints: 30 },
+    });
+    const db = client(uid);
+    const row = db.doc('comp_rounds/one');
+    await assertFails(row.update({ compId: 'second' }));
+    await check(personal.includes(uid))(row.update({ totalPoints: 32 }));
+    await check(['player', 'coach', 'admin'].includes(uid))(row.delete());
+    const manage = check(['coach', 'admin'].includes(uid));
+    const competition = db.doc('competitions/cup');
+    await manage(competition.update({ name: 'Summer Cup' }));
+    await manage(competition.delete());
+});
