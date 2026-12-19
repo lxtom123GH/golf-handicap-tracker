@@ -90,3 +90,52 @@ it('reports a file read failure and accepts a replacement', async () => {
     await importCsv(plain);
     expect(addDoc).toHaveBeenCalledTimes(1);
 });
+
+async function submit(text, size = 512) {
+    const file = { size, text: vi.fn(async () => text) };
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    button.click();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    return file;
+}
+
+it.each([
+    ['  \n', /empty/i],
+    [header, /no (rounds|data rows)/i],
+    ['date,course\n2026-01-18,East', /header.*template/i],
+    [header + ',course\n' + plain + ',West', /header.*template/i],
+])('explains unusable CSV input %j before writing', async (text, reason) => {
+    await submit(text);
+    expect(message.textContent).toMatch(reason);
+    expect(message.textContent).not.toMatch(/import complete/i);
+    expect(addDoc).not.toHaveBeenCalled();
+});
+
+it('asks for a smaller file before reading a huge CSV into memory', async () => {
+    const file = await submit(header + '\n' + plain, 1024 ** 3);
+    expect(file.text).not.toHaveBeenCalled();
+    expect(addDoc).not.toHaveBeenCalled();
+    expect(message.textContent).toMatch(/split.*MiB/i);
+});
+
+it('skips unusable scores and dates without losing the following round', async () => {
+    await submit([header, plain.replace('83', '83x'), plain.replace('72', 'Infinity'),
+        plain.replace('113', '0'), plain.replace(',18,', ',nine,'),
+        plain.replace('2026-01-18', '2026-02-30'), plain.replace('2026-01-18', 'unknown'), plain].join('\n'));
+    expect(addDoc).toHaveBeenCalledTimes(1);
+    expect(message.textContent).toContain('1 rounds added, 6 rows skipped');
+});
+
+it('still accepts Stableford columns without adjustedGross or holes', async () => {
+    await submit('date,course,courseRating,slopeRating,stablefordPoints,dailyHandicap\n2026-01-18,East,72,113,35,10');
+    expect(addDoc).toHaveBeenCalledWith('whs_rounds', expect.objectContaining({ adjustedGross: 83, holes: 18 }));
+});
+
+it('reports a partial save and stops at the first unconfirmed record', async () => {
+    addDoc.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('offline'));
+    await submit([header, 'broken', plain, plain, plain].join('\n'));
+    expect(addDoc).toHaveBeenCalledTimes(2);
+    expect(message.textContent).toMatch(/stopped.*record 3.*1 rounds added.*1 rows skipped/i);
+    expect(message.textContent).toMatch(/check.*before retrying/i);
+    expect(message.textContent).not.toMatch(/import complete/i);
+});
