@@ -41,6 +41,11 @@ Stores granular tracking data for live rounds.
 - `outcome`: The result of the shot (e.g., Fairway, Green, Miss-Left).
 - `coordX / coordY`: Visual coordinates for shot plotting.
 
+## Contributing
+
+Read the [contributor instructions](AGENTS.md) and [how we use AI coding agents](docs/AI_USE.md)
+for testing requirements, data limits and who can approve and merge changes.
+
 ## Local UX harness
 
 Run the demo-only UX views from the repository root in PowerShell or Git Bash:
