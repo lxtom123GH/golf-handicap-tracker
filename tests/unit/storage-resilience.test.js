@@ -38,7 +38,7 @@ vi.mock('../../src/course-data.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { loadRoundState, presentRestoredRound, saveRoundState } from '../../src/persistence.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -113,5 +113,79 @@ describe('F-15 a round belonging to another uid is hidden, never erased', () => 
         // Fresh boot for the real owner: hydrate from what is still on disk.
         const saved = snapshot();
         expect(saved.liveRoundGroups.some(p => p.uid === 'u1')).toBe(true);
+    });
+});
+
+describe('round snapshot replay', () => {
+    beforeEach(() => {
+        AppState.activeRoundId = null;
+        localStorage.clear();
+        startRound(3);
+    });
+
+    it('leaves memory and storage untouched for malformed JSON or invalid round data', () => {
+        const saved = snapshot();
+        const invalid = [
+            ...[null, false, 1, {}, [], '   '].map(activeRoundId => ({ activeRoundId })),
+            { currentRoundHoles: 0 }, { currentHole: 10 }, { currentRoundStartHole: -1 },
+            { liveRoundGroups: {} }, { liveRoundGroups: [null] }, { liveRoundGroups: [{ uid: 'u', scores: null }] },
+            { currentHoleShots: 'shots' }, { currentHoleShots: [null] }, { currentCoursePars: {} },
+            { currentShotData: [] }, { currentLiveCompRules: false }, { gpsBiasSamples: {} }
+        ];
+        const corrupt = ['', '{', 'null', '[]', 'false', '{}', ...invalid.map(fields =>
+            JSON.stringify({ ...saved, activeRoundId: 'other', currentHole: 5, ...fields }))];
+        const changed = vi.fn();
+        window.addEventListener('stateChange', changed);
+        try {
+            for (const raw of corrupt) {
+                localStorage.setItem(KEY, raw);
+                expect(loadRoundState(), raw).toBe(false);
+                expect(changed).not.toHaveBeenCalled();
+                expect(localStorage.getItem(KEY)).toBe(raw);
+            }
+        } finally {
+            window.removeEventListener('stateChange', changed);
+        }
+    });
+
+    it('treats a failed read as an unavailable snapshot', () => {
+        const read = vi.spyOn(Object.getPrototypeOf(localStorage), 'getItem')
+            .mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+        try {
+            expect(loadRoundState()).toBe(false);
+            expect(AppState.currentHole).toBe(3);
+        } finally {
+            read.mockRestore();
+        }
+    });
+
+    it('replays in order without saving intermediate states, then autosaves the next edit', () => {
+        const base = snapshot();
+        const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+        try {
+            for (const currentRoundHoles of [9, 18]) {
+                for (const currentHole of [1, currentRoundHoles]) {
+                    const round = {
+                        ...base, currentRoundHoles, currentHole, currentRoundStartHole: 5,
+                        activeRoundId: 'round_' + currentRoundHoles, currentRoundDate: '2026-01-01',
+                        liveRoundGroups: ['u3', 'u1', 'u2'].map(uid => ({ ...base.liveRoundGroups[0], uid })),
+                        currentHoleShots: ['s2', 's10', 's1'].map(id => ({ id }))
+                    };
+                    const raw = JSON.stringify({ ...round, extra: 'keep on disk' });
+                    localStorage.setItem(KEY, raw);
+                    write.mockClear();
+                    for (let replay = 0; replay < 2; replay++) {
+                        expect(loadRoundState()).toBe(true);
+                        expect(AppState).toMatchObject(round);
+                        expect(write).not.toHaveBeenCalled();
+                        expect(localStorage.getItem(KEY)).toBe(raw);
+                    }
+                    AppState.currentHole = 2;
+                    expect(snapshot()).toEqual({ ...round, currentHole: 2 });
+                }
+            }
+        } finally {
+            write.mockRestore();
+        }
     });
 });

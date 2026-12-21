@@ -98,3 +98,21 @@ describe('My Bag in Settings', () => {
         expect(cr).not.toMatch(/DEFAULT_BAG\s*=/);
     });
 });
+
+it('boots with the starter bag for corrupt stored clubs and preserves valid selections', async () => {
+    const saved = { driver: false, woods: [], irons: ['7 Iron'], wedges: [], putter: true };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+        for (const raw of ['{', 'null', 'false', '42', '"clubs"', '[]', '{"irons":{}}', '{"driver":"false"}', JSON.stringify(saved)]) {
+            localStorage.setItem(bag.BAG_KEY, raw);
+            vi.resetModules();
+            const { AppState } = await import('../../src/state.js');
+            expect.soft(AppState.playerClubs, raw).toEqual(raw === JSON.stringify(saved) ? saved : bag.starterBag());
+            expect(localStorage.getItem(bag.BAG_KEY)).toBe(raw);
+        }
+    } finally {
+        localStorage.removeItem(bag.BAG_KEY);
+        vi.resetModules();
+        warn.mockRestore();
+    }
+});

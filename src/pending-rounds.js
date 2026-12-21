@@ -133,6 +133,10 @@ export async function dismiss(pendingId) {
     return true;
 }
 
+// Signing different cards can start overlapping refreshes. Only the newest
+// request should replace the list, regardless of response order.
+let pendingRefresh = 0;
+
 /**
  * Render the "cards waiting for you to sign" panel.
  *
@@ -149,6 +153,7 @@ export async function renderPendingCards() {
     const list = document.getElementById('pending-cards-list');
     if (!panel || !list) return 0;
 
+    const refresh = ++pendingRefresh;
     let cards = [];
     try {
         cards = await listPendingForMe();
@@ -157,6 +162,7 @@ export async function renderPendingCards() {
         return 0;
     }
 
+    if (refresh !== pendingRefresh) return list.childElementCount;
     if (!cards.length) {
         panel.classList.add('hidden');
         list.innerHTML = '';

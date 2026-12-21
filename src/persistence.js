@@ -66,7 +66,10 @@ function listRoundBackups() {
  * @returns {number} How many keys were removed.
  */
 export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
-    const keys = listRoundBackups();
+    return pruneOldest(listRoundBackups(), keep);
+}
+
+function pruneOldest(keys, keep) {
     const doomed = keys.slice(0, Math.max(0, keys.length - keep));
     doomed.forEach(k => localStorage.removeItem(k));
     return doomed.length;
@@ -79,10 +82,16 @@ export function pruneRoundBackups(keep = MAX_ROUND_BACKUPS) {
  *   correct the `synced` flag it was optimistically stamped with (F-5).
  */
 export function writeRoundBackup(backup) {
-    const key = `${BACKUP_PREFIX}${Date.now()}`;
-    let json;
+    let key, json;
     try {
-        pruneRoundBackups(MAX_ROUND_BACKUPS - 1);
+        // A late sync correction must still target its own backup, even when
+        // several saves share a clock tick. Keep the numeric key order.
+        const keys = listRoundBackups();
+        const latest = Number(keys.at(-1)?.slice(BACKUP_PREFIX.length));
+        const now = Date.now();
+        const stamp = Number.isSafeInteger(latest) && latest >= now ? latest + 1 : now;
+        key = `${BACKUP_PREFIX}${stamp}`;
+        pruneOldest(keys, MAX_ROUND_BACKUPS - 1);
         json = JSON.stringify(backup);
         localStorage.setItem(key, json);
         return key;
@@ -198,21 +207,51 @@ export function saveRoundState() {
     console.log("[Persistence] Round state saved to localStorage.");
 }
 
+// Check the containers used by scoring before publishing any fields. Older
+// snapshots may omit fields that were added after the round began.
+function validRoundSnapshot(round) {
+    if (typeof round?.activeRoundId !== 'string' || !round.activeRoundId.trim()) return false;
+    const { currentRoundHoles: holes = 9, liveRoundGroups = [], currentHoleShots = [] } = round;
+    if (holes !== 9 && holes !== 18) return false;
+    for (const hole of [round.currentHole, round.currentRoundStartHole]) {
+        if (hole !== undefined && (!Number.isInteger(hole) || hole < 1 || hole > holes)) return false;
+    }
+    for (const list of [liveRoundGroups, currentHoleShots, round.currentCoursePars,
+        round.currentLiveCompRules, round.gpsBiasSamples]) {
+        if (list !== undefined && !Array.isArray(list)) return false;
+    }
+    const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    return liveRoundGroups.every(player => record(player) && record(player.scores))
+        && currentHoleShots.every(record)
+        && (round.currentShotData === undefined || record(round.currentShotData));
+}
+
+// Keep publishing stateChange events to the UI, but never write a partially
+// restored round or clear the snapshot when hiding a round in memory.
+let memoryOnly = false;
+function updateMemoryOnly(update) {
+    const previous = memoryOnly;
+    memoryOnly = true;
+    try {
+        update();
+    } finally {
+        memoryOnly = previous;
+    }
+}
+
 /**
  * Load round state from localStorage into AppState
  */
 export function loadRoundState() {
-    const saved = localStorage.getItem(GOLF_APP_STATE_KEY);
-    if (!saved) return false;
-
     try {
+        const saved = localStorage.getItem(GOLF_APP_STATE_KEY);
+        if (!saved) return false;
         const parsed = JSON.parse(saved);
-        if (!parsed.activeRoundId) return false;
+        if (!validRoundSnapshot(parsed)) return false;
 
-        // Apply fields to AppState
-        PERSIST_FIELDS.forEach(field => {
-            if (parsed[field] !== undefined) {
-                AppState[field] = parsed[field];
+        updateMemoryOnly(() => {
+            for (const field of PERSIST_FIELDS) {
+                if (parsed[field] !== undefined) AppState[field] = parsed[field];
             }
         });
 
@@ -232,12 +271,6 @@ export function clearRoundState() {
     console.log("[Persistence] Round state cleared from localStorage.");
 }
 
-// F-15: set while a hydrated round is being dropped from MEMORY only. The
-// stateChange listener treats a null activeRoundId as "round ended" and wipes
-// localStorage, which is right when the player ended the round and wrong when
-// we are merely declining to show someone else's.
-let _forgettingInMemory = false;
-
 /**
  * Drop a hydrated round from AppState without touching the localStorage
  * snapshot, so the signed-in user sees no round and cannot start one on top of
@@ -245,17 +278,14 @@ let _forgettingInMemory = false;
  * @returns {void}
  */
 export function forgetRoundInMemory() {
-    _forgettingInMemory = true;
-    try {
+    updateMemoryOnly(() => {
         AppState.activeRoundId = null;
         AppState.liveRoundGroups = [];
         AppState.bbbAwards = undefined;
         AppState.currentHoleShots = [];
         AppState.currentHole = 1;
         AppState.currentRoundStartHole = 1;
-    } finally {
-        _forgettingInMemory = false;
-    }
+    });
 }
 
 /**
@@ -329,7 +359,7 @@ export function presentRestoredRound(uid) {
 // pagehide/visibilitychange and nothing else — no unload, no stateChange. A
 // localStorage write is synchronous, so it completes inside the handler.
 function saveOnHide() {
-    if (AppState.activeRoundId) saveRoundState();
+    if (!memoryOnly && AppState.activeRoundId) saveRoundState();
 }
 window.addEventListener('pagehide', saveOnHide);
 document.addEventListener('visibilitychange', () => {
@@ -341,11 +371,7 @@ window.addEventListener('stateChange', (e) => {
     const { property, newValue } = e.detail;
 
     // Auto-save when round fields change
-    if (PERSIST_FIELDS.includes(property)) {
-        if (_forgettingInMemory) {
-            // F-15: memory-only teardown — the snapshot on disk is not ours to delete.
-            return;
-        }
+    if (!memoryOnly && PERSIST_FIELDS.includes(property)) {
         if (property === 'activeRoundId' && !newValue) {
             // Round ended
             clearRoundState();
