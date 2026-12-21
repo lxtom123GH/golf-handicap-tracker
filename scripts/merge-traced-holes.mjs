@@ -35,8 +35,9 @@ for (const [k, th] of Object.entries(traced.holes || {})) {
     if (only && !only.has(n)) continue;
     let ch = course.holes[n];
     if (!ch) {
-        if (!allowNew) { report.push(`hole ${n}: not in target, skipped (use --allow-new to copy the whole hole)`); continue; }
-        ch = course.holes[n] = { ...th, features: { type: 'FeatureCollection', features: [] } };
+        if (!allowNew) { report.push(`hole ${n}: not in target, skipped (use --allow-new to add the hole)`); continue; }
+        ch = { ...th, features: { type: 'FeatureCollection', features: [] } };
+        delete ch.fairwayLine; // Like polygons, only copy a selected line below.
     }
     // `fairwayLine` is a hole-level field (brief §7b.2), merged by name like a kind.
     let copiedLine = false;
@@ -46,6 +47,7 @@ for (const [k, th] of Object.entries(traced.holes || {})) {
     }
     const incoming = (th.features?.features || []).filter(f => kinds.has(f.properties?.golf));
     if (!incoming.length && !copiedLine) { report.push(`hole ${n}: no ${[...kinds].join('/')} in the traced file, skipped`); continue; }
+    course.holes[n] = ch;
     if (!incoming.length) { report.push(`hole ${n}: fairwayLine copied (${ch.fairwayLine.length} pts)`); ch.featuresSource = { ...(ch.featuresSource || {}), traced: { provider: traced.source?.provider, licence: traced.source?.licence, attribution: traced.source?.attribution, kinds: [...kinds], mergedAt: new Date().toISOString().slice(0, 10) } }; continue; }
     ch.features ||= { type: 'FeatureCollection', features: [] };
     const before = (ch.features.features || []).length;
