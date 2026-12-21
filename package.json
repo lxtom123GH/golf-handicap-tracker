@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "sbom": "cyclonedx-npm --package-lock-only --omit dev --output-reproducible --output-format JSON --output-file sbom.cdx.json",
     "preview": "vite preview",
     "test:unit": "vitest run tests/unit tests/oncourse.test.js",
     "test:rules": "node scripts/run-emulator-tests.mjs --only firestore,storage --project demo-golf-tracker -- \"npx vitest run tests/rules --no-file-parallelism\"",
@@ -22,6 +23,7 @@
   "license": "UNLICENSED",
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
+    "@cyclonedx/cyclonedx-npm": "7.0.1",
     "@firebase/rules-unit-testing": "^5.0.0",
     "@playwright/test": "^1.61.1",
     "axe-core": "4.13.0",
