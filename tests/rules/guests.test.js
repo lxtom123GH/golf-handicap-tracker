@@ -139,6 +139,33 @@ describe('Guest golfers — creating the guest record', () => {
 });
 
 describe('Guest golfers — logging their rounds', () => {
+    it.each([
+        { visibility: 'private', guestOwnerUid: HOST },
+        { visibility: 'public', guestOwnerUid: HOST, attestedBy: HOST },
+        { visibility: 'public', attestedBy: HOST },
+    ])('ignores legacy marker-supplied grants on a registered player’s round (%j)', async fields => {
+        await testEnv.withSecurityRulesDisabled(async ctx => {
+            await ctx.firestore().doc('whs_rounds/legacy').set(round(VICTIM, fields));
+        });
+        const forged = db(HOST).doc('whs_rounds/legacy');
+        await assertFails(forged.get());
+        await assertFails(db(HOST).collection('whs_rounds').where('guestOwnerUid', '==', HOST).get());
+        await assertFails(forged.update({ notCounting: true }));
+        await assertFails(forged.delete());
+        const own = db(VICTIM).doc('whs_rounds/legacy');
+        await assertSucceeds(own.get());
+        await assertSucceeds(own.update({ notCounting: true }));
+        await assertSucceeds(own.delete());
+    });
+
+    it('prevents attaching a guest grant to a registered player on create or update', async () => {
+        const own = db(VICTIM).doc('whs_rounds/mine');
+        await assertFails(own.set(round(VICTIM, { guestOwnerUid: HOST })));
+        await assertSucceeds(own.set(round(VICTIM, { visibility: 'public' })));
+        await assertSucceeds(db(OTHER).doc('whs_rounds/mine').get());
+        await assertFails(own.update({ guestOwnerUid: HOST }));
+    });
+
     it('lets the host log a round for a guest they own', async () => {
         await seedGuest();
         await assertSucceeds(

@@ -691,7 +691,6 @@ exports.resolveUserByEmail = onCall({ region: REGION, enforceAppCheck: true }, a
     const snap = await db.collection('users').where('email', '==', email).limit(1).get();
     const match = snap.empty ? null : { id: snap.docs[0].id, data: snap.docs[0].data() };
     const uid = resolvableUidFrom(match);
-    console.log(`[resolveUserByEmail] caller=${callerUid} query=${email} resolved=${uid ? 'coach' : 'none'}`);
     return { uid };
 });
 

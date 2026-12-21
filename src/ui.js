@@ -408,13 +408,11 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                     <div class="round-actions-menu">
                     ${round.audioUrl ? `
                         <button class="btn btn-secondary btn-sm play-audio-btn"
-                                data-url="${escapeHtml(round.audioUrl)}"
                                 title="Listen to Audio Diary">
                             🔊
                         </button>
                         <button class="btn btn-secondary btn-sm briefing-btn"
                                 data-id="${escapeHtml(round.id)}"
-                                data-url="${escapeHtml(round.audioUrl)}"
                                 title="AI Caddy Briefing">
                             💡
                         </button>

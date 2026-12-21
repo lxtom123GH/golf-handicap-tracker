@@ -182,3 +182,104 @@ it.each([
     await assertFails(ref.set(rewrite));
     expect((await ref.get()).data()).toEqual(edited);
 });
+
+const wins = uid => ({ 1: { bingo: uid }, 18: { bango: uid, bongo: uid } });
+const game = uid => ({ sideGame: 'bbb', bbbAwards: wins(uid) });
+
+it.each(['player', 'guest', 'proposal'])('checks award ownership on a %s card', async kind => {
+    const uid = kind === 'guest' ? guest : player;
+    const db = signIn(kind === 'player' ? player : host);
+    const data = { ...round(uid), ...game(uid) };
+    const swapped = { ...data, ...game(host) };
+    if (kind === 'proposal') {
+        const send = input => db.doc('pending_rounds/one').set({
+            ...input, playerUid: player, markerUid: host, status: 'pending',
+        });
+        await assertFails(send(swapped));
+        await assertSucceeds(send(data));
+    } else {
+        const ref = db.doc('whs_rounds/one');
+        await assertFails(ref.set(swapped));
+        await assertSucceeds(ref.set(data));
+        await assertFails(ref.update({ 'bbbAwards.18.bongo': host }));
+    }
+});
+
+async function signedGame(markerUid = host) {
+    const marker = signIn(markerUid);
+    const id = await proposeRound({ playerUid: player, round: { ...round(player), ...game(player) } });
+    const db = signIn(player);
+    const pending = await db.doc('pending_rounds/' + id).get();
+    await approve({ ...pending.data(), id });
+    const path = `whs_rounds/attested_${player}_${id}`;
+    const ref = db.doc(path);
+    expect((await ref.get()).data()).toMatchObject({ ...game(player), uid: player });
+    return { ref, marker: marker.doc(path) };
+}
+
+describe.each([host, admin])('player record signed with marker %s', uid => {
+    it.each(['update', 'delete'])('reserves %s for the player', async action => {
+        const { ref, marker } = await signedGame(uid);
+        await assertFails(action === 'update' ? marker.update({ notCounting: true }) : marker.delete());
+        expect((await ref.get()).exists).toBe(true);
+    });
+});
+
+it.each([
+    { adjustedGross: 88 }, { holeScores: [] }, { 'bbbAwards.18.bongo': host },
+    { bbbAwards: {} }, { sideGame: 'skins' }, { attestedBy: player },
+])('keeps a signed card fixed during a player edit (%j)', async patch => {
+    const { ref } = await signedGame();
+    const before = (await ref.get()).data();
+    await assertFails(ref.update(patch));
+    expect((await ref.get()).data()).toEqual(before);
+});
+
+it('checks the proposed award map at signing', async () => {
+    signIn(host);
+    const id = await proposeRound({ playerUid: player, round: { ...round(player), ...game(player) } });
+    const db = signIn(player);
+    const proposal = db.doc('pending_rounds/' + id);
+    const pending = (await proposal.get()).data();
+    const signature = db.doc(`whs_rounds/attested_${player}_${id}`);
+    const sign = bbbAwards => {
+        const batch = db.batch();
+        batch.set(signature, {
+            ...round(player), sideGame: 'bbb', bbbAwards, pendingId: id,
+            uid: player, visibility: 'private', attestedBy: host, attestedByName: host,
+            approvedAt: serverTimestamp(),
+        });
+        batch.update(proposal, { status: 'approved' });
+        return batch.commit();
+    };
+    await assertFails(sign(wins(host)));
+    await assertFails(sign({ 1: { bingo: player } }));
+    await assertSucceeds(approve({ ...pending, id }));
+});
+
+it('keeps historical signatures separate from guest permissions', async () => {
+    const path = 'whs_rounds/legacy';
+    await env.withSecurityRulesDisabled(async ctx => {
+        await ctx.firestore().doc(path).set({
+            uid: 'guest_legacy', adjustedGross: 82, guestOwnerUid: host, attestedBy: host,
+            approvedAt: new Date(), visibility: 'public',
+        });
+    });
+    const ref = signIn(host).doc(path);
+    await assertFails(ref.update({ notCounting: true }));
+    await assertFails(ref.delete());
+    await assertFails(signIn(player).doc(path).get());
+});
+
+it('accepts a complete 18-hole award map through approval', async () => {
+    const bbbAwards = Object.fromEntries(Array.from({ length: 18 }, (_, i) => [
+        i + 1, { bingo: player, bango: player, bongo: player },
+    ]));
+    signIn(host);
+    const id = await proposeRound({ playerUid: player, round: { ...round(player), sideGame: 'bbb', bbbAwards } });
+    const db = signIn(player);
+    const proposal = await db.doc('pending_rounds/' + id).get();
+    await assertSucceeds(approve({ ...proposal.data(), id }));
+    const saved = await db.doc(`whs_rounds/attested_${player}_${id}`).get();
+    expect(saved.data().bbbAwards).toEqual(bbbAwards);
+});

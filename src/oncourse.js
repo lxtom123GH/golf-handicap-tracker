@@ -1605,7 +1605,6 @@ async function uploadRecordedDiary() {
     try {
         const roundId = AppState.activeRoundId || `manual_${Date.now()}`;
         const url = await AudioService.uploadDiary(audioBlob, roundId);
-        console.log("Diary uploaded successfully:", url);
 
         // v6.15.0: The Handshake — persist the audioUrl to the specific round document
         if (AppState.activeRoundId && auth.currentUser) {

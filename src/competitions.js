@@ -4,7 +4,7 @@
 // ==========================================
 import { db, auth } from './firebase-config.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, getDocs, doc, updateDoc, deleteDoc, or } from "firebase/firestore";
-import { AppState } from './state.js';
+import { AppState, mutateList, normalizeCompetitionRound } from './state.js';
 import { UI } from './ui.js';
 import { escapeHtml, safeNum } from './escape.js';
 import { parseLocalDate } from './dates.js';
@@ -151,7 +151,7 @@ function listenToCompetitions() {
     );
 
     unsubscribeComps = onSnapshot(q, (snapshot) => {
-        _compDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        _compDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
         rebuildCompSelects();
         syncCreatorActions();
     });
@@ -347,9 +347,9 @@ function listenToCompRounds(compId) {
     );
 
     unsubscribeCompRounds = onSnapshot(q, (snapshot) => {
-        AppState.currentCompRounds = [];
-        snapshot.forEach(docSnap => {
-            AppState.currentCompRounds.push({ id: docSnap.id, ...docSnap.data() });
+        mutateList('currentCompRounds', rounds => {
+            rounds.length = 0;
+            snapshot.forEach(d => rounds.push(normalizeCompetitionRound(d.data(), d.id)));
         });
         renderCompLeaderboard();
         renderRecentCompRounds();
@@ -375,10 +375,10 @@ export function renderCompLeaderboard() {
     UI.compLeaderboardHead.appendChild(trHead);
 
     // 2. Aggregate Data
-    const agg = {}; // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
+    const agg = Object.create(null); // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
     AppState.currentCompRounds.forEach(r => {
         if (!agg[r.uid]) {
-            agg[r.uid] = { name: r.playerName, totalPoints: 0, rounds: 0, counts: {} };
+            agg[r.uid] = { name: r.playerName, totalPoints: 0, rounds: 0, counts: Object.create(null) };
             AppState.currentCompData.rules.forEach(rule => agg[r.uid].counts[rule.name] = 0);
         }
         agg[r.uid].totalPoints += r.totalPoints || 0;

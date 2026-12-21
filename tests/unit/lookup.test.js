@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
+import { readFileSync } from 'node:fs';
 
 // functions/lookup.js is CommonJS and lives outside src/; require it directly so
 // this stays a pure unit test (no emulator, no firebase-admin) — the same shape
@@ -18,6 +19,13 @@ const {
 // the uid. These are the three narrowings, each testable without a network.
 
 describe('normaliseLookupEmail', () => {
+    it('keeps the caller and searched address out of application logs', () => {
+        const source = readFileSync(require.resolve('../../functions/index.js'), 'utf8');
+        const lookup = source.match(/^exports\.resolveUserByEmail\s*=\s*onCall\([\s\S]*?^}\);/m)?.[0];
+        expect(lookup).toContain('resolvableUidFrom(match)');
+        expect(lookup).not.toMatch(/console\.\w+\([^;]*\b(email|callerUid)\b/);
+    });
+
     it('trims and accepts a plausible address', () => {
         expect(normaliseLookupEmail('  coach@example.org ')).toBe('coach@example.org');
     });

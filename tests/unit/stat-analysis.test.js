@@ -3,6 +3,7 @@
 // simpleStats[h].routine; Detailed routines live on the shot docs), so it
 // always said N/A. The tile and its mentalScore field are gone.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDocs } from 'firebase/firestore';
 
 const callable = vi.fn(async () => ({ data: { answer: 'ok' } }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn(() => callable) }));
@@ -21,6 +22,7 @@ vi.mock('../../src/ui.js', () => ({ UI: {} }));
 
 import { AppState } from '../../src/state.js';
 import { runStatAnalysis } from '../../src/oncourse.js';
+import { bindAiGenerator, generateAIResponse } from '../../src/ai.js';
 
 beforeEach(() => {
     document.body.innerHTML = `
@@ -40,5 +42,28 @@ describe('Instant Analysis (decision 15)', () => {
         expect(html).not.toMatch(/Mental Routine/);
         expect(callable).toHaveBeenCalledTimes(1);
         expect('mentalScore' in callable.mock.calls[0][0]).toBe(false);
+    });
+});
+
+describe('AI output', () => {
+    const answer = '## **Focus**\n<i>untrusted</i> & more';
+    it('preserves supported Markdown and renders raw HTML as text in the round review', async () => {
+        callable.mockResolvedValueOnce({ data: { answer } });
+        await runStatAnalysis();
+        const output = document.querySelector('#ai-coach-feedback');
+        expect(output.querySelector('h2 strong').textContent).toBe('Focus');
+        expect(output.querySelector('i')).toBeNull();
+        expect(output.textContent).toContain('<i>untrusted</i> & more');
+    });
+
+    it('keeps model markup out of the coach lesson plan', async () => {
+        for (let i = 0; i < 3; i++) getDocs.mockResolvedValueOnce([]);
+        callable.mockResolvedValueOnce({ data: { answer } });
+        bindAiGenerator();
+        await generateAIResponse('me', 'coach');
+        const output = document.querySelector('#ai-response-content');
+        expect(output.querySelector('h2 strong').textContent).toBe('Focus');
+        expect(output.querySelector('i')).toBeNull();
+        expect(output.textContent).toContain('<i>untrusted</i> & more');
     });
 });

@@ -25,6 +25,18 @@ describe('channelsForPr', () => {
 
 describe('workflows', () => {
     const wf = (f) => fs.readFileSync(path.resolve(__dirname, '../../.github/workflows', f), 'utf8');
+    it('installs from the lockfile before the credentialed cleanup step', () => {
+        const cleanup = wf('firebase-preview-cleanup.yml');
+        expect(cleanup).toMatch(/npm ci --ignore-scripts[\s\S]*FIREBASE_SA_JSON:/);
+    });
+    it.each(['delete-pr-preview', 'run-emulator-tests'])('runs %s with a local CLI and no outer shell', script => {
+        const source = fs.readFileSync(path.resolve(__dirname, '../../scripts', script + '.mjs'), 'utf8');
+        const cli = 'node_modules/firebase-tools/lib/bin/firebase.js';
+        expect(fs.existsSync(path.resolve(__dirname, '../..', cli))).toBe(true);
+        expect(source).toContain(cli);
+        expect(source).toMatch(/(?:execFileSync|spawn)\(process\.execPath,/);
+        expect(source).not.toMatch(/shell\s*:\s*true/);
+    });
     it('cleanup runs on PR close, from main, with the hosting service account', () => {
         const y = wf('firebase-preview-cleanup.yml');
         expect(y).toMatch(/types: \[closed\]/);

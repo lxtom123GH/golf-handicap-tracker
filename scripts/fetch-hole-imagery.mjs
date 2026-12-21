@@ -21,6 +21,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isCourseSlug, isHoleNumber } from './course-paths.mjs';
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const LONG_SIDE = 1024;
@@ -56,7 +57,7 @@ async function fetchRetry(url, tries = 4) {
 const [slug, ...holeArgs] = process.argv.slice(2);
 const force = holeArgs.includes('--force');
 const only = holeArgs.filter((a) => a !== '--force').map(String);
-if (!slug) {
+if (!isCourseSlug(slug)) {
     console.error('usage: node scripts/fetch-hole-imagery.mjs <slug> [holeNumber ...] [--force]');
     process.exit(1);
 }
@@ -64,6 +65,9 @@ if (!slug) {
 const coursePath = path.resolve(`public/courses/${slug}.json`);
 const course = JSON.parse(await fs.readFile(coursePath, 'utf8'));
 const wanted = only.length ? only : Object.keys(course.holes);
+if (!wanted.every(isHoleNumber)) {
+    throw new Error('Hole numbers must contain only digits.');
+}
 await fs.mkdir(path.resolve('public/courses/imagery'), { recursive: true });
 
 // One hole failing (the shared server occasionally 500s on a single export)
