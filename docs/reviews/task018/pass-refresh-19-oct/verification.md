@@ -21,9 +21,9 @@ local-error trust boundary, actual callable validation and size limits, mapper w
 lifetimes, failed list recovery, no-write guards and visibility/state contracts. A final cross-check found one additional P3 copy defect: competition history pointed
 to the handicap-only past-round logger. The new competition recovery journey covers
 the correct form and reads back the saved competition round. FP-01/FP-04 persistence and FP-09 pressed-state/role
-toggles are excluded by AGENTS.md, not raised again.
+toggles are excluded by [AGENTS.md](../../../../AGENTS.md), not raised again.
 
-The PR is not superseded: current main 0faeee6 lacks user-messages.js and retains the
+The PR is not superseded: main at 0faeee6 lacks `src/user-messages.js` and retains the
 old golf-record claims, microphone messages and optimistic mapper acknowledgement.
 Merged main without rebasing in 94ad2c9. The sole conflict was src/ui.js practice
 failure handling. Preserved main's saved-plan lookup failure, quota/auth guidance and
