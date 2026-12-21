@@ -13,6 +13,7 @@ import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fail, parseCli } from './cli.mjs';
 
 const PROJECT = process.env.FIREBASE_PROJECT || 'golf-handicap-tracker-b677c';
 
@@ -32,7 +33,11 @@ function firebase(args) {
 }
 
 function main() {
-    const pr = process.argv[2];
+    const { positionals: [pr], invalid } = parseCli(
+        'Usage: node scripts/delete-pr-preview.mjs <prNumber>\n'
+        + 'Delete preview channels for one closed PR. Requires FIREBASE_SA_JSON. FIREBASE_PROJECT is optional.',
+        { min: 1 });
+    if (!/^[1-9]\d*$/.test(pr)) invalid('Expected a positive prNumber');
     const sa = process.env.FIREBASE_SA_JSON;
     if (!sa) throw new Error('FIREBASE_SA_JSON is not set');
     const dir = mkdtempSync(path.join(tmpdir(), 'fb-sa-'));
@@ -53,4 +58,7 @@ function main() {
     }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main();
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+    try { main(); }
+    catch (error) { fail(`Preview cleanup failed: ${error.message}`); }
+}

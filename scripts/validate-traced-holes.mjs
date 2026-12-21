@@ -10,13 +10,14 @@
 // hole number and the rule. Rules are geometric, not aesthetic: a human
 // still eyeballs the PNGs before anything is merged.
 
-import { readFileSync } from 'node:fs';
+import { parseCli, readCourse } from './cli.mjs';
 import { distanceM, makeFrame, toFrame, pointInRing, centroid, distanceToLineM } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
 
-const path = process.argv[2];
-if (!path) { console.error('usage: node scripts/validate-traced-holes.mjs <file.json>'); process.exit(2); }
-const course = JSON.parse(readFileSync(path, 'utf8'));
+const { positionals: [path] } = parseCli(
+    'Usage: node scripts/validate-traced-holes.mjs <file.json>\nCheck every traced hole. Exit 1 for invalid data.',
+    { min: 1 });
+const course = readCourse(path);
 const problems = [];
 const fail = (n, msg) => problems.push(`hole ${n}: ${msg}`);
 

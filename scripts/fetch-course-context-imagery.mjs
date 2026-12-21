@@ -18,6 +18,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { checkSlug, fail, parseCli, readCourse } from './cli.mjs';
 
 const SERVER = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer';
 const MERC_R = 6378137;
@@ -37,21 +38,21 @@ async function fetchRetry(url, tries = 4) {
         } catch (err) { lastErr = err; }
         await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
     }
-    throw lastErr;
+    fail(`Image download failed: ${lastErr.message}`);
 }
 
-const args = process.argv.slice(2);
-const slug = args[0];
-const opt = (name, dflt) => { const i = args.indexOf(name); return i > 0 ? Number(args[i + 1]) : dflt; };
-const PAD_M = opt('--pad', 350);   // metres of map beyond the outermost hole
-const LONG_SIDE = opt('--px', 3072);
-if (!slug) {
-    console.error('usage: node scripts/fetch-course-context-imagery.mjs <slug> [--pad 350] [--px 3072]');
-    process.exit(1);
-}
+const { values, positionals: [slug], invalid } = parseCli(
+    'Usage: node scripts/fetch-course-context-imagery.mjs <slug> [--pad 350] [--px 3072]\n'
+    + 'Download a course image with padding in metres and a long side in pixels.',
+    { min: 1, strings: ['pad', 'px'] });
+checkSlug(slug, invalid);
+const PAD_M = Number(values.pad ?? 350);
+const LONG_SIDE = Number(values.px ?? 3072);
+if (!Number.isFinite(PAD_M) || PAD_M < 0) invalid('--pad must be a non-negative number');
+if (!Number.isSafeInteger(LONG_SIDE) || LONG_SIDE < 1) invalid('--px must be a positive integer');
 
 const coursePath = path.resolve(`public/courses/${slug}.json`);
-const course = JSON.parse(await fs.readFile(coursePath, 'utf8'));
+const course = readCourse(coursePath);
 const boxes = Object.values(course.holes).map((h) => h.bboxWGS84).filter(Boolean);
 if (!boxes.length) { console.error('no hole has bboxWGS84'); process.exit(1); }
 
@@ -73,7 +74,7 @@ const [pxW, pxH] = wM >= hM
 
 const metaUrl = `${SERVER}/exportImage?bbox=${x0},${y0},${x1},${y1}&bboxSR=3857&imageSR=3857&size=${pxW},${pxH}&format=jpg&compressionQuality=70&f=json`;
 const meta = await (await fetchRetry(metaUrl)).json();
-if (meta.error) throw new Error(`exportImage error ${JSON.stringify(meta.error)}`);
+if (meta.error) fail(`exportImage error ${JSON.stringify(meta.error)}`);
 const buf = Buffer.from(await (await fetchRetry(meta.href)).arrayBuffer());
 await fs.mkdir(path.resolve('public/courses/imagery'), { recursive: true });
 const file = `public/courses/imagery/${slug}-context.jpg`;

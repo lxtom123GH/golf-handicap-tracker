@@ -9,13 +9,17 @@
 // existing listener on those ports is refused (reuseExistingServer: false).
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, unlinkSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fail, portOverride, resolveDependency, showHelp } from './cli.mjs';
 import { E2E_PROJECT_ID, assertEmulatorEnvIsLoopback } from '../tests/e2e/helpers/e2e-safety.js';
 
-assertEmulatorEnvIsLoopback();
+showHelp(`Usage: node scripts/run-e2e-isolated.mjs [Playwright test arguments...]
+Run with private emulator ports. Set E2E_PORT_BASE (1024-55000, default 30000).
+Offsets: Firestore +8080, Auth +9099, preview +4300. See npx playwright test --help for all options.`);
+try { assertEmulatorEnvIsLoopback(); }
+catch (error) { fail(error.message); }
 
-const base = Number(process.env.E2E_PORT_BASE || 30000);
-if (!Number.isInteger(base) || base < 1024 || base > 55000) throw new Error(`E2E_PORT_BASE ${process.env.E2E_PORT_BASE} out of range`);
+const base = portOverride('E2E_PORT_BASE', 1024, 55000) ?? 30000;
+const cli = resolveDependency('@playwright/test/cli');
 const fs = base + 8080, auth = base + 9099, preview = base + 4300;
 const config = 'firebase.e2e-isolated.local.json';
 writeFileSync(config, JSON.stringify({
@@ -34,7 +38,6 @@ const env = {
     VITE_EMU_FS_PORT: String(fs), VITE_EMU_AUTH_PORT: String(auth),
     VITE_PREVIEW_PORT: String(preview),
 };
-const cli = fileURLToPath(new URL('../node_modules/@playwright/test/cli.js', import.meta.url));
 let status;
 try {
     const r = spawnSync(process.execPath, [cli, 'test', ...process.argv.slice(2)], { stdio: 'inherit', env });

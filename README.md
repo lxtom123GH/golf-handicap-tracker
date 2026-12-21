@@ -41,6 +41,29 @@ Stores granular tracking data for live rounds.
 - `outcome`: The result of the shot (e.g., Fairway, Green, Miss-Left).
 - `coordX / coordY`: Visual coordinates for shot plotting.
 
+## Command help and exit codes
+
+Use Node 24 and run `npm ci` from the repository root. For npm scripts, put
+`--` before the flags you want npm to forward. For example, run
+`npm run test:rules -- --help` or `npm run dev:emu -- --help` to see the
+options without starting emulators. Direct commands accept `-h` or `--help`.
+
+| Task | Where to start |
+| --- | --- |
+| Develop, build or preview | `npm run dev`, `build` and `preview` forward Vite options. |
+| Unit and acceptance tests | `npm test` and `npm run test:unit` run the same Vitest suite. Use `npm run test:acceptance` for acceptance tests. |
+| Emulator tests | `test:rules`, `test:auth` and `test:offline` use `node scripts/run-emulator-tests.mjs --help`. The runner reads `firebase.json` by default. Pin a port with e.g. `EMU_FIRESTORE_PORT`. |
+| Browser tests | `npm run test:e2e -- --help` describes the standard launcher. `node scripts/run-e2e-isolated.mjs --help` describes private ports. Both forward Playwright test options. |
+| Visual evidence | Use `node tests/visual/compare-results.mjs --help` for the comparison inputs or `node tests/visual/compare-selfcheck.mjs` for fixture tests. |
+| Course files | Check the arguments before a download or merge with `node scripts/<command>.mjs --help`. The commands are `fetch-osm-holes`, `fetch-hole-imagery`, `fetch-course-context-imagery`, `validate-traced-holes` and `merge-traced-holes`. |
+| Local hand-trace preview | Install the additional dependencies with `npm ci --prefix functions`. With Firestore running on loopback port 8080, run `node scripts/export-hand-traces.mjs --course keperra --emulator`. The default dry run leaves course files unchanged. |
+
+Repository commands print help to stdout and exit 0. They report bad arguments
+on stderr with usage and exit 2. Missing files, invalid configuration and
+failed validation exit 1. The imagery batch also exits 2 for failed holes,
+retaining successful downloads. The emulator runner exits 42 for an occupied
+port. Once a test tool starts, its exit status passes through.
+
 ## Local UX harness
 
 Run the demo-only UX views from the repository root in PowerShell or Git Bash:
