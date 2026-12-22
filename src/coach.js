@@ -207,7 +207,7 @@ export function bindCoachDashboard() {
                     if (drillNotes) drillNotes.value = '';
                 }
             } catch (e) {
-                if (viewVersion !== submittedView) {
+                if (viewVersion !== submittedView || drillName.value.trim() !== name || drillNotes?.value.trim() !== notes) {
                     alert(`Could not assign the drill to ${player}. ${userErrorMessage(e)}\n\n${name}\n${notes || ''}`);
                     return;
                 }

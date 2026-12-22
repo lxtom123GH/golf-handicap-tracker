@@ -193,6 +193,48 @@ describe('coach drafts when switching athletes', () => {
         expect(field('assign-drill-msg').textContent).toMatch(/cannot complete/i);
     });
 
+    it.for([
+        { outcome: 'unsubmitted', next: ['Chipping', 'Use a wedge'] },
+        { outcome: 'refused', next: ['Chipping', 'Aim < 3 feet'] },
+        { outcome: 'accepted', next: ['<Putting>', 'Aim for the fringe'] },
+    ])('shows the first refused drill when the next draft is $outcome on A', async ({ outcome, next }, { onTestFinished }) => {
+        await setup();
+        const notice = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        onTestFinished(() => notice.mockRestore());
+        const first = Promise.withResolvers();
+        const second = Promise.withResolvers();
+        const denied = { code: 'permission-denied' };
+        addDoc.mockReturnValueOnce(first.promise);
+        drill().value = '<Putting>';
+        details().value = 'Aim < 3 feet';
+        field('btn-assign-drill').click();
+        [drill().value, details().value] = next;
+        if (outcome !== 'unsubmitted') {
+            addDoc.mockReturnValueOnce(second.promise);
+            field('btn-assign-drill').click();
+        }
+
+        first.reject(denied);
+        await expect(first.promise).rejects.toBe(denied);
+        expect(notice).toHaveBeenCalledWith(expect.stringContaining('drill to A.'));
+        expect(notice.mock.calls[0][0]).toContain('<Putting>\nAim < 3 feet');
+        expect(field('assign-drill-msg').textContent).toBe('');
+        expect([drill().value, details().value]).toEqual(next);
+
+        if (outcome === 'refused') {
+            second.reject(denied);
+            await expect(second.promise).rejects.toBe(denied);
+            expect(field('assign-drill-msg').textContent).toMatch(/cannot complete/i);
+            expect([drill().value, details().value]).toEqual(next);
+        } else if (outcome === 'accepted') {
+            second.resolve();
+            await second.promise;
+            expect(field('assign-drill-msg').textContent).toMatch(/assigned/i);
+            expect([drill().value, details().value]).toEqual(['', '']);
+        }
+        expect(notice).toHaveBeenCalledOnce();
+    });
+
     it('explains that leaving clears the form but cannot cancel a submission', async ({ onTestFinished }) => {
         await setup();
         const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
