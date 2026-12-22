@@ -2464,7 +2464,15 @@ export async function runStatAnalysis() {
                 5s: ${payload.par5Avg !== null ? payload.par5Avg.toFixed(1) : 'N/A'}</p>
             <p><strong>Primary Shape:</strong> ${escapeHtml(payload.shotShapeTendency || 'None Recorded')}</p>
             <p><strong>Total Penalties:</strong> ${safeNum(payload.penalties)}</p>
-            ${puttDiag ? `<p><strong>Putting:</strong> ${puttDiag.onLinePct !== null ? puttDiag.onLinePct + '% started on line' : ''}${puttDiag.onLinePct !== null && puttDiag.goodReadPct !== null ? ' · ' : ''}${puttDiag.goodReadPct !== null ? puttDiag.goodReadPct + '% good reads' : ''}${puttDiag.verdict === 'stroke' ? ' → work the stroke, the reads are there' : puttDiag.verdict === 'read' ? ' → work green-reading, the stroke is there' : ''}</p>` : ''}
+            ${puttDiag ? `<p><strong>Putting:</strong> ${
+                puttDiag.onLinePct !== null ? `${safeNum(puttDiag.lineOn)} of ${safeNum(puttDiag.lineN)} started on line (${safeNum(puttDiag.onLinePct)}%)` : ''
+            }${
+                puttDiag.onLinePct !== null && puttDiag.goodReadPct !== null ? ' · ' : ''
+            }${
+                puttDiag.goodReadPct !== null ? `${safeNum(puttDiag.readGood)} of ${safeNum(puttDiag.readN)} good reads (${safeNum(puttDiag.goodReadPct)}%)` : ''
+            }${
+                puttDiag.verdict === 'stroke' ? ' → work the stroke, the reads are there' : puttDiag.verdict === 'read' ? ' → work green-reading, the stroke is there' : ''
+            }</p>` : ''}
         </div>
     `;
 

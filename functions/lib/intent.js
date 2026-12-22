@@ -179,7 +179,7 @@ function sentenceFor(summary) {
 
 /** Port of src/intent-analysis.js summariseClub, plus S8's start-angle gap. */
 function summariseClub(shots) {
-    const club = (shots && shots.length && shots[0].club) || '';
+    const club = shots?.find(shot => shot?.club)?.club || '';
 
     const planned = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
     const executed = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };

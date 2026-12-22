@@ -177,27 +177,29 @@ export function computeRoutineImpact(shots) {
  *
  * @param {Array<Object>} shots - shot docs; only Putter shots carrying a
  *   puttLine or puttRead tap participate.
- * @returns {null|{taps:number, onLinePct:number|null, goodReadPct:number|null,
+ * @returns {null|{taps:number, lineOn:number, lineN:number, readGood:number, readN:number,
+ *   onLinePct:number|null, goodReadPct:number|null,
  *   verdict:string|null}} null under 6 tagged putts (too noisy to speak).
- *   verdict names the weaker skill when the gap is ≥15 points.
+ *   verdict names the weaker skill when each skill has at least 3 observations,
+ *   at least one has 6 or more, and the gap is ≥15 points.
  */
 export function computePuttDiagnostics(shots) {
-    let lineN = 0, lineOn = 0, readN = 0, readGood = 0;
+    let taps = 0, lineN = 0, lineOn = 0, readN = 0, readGood = 0;
     (shots || []).forEach(s => {
         if (!s || s.club !== 'Putter') return;
+        if (s.puttLine || s.puttRead) taps++;
         if (s.puttLine) { lineN++; if (s.puttLine === 'On Line') lineOn++; }
         if (s.puttRead) { readN++; if (s.puttRead === 'Good Read') readGood++; }
     });
-    const taps = Math.max(lineN, readN);
     if (taps < 6) return null;
     const onLinePct = lineN ? Math.round((lineOn / lineN) * 100) : null;
     const goodReadPct = readN ? Math.round((readGood / readN) * 100) : null;
     let verdict = null;
-    if (onLinePct !== null && goodReadPct !== null) {
+    if (lineN >= 3 && readN >= 3 && Math.max(lineN, readN) >= 6) {
         if (goodReadPct - onLinePct >= 15) verdict = 'stroke';
         else if (onLinePct - goodReadPct >= 15) verdict = 'read';
     }
-    return { taps, onLinePct, goodReadPct, verdict };
+    return { taps, lineOn, lineN, readGood, readN, onLinePct, goodReadPct, verdict };
 }
 
 /**
@@ -366,14 +368,12 @@ export function overallMissBias(shots) {
     const counts = {};
     let n = 0;
     (shots || []).forEach(s => {
-        if (!s || !s.missPattern || s.missPattern === 'Unseen' || s.missPattern === 'On Target') {
-            if (s && s.missPattern === 'On Target') n++;
-            return;
-        }
+        if (!s || !s.missPattern || s.missPattern === 'Unseen') return;
         const g = clubGroup(s.club);
         if (g === 'putter' || g === 'driver') return; // green-attack clubs only
-        counts[s.missPattern] = (counts[s.missPattern] || 0) + 1;
         n++;
+        if (s.missPattern === 'On Target') return;
+        counts[s.missPattern] = (counts[s.missPattern] || 0) + 1;
     });
     if (n < 10) return null;
     const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];

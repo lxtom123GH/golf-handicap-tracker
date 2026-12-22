@@ -82,7 +82,7 @@ const sd = (xs) => {
  * recomputes only for old shots.
  */
 export function summariseClub(shots) {
-    const club = (shots && shots.length && shots[0].club) || '';
+    const club = shots?.find(shot => shot?.club)?.club || '';
 
     const planned = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
     const executed = { startLine: { ...EMPTY_COUNTS }, shape: { ...EMPTY_SHAPES } };
