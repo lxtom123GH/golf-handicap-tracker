@@ -28,7 +28,7 @@ import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
 import { cardSideGame } from './side-games.js';
 import {
-    collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
+    collection, doc, addDoc, writeBatch, updateDoc, deleteDoc, getDocs,
     query, where, serverTimestamp
 } from "firebase/firestore";
 
@@ -87,7 +87,7 @@ const scoringFields = [
 ];
 
 /**
- * Accept a card: write it to YOUR handicap record, then mark the proposal.
+ * Accept a card by committing the handicap round and proposal status together.
  *
  * The uid on the written round is taken from the signed-in user and never from
  * the proposal, so a doctored pending document cannot place a round on somebody
@@ -106,7 +106,8 @@ export async function approve(pending) {
         if (Object.hasOwn(pending, field)) roundFields[field] = pending[field];
     }
 
-    await setDoc(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
         ...roundFields,
         ...cardSideGame(uid, { sideGame, bbbAwards }),
         visibility: 'private',
@@ -115,7 +116,8 @@ export async function approve(pending) {
         attestedByName: markerName || null,
         approvedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'pending_rounds', id), { status: APPROVED });
+    batch.update(doc(db, 'pending_rounds', id), { status: APPROVED });
+    await batch.commit();
     return true;
 }
 

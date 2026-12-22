@@ -99,6 +99,68 @@ it('writes the attested round and changes only the proposal status on approval',
     expect((await ref.get()).data()).toEqual({ ...pending, status: 'approved' });
 });
 
+// Each registered player in the group gets a proposal for the same outing.
+async function groupCard() {
+    const id = await propose();
+    const partnerId = await proposeRound({ playerUid: partner, playerName: 'Pat', round: round(partner) });
+    const db = signIn(player);
+    const pending = (await db.doc('pending_rounds/' + id).get()).data();
+    return { card: { ...pending, id }, partnerId };
+}
+
+// A fresh reader sees every player's stored documents, including unexpected IDs.
+async function storedCards() {
+    const db = env.authenticatedContext(admin).firestore();
+    async function read(name) {
+        const snapshot = await db.collection(name).get({ source: 'server' });
+        return Object.fromEntries(snapshot.docs.map(doc => [doc.id, doc.data()]));
+    }
+    return { proposals: await read('pending_rounds'), rounds: await read('whs_rounds') };
+}
+
+it('leaves the group unchanged when a second session has already declined the card', async () => {
+    const { card, partnerId } = await groupCard();
+    const otherSession = env.authenticatedContext(player).firestore();
+    await otherSession.doc('pending_rounds/' + card.id).update({ status: 'declined' });
+    const before = await storedCards();
+    expect(before.proposals[card.id].status).toBe('declined');
+    expect(before.proposals[partnerId].status).toBe('pending');
+    expect(before.rounds).toEqual({});
+
+    await assertFails(approve(card));
+    expect(await storedCards()).toEqual(before);
+});
+
+it('keeps the card pending on a round write failure and saves exactly once on retry', async () => {
+    const { card, partnerId } = await groupCard();
+    const destination = `attested_${player}_${card.id}`;
+    const fixture = client.db.doc('whs_rounds/' + destination);
+    await fixture.set({ uid: player, adjustedGross: 85, approvedAt: new Date('2026-09-01') });
+    const before = await storedCards();
+    expect(before.proposals[card.id].status).toBe('pending');
+    expect(before.proposals[partnerId]).toMatchObject({ playerUid: partner, status: 'pending' });
+
+    await assertFails(approve(card));
+    expect(await storedCards()).toEqual(before);
+
+    // Clear only the temporary fixture and retry the same reviewed card.
+    await fixture.delete();
+    await assertSucceeds(approve(card));
+    const saved = await storedCards();
+    expect(saved.proposals).toEqual({
+        ...before.proposals,
+        [card.id]: { ...before.proposals[card.id], status: 'approved' },
+    });
+    expect(Object.keys(saved.rounds)).toEqual([destination]);
+    expect(saved.rounds[destination]).toMatchObject({
+        uid: player, attestedBy: host, approvedAt: expect.anything(),
+        adjustedGross: card.adjustedGross, holeScores: card.holeScores,
+    });
+
+    await assertFails(approve(card));
+    expect(await storedCards()).toEqual(saved);
+});
+
 it('imports a CSV round for another player as admin', async () => {
     const db = signIn(admin);
     const payload = buildCsvRound(player, { course: 'Keperra', date: '2026-09-11', isCounting: 'true' },
