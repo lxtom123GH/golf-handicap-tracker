@@ -242,6 +242,19 @@ describe('after tapping Approve', () => {
         } finally { warn.mockRestore(); }
     });
 
+    it('puts Approve back without blaming the connection when the commit fails', async () => {
+        const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => { });
+        const error = vi.spyOn(console, 'error').mockImplementation(() => { });
+        try {
+            batchCommitMock.mockRejectedValueOnce(new Error('unexpected'));
+            const yes = await mountOneCard();
+            yes.click();
+            await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+            expect(alertSpy).toHaveBeenCalledWith('Could not finish approving that card. Check your scoring record before trying Approve again.');
+            expect(yes.textContent).toBe('Approve');
+            expect(yes.disabled).toBe(false);
+        } finally { alertSpy.mockRestore(); error.mockRestore(); }
+    });
 });
 
 describe('declining and clearing', () => {

@@ -198,7 +198,7 @@ export async function renderPendingCards() {
                 console.error('[Pending] approve failed:', err);
                 yes.disabled = no.disabled = false;
                 yes.textContent = 'Approve';
-                alert(userErrorMessage(err, 'Could not approve that card. Try again when you’re back online.'));
+                alert(userErrorMessage(err, 'Could not finish approving that card. Check your scoring record before trying Approve again.'));
             });
         });
         no.addEventListener('click', async () => {
