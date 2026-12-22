@@ -22,8 +22,13 @@ const fail = (n, msg) => problems.push(`hole ${n}: ${msg}`);
 
 function ring(f) {
     if (f.geometry?.type !== 'Polygon') return null;
-    const r = f.geometry.coordinates[0].map(([lon, lat]) => [lat, lon]);
-    return r.length >= 4 ? r : null;
+    const points = f.geometry.coordinates?.[0];
+    if (!Array.isArray(points) || points.length < 4) return null;
+    if (!points.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return null;
+    // Area and intersection checks assume the final position repeats the first.
+    const last = points.at(-1);
+    if (points[0][0] !== last[0] || points[0][1] !== last[1]) return null;
+    return points.map(([lon, lat]) => [lat, lon]);
 }
 function selfIntersects(r) {
     const seg = (i) => [r[i], r[(i + 1) % r.length]];

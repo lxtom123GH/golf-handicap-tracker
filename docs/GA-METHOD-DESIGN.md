@@ -36,7 +36,7 @@ Statuses concern this app, not certification. Source sections refer to the linke
 
 The listener supplies newest-played-date-first records. Pairing reverses that order, completing each oldest unmatched nine with the next eligible nine. A completed pair sits at its newer component's record position. Exclusions/deletions rebuild this derived sequence. This follows the app's existing date-ordered history; backdated processing-order policy deserves explicit fleet review rather than a hidden migration assumption.
 
-Chart implementations in both `ui.js` and `whs.js` use the same completed series. The coach trend also uses completed pairs, without clipping away a partner at the old ten-raw-row query boundary. Coach display/stat samples remain bounded to ten rows/completed scores after deriving the full record. This needs a future paging/performance review for very long records; it is not a new access permission.
+Chart implementations in both `src/ui.js` and `src/whs.js` use the same completed series. The coach trend also uses completed pairs, without clipping away a partner at the old ten-raw-row query boundary. Coach display/stat samples remain bounded to ten rows/completed scores after deriving the full record. This needs a future paging/performance review for very long records; it is not a new access permission.
 
 Other-player category choices live in a WeakMap keyed to the setup object. They are neither profile fields nor serialized score/backup fields. Own-player choices are form values. Unknown choices do not fall back to a guessed category. A known Men/Women tee-label mismatch also refuses automatic calculation; custom/unlabelled ratings remain explicit user-supplied inputs. Existing explicit Daily Handicap overrides still take precedence, including zero.
 
@@ -46,8 +46,8 @@ The old expected-nine export is retained as a null-returning compatibility stub 
 
 - `tests/acceptance/ga-published-examples.test.js` contains only published numerical rounding inputs/outputs, each grouped with the source URL and printed page/section. Run `npm run test:acceptance`.
 - `tests/unit/ga-rounding.test.js` contains synthetic arithmetic adapters and index fixtures. These are unit regressions, not acceptance evidence.
-- `ga-method.test.js` initially failed all6 cases on main, then passed all6 after correction. These pairing/category cases are independently calculated rule-derived synthetic fixtures. The guide does not supply a full numerical pair-card example for every edge case; no invented example is described as published.
-- `ga-pairing.test.js` covers odd/even records, exclusion, invalid values, independent component inputs, pre-pair rounding,19/20-score expiry boundaries, deletion, chronology and immutable originals.
+- `tests/unit/ga-method.test.js` initially failed all6 cases on main, then passed all6 after correction. These pairing/category cases are independently calculated rule-derived synthetic fixtures. The guide does not supply a full numerical pair-card example for every edge case; no invented example is described as published.
+- `tests/unit/ga-pairing.test.js` covers odd/even records, exclusion, invalid values, independent component inputs, pre-pair rounding,19/20-score expiry boundaries, deletion, chronology and immutable originals.
 - Category tests cover missing/explicit choices, no serialization, per-player separation and stale async preview responses.
 - Two actual chart renderers and the history table are checked against the same pair record. Old expected-score and one-row-per-nine assertions are replaced with Australian expectations, not skipped.
 - Real demo-emulator browser journeys test initial pending, three pairs, pending seventh, reload, current-profile publication, explicit category calculations and raw-document immutability. Only synthetic users/courses/rounds; no paid calls or production services.
@@ -61,7 +61,7 @@ The pending018 copy branch removes unsupported official-record claims; its UI wo
 ## Final verification, 13 October 2026
 
 - Frozen full suite: **141 files, 1,365 tests passed, 154.66 s**, zero unhandled errors.
-- Browser: **4/4 passed, 58.1 s**, two consecutive runs at each of 412×839 and 375×667, no retries; twelve inspected synthetic screenshots in `docs/reviews/task029/`.
+- Browser: **4/4 passed, 58.1 s**, two consecutive runs at each of 412×839 and 375×667, no retries; twelve inspected synthetic screenshots in the [browser evidence](reviews/task029/README.md).
 - Test-first core: six failures on unchanged main, then six passes after correction.
 - Earlier full runs exposed old expected-nine/category fixtures and an incomplete round-start test mock. The latter produced four unhandled deferred-shot UI errors despite green assertions; the final run isolates that unrelated UI dependency and has no unhandled errors. No failed run is represented as passing.
 - Initial expanded browser fixture incorrectly assumed an index established later on a day could be used for that day's past-round conversion. The existing safety guard was retained; the corrected test supplies a separate prior-day history fixture.
@@ -99,5 +99,5 @@ worked example was located. Those calculations have synthetic unit coverage,
 not acceptance evidence. Recommendation: supply an official worked example
 before claiming acceptance coverage for these areas; retain the stated gap.
 Historical USGA expected-nine examples and pre-factor GA examples do not establish
-current Australian acceptance. `whs-official-examples.test.js` is legacy unit
+current Australian acceptance. `tests/unit/whs-official-examples.test.js` is legacy unit
 coverage only, including synthetic adapters; it is outside the acceptance suite.
