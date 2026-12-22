@@ -346,7 +346,12 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
         UI.historyTbody.dataset.rowActionsBound = '1';
         UI.historyTbody.addEventListener('click', (e) => {
             const toggleBtn = e.target.closest('.toggle-count-btn');
-            if (toggleBtn) return window.toggleCountingRules(toggleBtn.dataset.id);
+            if (toggleBtn) {
+                // Close the ⋯ so it does not reopen over the result.
+                const menu = toggleBtn.closest('details.round-actions');
+                if (menu) menu.open = false;
+                return window.toggleCountingRules(toggleBtn.dataset.id);
+            }
             const delBtn = e.target.closest('.del-round-btn');
             if (delBtn) return window.deleteWhsRound(delBtn.dataset.id);
         });

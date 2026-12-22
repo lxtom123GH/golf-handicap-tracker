@@ -251,6 +251,24 @@ describe('Scoring record: four aligned columns', () => {
         expect(document.querySelectorAll('#history-tbody details.round-actions[open]')).toHaveLength(0);
     });
 
+    // Reopening must not leave the menu over the Score and Diff it just changed.
+    it('tapping Exclude closes the ⋯, and the re-render it causes leaves it closed', async () => {
+        const ui = await renderWith([round('r1')]);
+        const before = window.toggleCountingRules;
+        window.toggleCountingRules = vi.fn();
+        try {
+            const menu = document.querySelector('#history-tbody details.round-actions');
+            menu.open = true;
+            menu.querySelector('.toggle-count-btn').click();
+            expect(window.toggleCountingRules).toHaveBeenCalledWith('r1');
+
+            ui.renderRoundsHistory([round('r1', { notCounting: true })], []);
+            expect(document.querySelectorAll('#history-tbody details.round-actions[open]')).toHaveLength(0);
+        } finally {
+            window.toggleCountingRules = before;
+        }
+    });
+
     it('the phone rule that hid columns 3 and 5 no longer reaches the record', () => {
         const css = readFileSync(resolve(__dirname, '../../src/style.css'), 'utf8');
         // Any nth-child hide on .history-table must exclude the scoring record.
