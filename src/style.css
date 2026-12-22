@@ -1205,9 +1205,9 @@ body[data-active-tab="tab-insights"] .tab-btn[data-target="tab-insights"] {
    ON-COURSE FULL-SCREEN ROUND MODE
    ========================================== */
 
-/* When a round is active, hide the status bar and tabs */
+/* Keep the route back to the round on Home, Insights and other tabs. */
 body.round-active .player-management-bar:first-of-type,
-body.round-active .tabs-container {
+body.round-active[data-active-tab="tab-oncourse"] .tabs-container {
     display: none !important;
 }
 
@@ -1450,7 +1450,18 @@ body.round-active #tab-oncourse {
 .oc-score-btns {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--space-8);
+}
+
+.compact-score-card .btn-grid-par {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 2px solid var(--secondary-color);
+    color: var(--primary-color);
+    background: var(--used-color);
+    font: inherit;
+    font-weight: 700;
 }
 
 .compact-score-card .btn-grid-minus {
@@ -2346,7 +2357,9 @@ body.play-mode.round-active .oc-track-wrap {
 .oc-card-controls {
     display: flex;
     align-items: center;
-    gap: 15px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-8);
 }
 
 .oc-stats-row {
@@ -3057,6 +3070,10 @@ body.active-wizard-mode #oncourse-wizard {
     border-radius: var(--radius-12);
     padding: 12px 14px;
     margin: -6px 0 18px;
+}
+
+#home-play {
+    margin-top: var(--space-10);
 }
 
 .oc-quick-start-head {

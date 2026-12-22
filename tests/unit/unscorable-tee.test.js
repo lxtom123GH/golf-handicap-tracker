@@ -188,6 +188,24 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(String(lastSetDoc.data.notCountingReason)).toMatch(/stroke index/i);
     });
 
+    it.each([0, 1, 8])('keeps a rated nine with %i scores out of automatic pairing', async count => {
+        const state = await playNine({ course: 'Keperra - Old Course (9 holes)' });
+        const scores = Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, 5]));
+        state.liveRoundGroups = [{ ...state.liveRoundGroups[0], scores: { ...scores, 9: 0 } }];
+        const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');
+        bindHoleNav();
+        loadHole();
+        document.getElementById('btn-oc-save-whs').click();
+        await settle();
+        const saved = lastSetDoc.data;
+        expect(saved).toMatchObject({ holesPlayed: 9, totalGross: count * 5, notCounting: true });
+        if (count > 0) expect(saved.adjustedGross).toBe(count * 5);
+        expect(saved.adjustedGross).toBeGreaterThan(0); // required by whs_rounds
+        expect(saved.holeScores).toHaveLength(count);
+        expect(saved.notCountingReason).toContain(`${count} of 9`);
+        expect(document.getElementById('locker-room-note').textContent).toContain("won't pair");
+    });
+
     it('still scores a tee that DOES publish a stroke index', async () => {
         await playNine({ course: 'Keperra - Old Course (9 holes)' });
         const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');
@@ -531,4 +549,39 @@ describe('Codex P2 (pass 5): a restored hole shows the GIR that counts, not a st
         expect(btn.classList.contains('active-miss')).toBe(true);
         expect(btn.classList.contains('active-gir')).toBe(false);
     });
+});
+
+it('uses the edited par for Review Card, including the points and adjusted gross', async () => {
+    document.body.insertAdjacentHTML('beforeend', `
+        <button id="btn-oc-review-round"></button>
+        <div id="review-round-modal" class="hidden"><div id="review-content"></div></div>
+    `);
+    document.getElementById('oc-par-select').innerHTML = '<option>4</option><option>5</option>';
+    const { initOnCourse, loadHole } = await import('../../src/oncourse.js');
+    initOnCourse();
+    await vi.dynamicImportSettled();
+    const state = await playNine({ course: 'Keperra - Old Course (9 holes)', dailyHandicap: 0 });
+    state.liveRoundGroups = [...state.liveRoundGroups,
+        { uid: 'guest_2', name: 'Pat', dailyHandicap: 0, scores: { 1: 5 }, simpleStats: {} },
+        { uid: 'guest_1', name: 'Sam', dailyHandicap: null, scores: { 1: 5 }, simpleStats: {} }];
+    loadHole();
+    const select = document.getElementById('oc-par-select');
+    expect(select.value).toBe('4');
+    select.value = '5';
+    select.dispatchEvent(new Event('change'));
+    document.querySelector('.btn-grid-par').click();
+    expect(document.querySelector('.oc-card-total').textContent).toContain('Gross: 5 · Pts: 2');
+
+    document.getElementById('btn-oc-review-round').click();
+    const review = document.getElementById('review-content');
+    await vi.waitFor(() => expect(review.querySelector('tbody')).toBeTruthy());
+    const [scored, partial, grossOnly] = review.querySelectorAll('.card');
+    const firstRow = card => [...card.querySelectorAll('tbody tr:first-child td')].map(c => c.textContent);
+    expect(firstRow(scored)).toEqual(['1', '5', '5', 'E', '2', '']);
+    // Par on the edited first hole, bogey on the other eight. The nine now plays to 37.
+    expect(scored.textContent).toMatch(/Pts\s+10\s+AGS\s+45/);
+    expect(partial.textContent).toMatch(/Pts\s+2\s+AGS\s+5\b/);
+    expect(firstRow(grossOnly)).toEqual(['1', '5', '5', 'E', '', '']);
+    expect(grossOnly.textContent).toMatch(/Pts\s+—\s+AGS\s+5\b/);
+    expect(PARS[0]).toBe(4);
 });

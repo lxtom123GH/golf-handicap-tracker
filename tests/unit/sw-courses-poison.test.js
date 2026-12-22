@@ -29,9 +29,12 @@ function makeCaches() {
         add: async () => { },
     };
 }
+// A real overlay: the worker now rejects empty or unusable course JSON.
+const GOOD = readFileSync(resolve(process.cwd(), 'public/courses/keperra.json'), 'utf8');
 const response = (body, { ok = true, status = 200, type = 'basic', mime = 'text/html' } = {}) => ({
     ok, status, type, body,
     headers: new Headers({ 'content-type': mime }),
+    json: async () => JSON.parse(body),
     clone() { return { ...this, clone: this.clone }; },
 });
 function loadWorker(fetchImpl, store = makeCaches()) {
@@ -81,7 +84,7 @@ describe('/courses/* cache writes only JSON or image bodies', () => {
 
     it('caches a real application/json course response', async () => {
         const store = makeCaches();
-        const json = response('{"holes":[]}', { mime: 'application/json' });
+        const json = response(GOOD, { mime: 'application/json' });
         await dispatch(loadWorker(vi.fn(async () => json), store), JSON_URL, 'cors');
         expect(store.entries.get(JSON_URL)).toBeTruthy();
     });
@@ -110,12 +113,12 @@ describe('/courses/* cache writes only JSON or image bodies', () => {
 
     it('does not cache a poisoned hit twice: HTML under a cached JSON URL is refreshed out', async () => {
         const store = makeCaches();
-        const good = response('{"holes":[]}', { mime: 'application/json' });
+        const good = response(GOOD, { mime: 'application/json' });
         await dispatch(loadWorker(vi.fn(async () => good), store), JSON_URL, 'cors');
         // A later "refresh" that returns HTML must not overwrite the good JSON.
         const html = response('<!doctype html>', { mime: 'text/html' });
         await dispatch(loadWorker(vi.fn(async () => html), store), JSON_URL, 'cors');
-        expect(store.entries.get(JSON_URL).body).toBe('{"holes":[]}');
+        expect(store.entries.get(JSON_URL).body).toBe(GOOD);
     });
 });
 

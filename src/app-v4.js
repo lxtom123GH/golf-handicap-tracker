@@ -82,6 +82,7 @@ import { initializeAppRouting } from './persistence.js';
 import { initWakeLock } from './wakelock.js';
 import { announcePendingUpdate, startUpdateWatch, bindCheckForUpdates } from './update-watch.js';
 import { initTermHints } from './term-hints.js';
+import { incompleteNine } from './finish-holes.js';
 import { bootFlightRecorder } from './diagnostics/boot.js';
 
 import { db } from './firebase-config.js';
@@ -203,6 +204,7 @@ export function bindWHSForm() {
         const estStablefordDisplay = document.getElementById('calc-stableford-pts');
         const totalStablefordInput = document.getElementById('total-stableford-pts');
         const scoreInput = document.getElementById('score');
+        let partialNine = null;
 
         // Allow manual editing directly if legacy AGS is chosen
         scoreInput.readOnly = true;
@@ -272,6 +274,8 @@ export function bindWHSForm() {
                 scoreInput.readOnly = true;
             } else if (e.target.value === 'manual-ags') {
                 modeManualAgs.classList.remove('hidden');
+                // A partial gross must never prefill a counting manual AGS.
+                if (partialNine) scoreInput.value = '';
                 scoreInput.readOnly = false;
             }
             recalculateAGS();
@@ -446,6 +450,7 @@ export function bindWHSForm() {
         });
 
         function recalculateAGS() {
+            partialNine = null;
             const modeChecked = document.querySelector('input[name="entry-mode"]:checked');
             if (!modeChecked) return;
             const mode = modeChecked.value;
@@ -475,6 +480,7 @@ export function bindWHSForm() {
             }
 
             let totalPts = 0;
+            let holeScores = null;
             if (mode === 'hole-by-hole') {
                 const [cName, tName] = courseSelect.value.split('|');
                 const teeData = COURSE_DATA[cName] && COURSE_DATA[cName][tName] ? COURSE_DATA[cName][tName] : null;
@@ -486,21 +492,22 @@ export function bindWHSForm() {
                     return;
                 }
 
-                const inputs = document.querySelectorAll('.hole-score-input');
-                if (![...inputs].some(inp => Number(inp.value) > 0)) {
+                const inputs = [...document.querySelectorAll('.hole-score-input')];
+                if (inputs.some(inp => !inp.validity.valid)) {
+                    scoreInput.value = '';
+                    estStablefordDisplay.textContent = '—';
+                    return 'Check the strokes entered for each hole.';
+                }
+                holeScores = inputs.map(inp => ({ h: Number(inp.dataset.idx) + 1, gross: Number(inp.value), par: teeData.pars[Number(inp.dataset.idx)] }))
+                    .filter(s => s.gross > 0);
+                if (!holeScores.length) {
                     scoreInput.value = '';
                     estStablefordDisplay.textContent = '—';
                     return 'Enter a hole score before saving this round.';
                 }
-                inputs.forEach(inp => {
-                    const gross = parseInt(inp.value);
-                    if (!isNaN(gross) && gross > 0) {
-                        const holeIdx = parseInt(inp.dataset.idx);
-                        const holePar = teeData.pars[holeIdx];
-                        const pts = calculateHoleStableford(gross, holePar, formSI[holeIdx], dailyHandicap, holes);
-                        totalPts += pts;
-                    }
-                });
+                for (const { h, gross } of holeScores) {
+                    totalPts += calculateHoleStableford(gross, teeData.pars[h - 1], formSI[h - 1], dailyHandicap, holes);
+                }
                 estStablefordDisplay.textContent = totalPts;
             } else if (mode === 'total-stableford') {
                 totalPts = parseInt(totalStablefordInput.value, 10);
@@ -511,7 +518,16 @@ export function bindWHSForm() {
             }
 
             const calculatedAgs = convertStablefordToAGS(totalPts, dailyHandicap, par, holes);
-            scoreInput.value = Math.max(0, calculatedAgs);
+            const reason = incompleteNine({ holesPlayed: holes, holeScores });
+            if (reason) {
+                // Zero points on every remaining hole gives the highest
+                // possible AGS. Use it only for the existing plausibility
+                // check. The card itself keeps the actual strokes played.
+                partialNine = { reason, holeScores, maxAgs: calculatedAgs };
+                scoreInput.value = holeScores.reduce((sum, s) => sum + s.gross, 0);
+            } else {
+                scoreInput.value = Math.max(0, calculatedAgs);
+            }
         }
 
         UI.addRoundForm.addEventListener('submit', async (e) => {
@@ -535,6 +551,7 @@ export function bindWHSForm() {
             // Re-derive from the date now in the box: the AGS must come from
             // the index on the day played, even if the date was typed last.
             const inputMessage = recalculateAGS();
+            const { reason: partial, holeScores } = partialNine || {};
             const score = parseInt(scoreInput.value);
             if (isNaN(score)) {
                 // A converted mode with no AGS: the index note says why (still
@@ -554,7 +571,7 @@ export function bindWHSForm() {
             const scoreFloor = Number.isFinite(ratingNow)
                 ? Math.max(1, Math.min(distanceFloor, Math.floor(ratingNow - 20)))
                 : distanceFloor;
-            if (score < scoreFloor) {
+            if ((partialNine?.maxAgs ?? score) < scoreFloor) {
                 alert(`An adjusted score under ${scoreFloor} isn't possible for ${scoreHoles} holes. Check the score.`);
                 return;
             }
@@ -599,10 +616,10 @@ export function bindWHSForm() {
             const ratingReason = isPlausibleRating(rating, slope, parseFloat(parInput.value))
                 ? null
                 : `Course rating / slope don't look right for a ${holesPlayed}-hole round`;
-            const notCounting = !document.getElementById('is-counting').checked || !!ratingReason;
+            const notCounting = !document.getElementById('is-counting').checked || !!ratingReason || !!partial;
 
             const success = await addRound(course, rating, slope, score, stats, notCounting,
-                { holesPlayed, datePlayed, notCountingReason: ratingReason });
+                { holesPlayed, datePlayed, notCountingReason: partial || ratingReason, holeScores });
 
             if (!success) {
                 alert("Failed to log round. Ensure fields are filled.");
@@ -618,9 +635,9 @@ export function bindWHSForm() {
                 document.querySelector('input[value="hole-by-hole"]').click(); // Reset to default mode
                 UI.addRoundContainer.classList.add('hidden'); // close the modal after a successful save
                 previousRoundEntryPlayerId = null;
-                showRoundSaveToast(ratingReason
+                showRoundSaveToast(partial || (ratingReason
                     ? `Round saved, but not counted: ${ratingReason}.`
-                    : 'Round saved to your WHS record.');
+                    : 'Round saved to your WHS record.'));
             }
 
             btn.disabled = false;

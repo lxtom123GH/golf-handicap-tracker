@@ -30,7 +30,6 @@
 import { escapeHtml } from '../escape.js';
 import { AppState, mutateList } from '../state.js';
 import { nextShotNumber } from '../round-shot-number.js';
-import { COURSE_DATA } from '../course-data.js';
 import { liveHoleNumber } from '../live-hole-number.js';
 import { courseSlugFor, loadCourseOverlay, mountHoleOverlay } from '../hole-overlay.js';
 import { toFrame, distanceM } from '../geo.js';
@@ -40,7 +39,7 @@ import {
 } from '../quick-log.js';
 import { currentBag, flattenClubs, orderClubsFor, shortClubLabel } from './card-render.js';
 import {
-    readPlayMode, writePlayMode, playModeWanted, physicalHoleFor, sheetHandleLabel,
+    readPlayMode, writePlayMode, playModeWanted, roundPhysicalHole, sheetHandleLabel,
     readReach, writeReach, clubLadder, stripWindow, nextRoutine, routineLabel,
     ballStartXY, fitInsetsFor,
 } from '../play-mode.js';
@@ -72,7 +71,7 @@ let _quickBusy = false;            // a log in flight: no second one
 let _quickGps = null;              // { fix, fixXY } behind a one-tap Actual
 let _adjustTimer = null;
 let _holdStart = null;             // the nudge window keeps the logged shot in view
-let _mounted = { slug: null, physical: null };
+let _mounted = null;
 
 const el = (id) => document.getElementById(id);
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -225,13 +224,15 @@ function bindPlaySettings() {
     });
 }
 
-function teardown() {
+function teardown({ keepGroupSheet = false } = {}) {
     _run++;
     if (_ctl) { try { _ctl.destroy(); } catch { /* already gone */ } _ctl = null; }
     _mountKey = null;
+    _mounted = null;
     _lastFix = null; // Codex P2: never carry a position into the next round
     _frame = { key: null, frame: null };
-    document.body.classList.remove('play-mode', 'play-sheet-open', 'play-detailed', 'play-simple', 'play-par3', 'play-quick');
+    document.body.classList.remove('play-mode', 'play-detailed', 'play-simple', 'play-par3', 'play-quick');
+    if (!keepGroupSheet) document.body.classList.remove('play-sheet-open');
     _quickOn = false;
     _holdStart = null;
     clearTimeout(_adjustTimer);
@@ -299,18 +300,24 @@ function ballFor(frame) {
 
 /** Put the round on the map (or take it off). Safe to call any time. */
 export async function syncPlayMode() {
-    const run = ++_run;
     const pref = readPlayMode(storage());
     const courseName = AppState.currentRoundCourseName;
     const slug = courseSlugFor(courseName);
     // Fast card keeps the plain scoring screen: no full-screen map.
     if (pref !== 'on' || readFastCard(storage()) || !roundActive() || !slug) { teardown(); return; }
 
+    // A retry after an offline fallback can take seconds. Retire the old
+    // canvas and its quick controls before yielding, even on a repeated nine.
+    const roundId = AppState.activeRoundId;
+    const holeKey = `${roundId}|${AppState.currentHole}`;
+    const physical = roundPhysicalHole(AppState);
+    if (_mounted && (_mounted.holeKey !== holeKey || _mounted.slug !== slug || _mounted.physical !== physical)) {
+        teardown({ keepGroupSheet: _mounted.roundId === roundId && _mounted.slug === slug });
+    }
+    const run = ++_run;
     const course = await loadCourseOverlay(slug);
-    if (course) _course = { slug, data: course };
     if (run !== _run) return; // a newer sync (hole change, round end) won
-    const teeData = COURSE_DATA[courseName]?.[AppState.currentRoundTee] || {};
-    const physical = physicalHoleFor(teeData, AppState.currentHole);
+    if (course) _course = { slug, data: course };
     const hole = course?.holes?.[physical] || null;
     if (!playModeWanted({ pref, roundActive: roundActive(), hasHoleMap: !!hole })) { teardown(); return; }
 
@@ -340,7 +347,6 @@ export async function syncPlayMode() {
     syncRoutine();
 
     // A new hole opens on the shot view.
-    const holeKey = `${AppState.activeRoundId}|${AppState.currentHole}`;
     if (holeKey !== _viewHoleKey) { _viewHoleKey = holeKey; _view = 'shot'; }
 
     // Codex P2: only a live fix is "you" — GPS switched off shows no marker
@@ -362,6 +368,7 @@ export async function syncPlayMode() {
     if (_ctl) { try { _ctl.destroy(); } catch { /* gone */ } _ctl = null; }
     _mountKey = key;
     _ballXY = ball;
+    const mount = { roundId, slug, physical, holeKey };
     _ctl = mountHoleOverlay(canvas, hole, {
         readOnly: true,
         fill: true,
@@ -376,9 +383,11 @@ export async function syncPlayMode() {
         startMarker: markerFrom(_lastFix),
         // One-tap logging: the start dot new lines are anchored to; the map
         // stays read-only (pans) until Plan or Actual is armed.
-        ...(_quickOn ? { startXY: ball, anchorFirst: true, onChange: onQuickDrawn } : {}),
+        ...(_quickOn ? { startXY: ball, anchorFirst: true, onChange: change => {
+            if (_mounted === mount) onQuickDrawn(change);
+        } } : {}),
     });
-    _mounted = { slug, physical };
+    _mounted = mount;
     canvas.dataset.hole = String(physical);
     canvas.dataset.reach = String(reach);
     // First mount on this hole: now the frame is known, a GPS spot may move
@@ -433,8 +442,7 @@ function primeNextShot() {
         }).catch(() => { /* no map: no defaults */ });
         return;
     }
-    const teeData = COURSE_DATA[name]?.[AppState.currentRoundTee] || {};
-    const hole = _course.data.holes?.[physicalHoleFor(teeData, AppState.currentHole)];
+    const hole = _course.data.holes?.[roundPhysicalHole(AppState)];
     // Only the tee shot: later shots wait for the map mount, which knows the
     // ball's real position (a stale distance would lock in a wrong pick).
     if (!hole || holeShots().length || !hole.tee || !hole.green?.centre) return;
@@ -629,14 +637,18 @@ function syncQuickChips() {
 }
 
 function dispatchQuick(action) {
+    // Expiry only clears local state. The wizard can own the map when it fires.
+    const attached = _quickOn && !!_ctl;
+    if (!attached && action.type !== 'adjust-end') return;
     const { state, effect } = quickReduce(_quick, action);
     _quick = state;
-    if (effect) runQuickEffect(effect);
+    if (attached && effect) runQuickEffect(effect);
     // The nudge window is over: the view moves on to the next shot's start.
     if (_holdStart && _quick.armed !== 'adjust' && !_quickBusy) {
         _holdStart = null;
-        syncPlayMode();
+        if (attached) syncPlayMode();
     }
+    if (!attached) return;
     applyQuick();
     if (detailed() && AppState.activeRoundId) writeNextShot();
 }
