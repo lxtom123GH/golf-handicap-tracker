@@ -387,8 +387,8 @@ export function indexOnDate(indexHistory, datePlayed, today) {
     return isToday && !publishedSince ? undefined : null;
 }
 
-// The latest calculateIndex result and whose rounds it came from.
-let _lastCalculated = { uid: null, index: null };
+// Bind the calculation to both the viewed player and the signed-in session.
+let _lastCalculated = null;
 
 /**
  * Whether the app has calculated an index from this player's rounds in the
@@ -398,6 +398,7 @@ let _lastCalculated = { uid: null, index: null };
  * @returns {string|null|undefined}
  */
 export function calculatedIndexFor(uid) {
+    if (!_lastCalculated || _lastCalculated.viewer !== AppState.currentUser) return undefined;
     return _lastCalculated.uid === uid ? _lastCalculated.index : undefined;
 }
 
@@ -425,7 +426,14 @@ export async function fetchIndexHistory(uid) {
 export function listenToWHSRounds() {
     if (unsubscribeWHS) unsubscribeWHS();
 
+    const viewer = AppState.currentUser;
     const viewed = AppState.viewingPlayerId;
+    if (_lastCalculated?.uid !== viewed) {
+        _lastCalculated = null;
+        // The next calculation can match the previous header but replace
+        // a profile-only preview after switching back to our own record.
+        AppState.handicapRoundsCacheOnly = null;
+    }
     if (viewed === null) {
         AppState.currentRounds = [];
         return;
@@ -447,7 +455,7 @@ export function listenToWHSRounds() {
         const newRounds = [];
         snapshot.forEach(doc => newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() })));
         const { index, usedIds, details } = calculateIndex(newRounds, lowHI, priorHI, established);
-        _lastCalculated = { uid: viewed, index };
+        _lastCalculated = { viewer, uid: viewed, index };
         // Until the rounds establish one, the index on the profile (a declared
         // starting index) is the one in use: On Course reads it for Daily
         // Handicaps, without manufacturing an unplayed nine. Showing
@@ -465,15 +473,19 @@ export function listenToWHSRounds() {
 
     // Plain writes may sync without changing any fields. docChanges() excludes
     // metadata by default, so only the first confirmation needs another look.
-    let latest, rendered;
+    let latest, rendered, cacheOnly;
     const confirmed = snap => !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
     const stop = onSnapshot(q, { includeMetadataChanges: true }, async (snapshot) => {
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
 
+        cacheOnly = snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
         if (!latest || snapshot.docChanges().length) {
             rendered = null;
-        } else if (rendered?.published || confirmed(snapshot) === confirmed(latest)) {
-            return;
+        } else {
+            // Metadata alone can change which index setup should use, even
+            // after publication or when the header needs no redraw.
+            if (rendered) AppState.handicapRoundsCacheOnly = cacheOnly;
+            if (rendered?.published || confirmed(snapshot) === confirmed(latest)) return;
         }
 
         latest = snapshot;
@@ -485,6 +497,7 @@ export function listenToWHSRounds() {
         if (!rendered || rendered.lowHI !== inputs.lowHI || rendered.priorHI !== inputs.priorHI
             || rendered.established !== inputs.established) {
             rendered = render(snapshot, inputs);
+            AppState.handicapRoundsCacheOnly = cacheOnly;
         }
 
         // Optimistic rounds belong on screen only. Their batch may roll back
