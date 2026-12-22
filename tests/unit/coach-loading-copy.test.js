@@ -12,6 +12,28 @@ vi.mock('../../src/modules/intent-render.js', () => ({ renderIntentPanel:vi.fn()
 vi.mock('../../src/videos.js', () => ({ renderVideoLibrary: vi.fn() }));
 import { bindCoachTools, bindCoachDashboard } from '../../src/coach.js';
 
+describe('coach roster differential trend', () => {
+    const level = count => Array(count).fill(82);
+    it.each([
+        ...[4, 5, 6, 7, 8, 9, 10].map(n => [level(n), 'Stable']),
+        [[78, 78, 84, 84, 84], 'Improving'],
+        [[84, 84, 78, 78, 78], 'Declining'],
+        [[82, 82, 82, 82, 88], 'Improving'],
+    ])('classifies scores %j as %s', async (scores, expected) => {
+        document.body.innerHTML = '<div id="coach-roster-list"></div>';
+        getDoc.mockResolvedValue({ exists: () => false });
+        const athlete = { id: 'trend-player', data: () => ({ displayName: 'Athlete' }) };
+        const rounds = scores.map((adjustedGross, i) => ({
+            id: String(i), data: () => ({ rating: 72, slope: 113, adjustedGross, holesPlayed: 18 }),
+        }));
+        getDocs.mockImplementation(async ([name]) => name === 'users' ? [athlete] : rounds);
+        window.currentUserIsCoach = true;
+        bindCoachDashboard();
+        await vi.waitFor(() => expect(document.querySelector('.coach-roster-card')).not.toBeNull());
+        expect(document.querySelector('.coach-roster-card .status-badge').textContent).toContain(expected);
+    });
+});
+
 describe('coach list state copy', () => {
     it('replaces loading with a safe recovery message after a read fails', async () => {
         document.body.innerHTML='<button id="btn-manage-coaches">Manage</button><div id="manage-coaches-container"><ul id="my-coaches-list"></ul></div>';
