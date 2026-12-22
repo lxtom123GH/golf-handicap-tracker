@@ -387,8 +387,8 @@ export function indexOnDate(indexHistory, datePlayed, today) {
     return isToday && !publishedSince ? undefined : null;
 }
 
-// The latest calculateIndex result and whose rounds it came from.
-let _lastCalculated = { uid: null, index: null };
+// Bind the calculation to both the viewed player and the signed-in session.
+let _lastCalculated = null;
 
 /**
  * Whether the app has calculated an index from this player's rounds in the
@@ -398,6 +398,7 @@ let _lastCalculated = { uid: null, index: null };
  * @returns {string|null|undefined}
  */
 export function calculatedIndexFor(uid) {
+    if (!_lastCalculated || _lastCalculated.viewer !== AppState.currentUser) return undefined;
     return _lastCalculated.uid === uid ? _lastCalculated.index : undefined;
 }
 
@@ -425,7 +426,9 @@ export async function fetchIndexHistory(uid) {
 export function listenToWHSRounds() {
     if (unsubscribeWHS) unsubscribeWHS();
 
+    const viewer = AppState.currentUser;
     const viewed = AppState.viewingPlayerId;
+    if (_lastCalculated?.uid !== viewed || _lastCalculated?.viewer !== viewer) _lastCalculated = null;
     if (viewed === null) {
         AppState.currentRounds = [];
         return;
@@ -447,7 +450,7 @@ export function listenToWHSRounds() {
         const newRounds = [];
         snapshot.forEach(doc => newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() })));
         const { index, usedIds, details } = calculateIndex(newRounds, lowHI, priorHI, established);
-        _lastCalculated = { uid: viewed, index };
+        _lastCalculated = { viewer, uid: viewed, index };
         // Until the rounds establish one, the index on the profile (a declared
         // starting index) is the one in use: On Course reads it for Daily
         // Handicaps, without manufacturing an unplayed nine. Showing

@@ -10,7 +10,7 @@ import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
-import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
+import { calculatedIndexFor, calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
 import { httpsCallable } from "firebase/functions";
 import { functions } from './firebase-config.js';
 import { AudioService } from './services/audioService.js';
@@ -257,6 +257,13 @@ export function endRoundCleanup() {
  * @returns {Promise<number|null>} The index, or null if none is established.
  */
 export async function getPlayerHandicap(uid) {
+    // The header includes pending rounds. Only the golfer looking at their
+    // own record can use that calculation. A declared index still comes from
+    // the profile when the rounds don't establish one.
+    if (uid && uid === auth.currentUser?.uid && uid === AppState.currentUser?.uid && uid === AppState.viewingPlayerId) {
+        const local = parseFloat(calculatedIndexFor(uid));
+        if (Number.isFinite(local)) return local;
+    }
     try {
         const docRef = doc(db, "profiles", uid);
         const docSnap = await getDoc(docRef);

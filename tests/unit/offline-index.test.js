@@ -144,3 +144,40 @@ it('refreshes an open setup on an offline addition and its refusal', async () =>
     await snapshot(baseline);
     await vi.waitFor(() => expect(preview.value).toBe('6'));
 });
+
+it('drops a delayed profile preview and clears a first index if the third round is refused', async () => {
+    signIn('new');
+    bindCourseSelect();
+    await snapshot(baseline.slice(1));
+    await vi.dynamicImportSettled();
+    getDoc.mockClear();
+    const read = Promise.withResolvers();
+    getDoc.mockReturnValueOnce(read.promise);
+    const earlier = updateDhPreview();
+    await vi.waitFor(() => expect(getDoc.mock.lastCall).toEqual(['profiles/new']));
+    await snapshot(baseline, true);
+    const preview = document.getElementById('oc-dh-override');
+    await vi.waitFor(() => expect(preview.value).toBe('6'));
+    read.resolve({ exists: () => false });
+    await earlier;
+    expect(preview.value).toBe('6');
+    await snapshot(baseline.slice(1));
+    await vi.waitFor(() => expect(preview.value).toBe(''));
+    await bindStartRound()();
+    expect(AppState.liveRoundGroups[0].dailyHandicap).toBeNull();
+    expect(setDoc).not.toHaveBeenCalled();
+    expect(updateDoc).not.toHaveBeenCalled();
+});
+
+it('abandons a pending start when the account changes during partner lookup', async () => {
+    await snapshot(offline, true);
+    AppState.liveRoundGroups = [{ uid: 'partner', name: 'Partner', scores: {} }];
+    const read = Promise.withResolvers();
+    getDoc.mockReturnValueOnce(read.promise);
+    const start = bindStartRound()();
+    await vi.waitFor(() => expect(getDoc.mock.lastCall).toEqual(['profiles/partner']));
+    signIn('partner');
+    read.resolve({ exists: () => true, data: () => ({ handicapIndex: '24.0' }) });
+    await start;
+    expect(AppState.activeRoundId).toBeNull();
+});

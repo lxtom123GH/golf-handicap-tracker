@@ -538,8 +538,11 @@ function manualDhValue(input) {
     return Number.isFinite(value) ? value : null;
 }
 
+let previewSequence = 0;
 export async function updateDhPreview() {
-    if (!AppState.currentUser) return;
+    const user = AppState.currentUser;
+    if (!user) return;
+    const sequence = ++previewSequence;
     const courseName = document.getElementById('oc-course-select')?.value;
     const teeName = document.getElementById('oc-tee-select')?.value;
     const category = document.getElementById('oc-handicap-category')?.value;
@@ -549,7 +552,9 @@ export async function updateDhPreview() {
         boundDhInputs.add(overrideInput);
     }
     const ocModule = await import('../oncourse.js');
-    const hi = await ocModule.getPlayerHandicap(AppState.currentUser.uid);
+    const hi = await ocModule.getPlayerHandicap(user.uid);
+    // A slow profile read can finish after a newer local calculation.
+    if (user !== AppState.currentUser || sequence !== previewSequence) return;
     // Codex P2 (quick start): a preview still waiting on the handicap lookup
     // when the course or tee changes (Play again sets both at once) must not
     // write the OLD course's daily handicap into the override box — Start
@@ -615,7 +620,13 @@ function renderSetupRatings(courseName, teeName) {
     });
 }
 
+function refreshSetupHandicap({ detail }) {
+    if (detail.property === 'handicapIndex' && AppState.viewingPlayerId === AppState.currentUser?.uid
+        && !AppState.activeRoundId && UI.ocCourseSelect?.value) updateDhPreview();
+}
+
 export function bindCourseSelect() {
+    window.addEventListener('stateChange', refreshSetupHandicap);
     if (UI.ocCourseSelect) {
         UI.ocCourseSelect.addEventListener('change', () => {
             const courseName = UI.ocCourseSelect.value;
@@ -731,6 +742,7 @@ export function runStartRound() {
 export function bindStartRound() {
     if (UI.btnOcStart) {
         const startRoundOnce = async () => {
+            const user = AppState.currentUser;
             // Owner decisions 2026-07-04 + 2026-09-20: you are always in your own
             // round unless you removed yourself, so a solo round needs no Add tap.
             // Simplify C19: the empty-group path used to take whoever the player
@@ -802,6 +814,7 @@ export function bindStartRound() {
             // failed lookup remains null: unknown is gross-only, never scratch.
             for (const p of AppState.liveRoundGroups) {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
+                if (user !== AppState.currentUser) return;
                 let dailyHandicap = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
                     categoryForRating(p.uid === AppState.currentUser?.uid
