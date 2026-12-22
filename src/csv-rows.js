@@ -35,6 +35,8 @@ export function buildCsvRound(uid, row, { rating, slope, adjustedGross, holes },
     const day = parseLocalDate(match?.[1]);
     const date = match?.[2] ? new Date(match[0]) : day;
     if (!day || Number.isNaN(date.getTime())) throw new RangeError('Invalid CSV round date');
+    // Local noon keeps a date-only round on the same day across Australian time zones.
+    if (!match[2]) date.setHours(12, 0, 0, 0);
 
     return {
         uid, course: row.course, rating, slope, adjustedGross, holes,

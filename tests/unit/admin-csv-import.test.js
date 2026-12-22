@@ -55,7 +55,7 @@ it('skips impossible or ambiguous days and keeps the next leap-day round intact'
     expect(message.textContent).toContain('1 rounds added, 4 rows skipped');
     expect(addDoc).toHaveBeenCalledTimes(1);
     expect(addDoc.mock.calls[0][1]).toMatchObject({
-        date: new Date(2024, 1, 29), course: 'São João, 東京', importedAt: 'now',
+        date: new Date(2024, 1, 29, 12), course: 'São João, 東京', importedAt: 'now',
     });
 });
 

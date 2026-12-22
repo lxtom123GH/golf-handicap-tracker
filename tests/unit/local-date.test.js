@@ -154,6 +154,16 @@ function dateClassForTestZone(BaseDate) {
             return (this.getTime() - wallClockEpoch(zonedParts(this.getTime()))) / 60_000;
         }
 
+        setHours(hour, minute, second, millisecond) {
+            const current = zonedParts(this.getTime());
+            return this.setTime(epochForZonedWallClock({
+                ...current, hour,
+                minute: minute ?? current.minute,
+                second: second ?? current.second,
+                millisecond: millisecond ?? current.millisecond,
+            }));
+        }
+
         setFullYear(year, month, day) {
             const current = zonedParts(this.getTime());
             return this.setTime(epochForZonedWallClock({
@@ -340,15 +350,31 @@ describe('parseLocalDate — a picked YYYY-MM-DD is local midnight', () => {
 });
 
 it.each([
-    ['Australia/Sydney', '2025-12-31T13:00:00.000Z'],
-    ['Australia/Brisbane', '2025-12-31T14:00:00.000Z'],
-    ['America/New_York', '2026-01-01T05:00:00.000Z'],
-])('imports a New Year CSV round at local midnight in %s', async (zone, midnight) => {
+    ['Australia/Sydney', 'Australia/Brisbane'],
+    ['Australia/Sydney', 'Australia/Adelaide'],
+    ['Australia/Sydney', 'Australia/Perth'],
+    ['Australia/Brisbane', 'Australia/Perth'],
+])('keeps the CSV day imported in %s for a player in %s', async (admin, viewer) => {
     const { buildCsvRound } = await import('../../src/csv-rows.js');
-    at(zone, midnight, () => {
+    const { toLocalDateString } = await import('../../src/dates.js');
+    const now = '2026-01-19T00:00:00Z';
+    const stored = at(admin, now, () => buildCsvRound('player', { date: '2026-01-18', course: 'East Links' },
+        { rating: 72, slope: 113, adjustedGross: 83, holes: 18 }, 'now').date.getTime());
+    at(viewer, now, () => {
+        expect(toLocalDateString(new Date(stored))).toBe('2026-01-18');
+    });
+});
+
+it.each([
+    ['Australia/Sydney', '2026-01-01T01:00:00.000Z'],
+    ['Australia/Brisbane', '2026-01-01T02:00:00.000Z'],
+    ['America/New_York', '2026-01-01T17:00:00.000Z'],
+])('imports a New Year CSV round at local noon in %s', async (zone, noon) => {
+    const { buildCsvRound } = await import('../../src/csv-rows.js');
+    at(zone, noon, () => {
         const round = buildCsvRound('player', { date: '2026-01-01', course: 'München' },
             { rating: 72, slope: 113, adjustedGross: 82, holes: 18 }, 'now');
-        expect(round.date.toISOString()).toBe(midnight);
+        expect(round.date.toISOString()).toBe(noon);
     });
 });
 
