@@ -61,6 +61,24 @@ describe('starting consecutive rounds with the same course selection', () => {
     });
 
     it.each([
+        ['oc-stat-par', '36'], ['oc-stat-par', '71.5'], ['oc-stat-par', '81'],
+        ['oc-round-date', '2025-02-29'], ['oc-round-date', '2020-04-31'],
+    ])('keeps setup open for %s value %s', async (id, value) => {
+        const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        try {
+            AppState.activeRoundId = null;
+            AppState.currentRoundRatings = null;
+            document.getElementById(id).value = value;
+            await bindStartRound()();
+            expect(AppState.activeRoundId).toBeNull();
+            expect(AppState.currentRoundRatings).toBeNull();
+            expect(alert).toHaveBeenCalledWith(expect.stringMatching(id === 'oc-stat-par' ? /par/i : /date/i));
+        } finally {
+            alert.mockRestore();
+        }
+    });
+
+    it.each([
         ['Virginia GC - Championship (1-18)', 'Virginia GC - Championship (1-18)', 5],
         ['Custom Course', 'Riverside Nine', undefined],
     ])('starts a second round at %s with its name, ratings and hole pars', async (selection, name, firstPar) => {

@@ -1,3 +1,4 @@
+import { MIN_HOLES_FOR_EIGHTEEN, unplayedNetParPoints } from './finish-holes.js';
 import { holeLabelNumbers } from './round-hole-order.js';
 import { categoryForRating } from './handicap-category.js';
 // ==========================================
@@ -69,7 +70,8 @@ import { initVideos } from './videos.js';
 import { initStrategy } from './strategy.js';
 import { AppState, mutateList } from './state.js';
 import { initSocialFeed } from './social.js';
-import { COURSE_DATA, holesForPar, getStrokeIndex, isPlausibleRating } from './course-data.js';
+import { isRoundPar, minimumAdjustedGross } from './round-entry.js';
+import { COURSE_DATA, holesForCourse, holesForPar, getStrokeIndex, isPlausibleRating } from './course-data.js';
 import { localToday, isRoundDateInFuture } from './dates.js';
 import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS } from './whs.js';
 
@@ -486,27 +488,32 @@ export function bindWHSForm() {
                     return;
                 }
 
-                const inputs = document.querySelectorAll('.hole-score-input');
-                if (![...inputs].some(inp => Number(inp.value) > 0)) {
-                    scoreInput.value = '';
-                    estStablefordDisplay.textContent = '—';
-                    return 'Enter a hole score before saving this round.';
-                }
-                inputs.forEach(inp => {
-                    const gross = parseInt(inp.value);
-                    if (!isNaN(gross) && gross > 0) {
-                        const holeIdx = parseInt(inp.dataset.idx);
-                        const holePar = teeData.pars[holeIdx];
-                        const pts = calculateHoleStableford(gross, holePar, formSI[holeIdx], dailyHandicap, holes);
-                        totalPts += pts;
+                const inputs = holeGrid.querySelectorAll('.hole-score-input');
+                let scored = 0;
+                for (const input of inputs) {
+                    if (input.value === '' && !input.validity.badInput) continue;
+                    const gross = input.valueAsNumber;
+                    if (!Number.isInteger(gross) || gross < 1 || gross > 15) {
+                        scoreInput.value = '';
+                        estStablefordDisplay.textContent = '—';
+                        return 'Enter whole strokes from 1 to 15 for each hole played.';
                     }
-                });
-                estStablefordDisplay.textContent = totalPts;
-            } else if (mode === 'total-stableford') {
-                totalPts = parseInt(totalStablefordInput.value, 10);
-                if (!Number.isFinite(totalPts)) {
+                    const holeIdx = Number(input.dataset.idx);
+                    totalPts += calculateHoleStableford(gross, teeData.pars[holeIdx], formSI[holeIdx], dailyHandicap, holes);
+                    scored++;
+                }
+                estStablefordDisplay.textContent = scored ? totalPts : '—';
+                const minimum = holes === 9 ? 9 : MIN_HOLES_FOR_EIGHTEEN;
+                if (scored < minimum) {
                     scoreInput.value = '';
-                    return 'Enter your total Stableford points before saving this round.';
+                    return `Enter scores for at least ${minimum} holes before saving this round.`;
+                }
+                totalPts += unplayedNetParPoints(holes, scored);
+            } else if (mode === 'total-stableford') {
+                totalPts = totalStablefordInput.valueAsNumber;
+                if (!Number.isInteger(totalPts) || totalPts < 0 || totalPts > 60) {
+                    scoreInput.value = '';
+                    return 'Enter whole Stableford points from 0 to 60.';
                 }
             }
 
@@ -530,13 +537,19 @@ export function bindWHSForm() {
                 course = `${cName} - ${tName}`;
             }
 
+            const par = Number(parInput.value);
+            const holesPlayed = holesForCourse(courseSelect.value.split('|')[0]) ?? holesForPar(par);
+            if (!isRoundPar(par, holesPlayed)) {
+                alert('Check the course par. Enter 27–40 for 9 holes or 54–80 for 18 holes, matching the selected tee.');
+                return;
+            }
             const rating = parseFloat(crInput.value);
             const slope = parseFloat(srInput.value);
             // Re-derive from the date now in the box: the AGS must come from
             // the index on the day played, even if the date was typed last.
             const inputMessage = recalculateAGS();
-            const score = parseInt(scoreInput.value);
-            if (isNaN(score)) {
+            const score = Number(scoreInput.value);
+            if (!scoreInput.value) {
                 // A converted mode with no AGS: the index note says why (still
                 // looking up the index on that date, offline, or none on record).
                 const why = document.querySelector('input[name="entry-mode"]:checked')?.value !== 'manual-ags'
@@ -548,14 +561,13 @@ export function bindWHSForm() {
             // the same guard, relative to the course. A typo (8 for 85) would
             // otherwise count as a -57 differential and collapse the index,
             // while a real 49 on Bulimba (CR 49, all par 3s) must still save.
-            const scoreHoles = holesForPar(parseFloat(parInput.value));
-            const ratingNow = parseFloat(crInput.value);
-            const distanceFloor = scoreHoles === 9 ? 25 : 50;
-            const scoreFloor = Number.isFinite(ratingNow)
-                ? Math.max(1, Math.min(distanceFloor, Math.floor(ratingNow - 20)))
-                : distanceFloor;
+            const scoreFloor = minimumAdjustedGross(holesPlayed, rating);
+            if (!Number.isInteger(score) || score > 200) {
+                alert('Enter an adjusted score in whole strokes up to 200.');
+                return;
+            }
             if (score < scoreFloor) {
-                alert(`An adjusted score under ${scoreFloor} isn't possible for ${scoreHoles} holes. Check the score.`);
+                alert(`An adjusted score under ${scoreFloor} isn't possible for ${holesPlayed} holes. Check the score.`);
                 return;
             }
 
@@ -589,14 +601,10 @@ export function bindWHSForm() {
             btn.disabled = true;
             btn.textContent = 'Saving...';
 
-            // Record the distance, or calculateIndex cannot apply the WHS 5.1b
-            // nine-to-eighteen scaling to a hand-entered nine (F-6).
-            const holesPlayed = holesForPar(parseFloat(parInput.value));
-
             // The browser limits used to be 18-hole only (min="50"), so every
             // nine was refused. The check is now the nine-aware one On Course
             // uses; ratings that fail it still save, but never as counting.
-            const ratingReason = isPlausibleRating(rating, slope, parseFloat(parInput.value))
+            const ratingReason = isPlausibleRating(rating, slope, par)
                 ? null
                 : `Course rating / slope don't look right for a ${holesPlayed}-hole round`;
             const notCounting = !document.getElementById('is-counting').checked || !!ratingReason;

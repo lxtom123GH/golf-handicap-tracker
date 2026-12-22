@@ -1,3 +1,4 @@
+import { isHandicapOverride, isRoundPar, isRoundPlayerId, parseRoundDay } from '../round-entry.js';
 import { playerHandicapCategory, categoryForRating } from '../handicap-category.js';
 import { userErrorMessage } from '../user-messages.js';
 import { AppState, mutateList } from '../state.js';
@@ -678,7 +679,7 @@ export function bindCourseSelect() {
 export function withSelfIncluded(groups, self = currentSelf(), optedOut = AppState.roundSelfOptOut === true) {
     const list = Array.isArray(groups) ? groups : [];
     if (!self || !self.uid || optedOut) return list;
-    if (list.some(p => p.uid === self.uid)) return list;
+    if (list.some(p => p?.uid === self.uid)) return list;
     return [{ uid: self.uid, name: self.name, scores: {}, compStats: {}, simpleStats: {} }, ...list];
 }
 
@@ -728,6 +729,11 @@ export function runStartRound() {
     return _startRound ? _startRound() : Promise.resolve();
 }
 
+function hasDistinctPlayers(players) {
+    const ids = players.map(p => p?.uid);
+    return ids.every(isRoundPlayerId) && new Set(ids).size === ids.length;
+}
+
 export function bindStartRound() {
     if (UI.btnOcStart) {
         const startRoundOnce = async () => {
@@ -741,13 +747,19 @@ export function bindStartRound() {
             const sel = UI.ocPlayerSelect && UI.ocPlayerSelect.options[UI.ocPlayerSelect.selectedIndex];
             const pickedAccount = AppState.liveRoundGroups.length === 0 && sel && sel.value
                 && sel.value !== AppState.currentUser?.uid && !isGuestId(sel.value);
-            AppState.liveRoundGroups = pickedAccount
+            const hostUid = AppState.currentUser?.uid;
+            const players = pickedAccount
                 ? [{ uid: sel.value, name: sel.text, scores: {}, compStats: {}, simpleStats: {} }]
                 : withSelfIncluded(AppState.liveRoundGroups);
-            if (AppState.liveRoundGroups.length === 0) {
+            if (players.length === 0) {
                 alert("Please add at least one player to track.");
                 return;
             }
+            if (!isRoundPlayerId(hostUid) || !hasDistinctPlayers(players)) {
+                alert('Check the players in the group and select each player once.');
+                return;
+            }
+            AppState.liveRoundGroups = players;
 
             const courseName = UI.ocCourseSelect.value;
             const teeName = UI.ocTeeSelect.value;
@@ -760,10 +772,9 @@ export function bindStartRound() {
             const ocModule = await import('../oncourse.js');
             const { rating, slope, par: totalPar, counting } = ocModule.resolveRoundRatings(courseName, teeName);
 
-            if (!totalPar || totalPar <= 0) {
-                if (document.body.dataset.activeTab === 'tab-oncourse') {
-                    alert("Please specify a valid total Par for this course.");
-                }
+            const roundHoles = holesForCourse(courseName) ?? holesForPar(totalPar);
+            if (!isRoundPar(totalPar, roundHoles)) {
+                alert('Check the course par. Enter 27–40 for 9 holes or 54–80 for 18 holes, matching the selected tee.');
                 return;
             }
 
@@ -775,8 +786,13 @@ export function bindStartRound() {
             // Today is the PLAYER's day (F-7): against the UTC day this fired
             // on the true local date every morning before 10am and refused to
             // start the round at all.
-            if (dateInput && isRoundDateInFuture(dateInput.value)) {
+            const roundDate = dateInput?.value || localToday();
+            if (isRoundDateInFuture(roundDate)) {
                 alert("Round date can't be in the future.");
+                return;
+            }
+            if (dateInput?.validity?.badInput || (dateInput?.value && !parseRoundDay(roundDate))) {
+                alert('Check the round date and choose a valid day.');
                 return;
             }
 
@@ -791,32 +807,43 @@ export function bindStartRound() {
                 alert("Match Play and Nassau need exactly 2 players in the group.");
                 return;
             }
-            const roundHoles = holesForPar(totalPar);
             const requestedStartHole = parseInt(document.getElementById('oc-start-hole')?.value, 10);
             const startHole = Number.isInteger(requestedStartHole) && requestedStartHole >= 1 && requestedStartHole <= roundHoles
                 ? requestedStartHole : 1;
-            const dhOverrideEl = document.getElementById('oc-dh-override');
+            const selfOverride = manualDhValue(document.getElementById('oc-dh-override'));
+            // Per-player overrides take priority over the self preview box.
+            const overrideFor = p => p.dailyHandicapOverride ?? (p.uid === AppState.currentUser?.uid ? selfOverride : null);
+            const invalidOverride = p => {
+                const value = overrideFor(p);
+                return value !== null && !isHandicapOverride(value);
+            };
+            if (players.some(invalidOverride)) {
+                alert('Enter each Daily Handicap from -10 to 54 with at most one decimal place, or leave it blank.');
+                return;
+            }
             const resolvedPlayers = [];
 
             // Resolve every player before changing round state. A missing or
             // failed lookup remains null: unknown is gross-only, never scratch.
-            for (const p of AppState.liveRoundGroups) {
+            for (const p of players) {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
-                let dailyHandicap = calculateDailyHandicap(
+                const calculated = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
                     categoryForRating(p.uid === AppState.currentUser?.uid
                         ? document.getElementById('oc-handicap-category')?.value : playerHandicapCategory(p), teeName)
                 );
-                if (p.uid === AppState.currentUser?.uid && dhOverrideEl) {
-                    const overrideVal = manualDhValue(dhOverrideEl);
-                    if (overrideVal !== null) dailyHandicap = overrideVal;
-                }
-                // Owner 2026-09-20: the per-player setup override wins for
-                // that player, including guests who have no profile index.
-                if (Number.isFinite(p.dailyHandicapOverride)) {
-                    dailyHandicap = p.dailyHandicapOverride;
-                }
+                const dailyHandicap = overrideFor(p) ?? calculated;
                 resolvedPlayers.push({ uid: p.uid, handicapIndex: hi, dailyHandicap });
+            }
+
+            // A player can join during lookup. Keep the original players and
+            // check any additions before assigning the resolved handicaps.
+            const current = AppState.liveRoundGroups;
+            if (hostUid !== AppState.currentUser?.uid || !hasDistinctPlayers(current)
+                || !players.every(p => current.some(other => other.uid === p.uid))
+                || current.some(invalidOverride)) {
+                alert('The players changed during setup. Check the group and start again.');
+                return;
             }
 
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
@@ -839,7 +866,7 @@ export function bindStartRound() {
                 AppState.currentLiveCompRules = [];
             }
 
-            AppState.currentRoundDate = (dateInput && dateInput.value) ? dateInput.value : localToday();
+            AppState.currentRoundDate = roundDate;
 
             AppState.currentRoundHoles = roundHoles;
             AppState.currentRoundStartHole = startHole;
