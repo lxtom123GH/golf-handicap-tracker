@@ -14,8 +14,8 @@ const CURRENT_VERSION = typeof __BUILD_COMMIT__ !== 'undefined'
     : (appMeta ? appMeta.getAttribute('content') : 'v7.0.0');
 
 /**
- * Boot-time update detection. Reloads once when the running bundle is not the
- * one this browser last recorded.
+ * Boot-time update detection. Reloads once when a previously recorded
+ * build differs from the running bundle.
  *
  * PRODUCT SWEEP 2026-09-10 F-17, two coupled defects.
  * (a) The reload was not gated on being online. __BUILD_COMMIT__ changes on
@@ -41,6 +41,9 @@ export function checkAppVersion() {
         // first-ever run has nothing to announce.
         if (recorded) localStorage.setItem('app_version_announce', CURRENT_VERSION);
         localStorage.setItem('app_version', CURRENT_VERSION);
+        // A first visit has no older build to refresh. Reloading here can
+        // interrupt service worker registration in WebKit before install.
+        if (!recorded) return false;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
         location.reload();
         return true;
