@@ -78,7 +78,8 @@ vi.mock('../../src/course-data.js', () => ({
 
 import { AppState } from '../../src/state.js';
 import { bindHoleNav, loadHole } from '../../src/oncourse.js';
-import { setDoc } from 'firebase/firestore';
+import { scoringUnavailableReason } from '../../src/whs.js';
+import { addDoc, setDoc } from 'firebase/firestore';
 
 const settleUi = () => new Promise(r => setTimeout(r, 20));
 
@@ -147,6 +148,93 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         loadHole();
     });
     afterEach(() => { vi.restoreAllMocks(); });
+
+    function denyBackup() {
+        AppState.currentLiveCompId = 'test-cup';
+        addDoc.mockClear();
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+        return vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+            throw new DOMException('Storage unavailable', 'SecurityError');
+        });
+    }
+
+    const competitionWrites = () => addDoc.mock.calls.filter(([ref]) => ref._path === 'comp_rounds');
+    const heading = () => document.querySelector('#locker-room-msg').textContent;
+    const warning = () => document.querySelector('#locker-room-err').textContent;
+
+    it('keeps one acknowledged competition result when the local backup fails and Save is tapped again', async () => {
+        const storage = denyBackup();
+        await save();
+        expect(competitionWrites()).toHaveLength(1);
+        storage.mockRestore();
+        await save();
+        expect(competitionWrites()).toHaveLength(1);
+        expect(window.alert).not.toHaveBeenCalled();
+        expect(AppState.activeTab).toBe('oc-locker-room');
+        expect(heading()).toMatch(/saved to the cloud/i);
+        expect(warning()).toMatch(/local backup.*unavailable/i);
+    });
+
+    it('keeps the offline result queued and waits for both acknowledgements before confirming cloud storage', async () => {
+        const storage = denyBackup();
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        const personal = Promise.withResolvers();
+        const cup = Promise.withResolvers();
+        setDocBehaviour = () => personal.promise;
+        addDoc.mockReturnValueOnce(cup.promise);
+        await save();
+        storage.mockRestore();
+        await save();
+        expect(competitionWrites()).toHaveLength(1);
+        expect(AppState.activeTab).toBe('oc-locker-room');
+        expect(heading()).toMatch(/pending|waiting/i);
+        expect(warning()).toMatch(/local backup.*unavailable/i);
+        personal.resolve();
+        await settleUi();
+        expect(heading()).toMatch(/pending|waiting/i);
+        cup.resolve();
+        await settleUi();
+        expect(heading()).toMatch(/saved to the cloud/i);
+        expect(warning()).toMatch(/local backup.*unavailable/i);
+    });
+
+    it('reports a refused competition write without claiming a local backup', async () => {
+        denyBackup();
+        addDoc.mockRejectedValueOnce(new Error('permission-denied'));
+        await save();
+        expect(heading()).toMatch(/not saved to the cloud/i);
+        expect(warning()).toMatch(/competition card/i);
+        expect(warning()).toMatch(/local backup.*unavailable/i);
+        expect(warning()).not.toMatch(/still on this device/i);
+    });
+
+    it('lets a group retry a preparation failure without resubmitting the first golfer’s result', async () => {
+        startRound([self(), guest()]);
+        AppState.currentLiveCompId = 'test-cup';
+        addDoc.mockClear();
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+        scoringUnavailableReason.mockReturnValueOnce(null).mockImplementationOnce(() => { throw new Error('Preparation failed'); });
+        await save();
+        expect(window.alert).toHaveBeenCalledOnce();
+        await save();
+        expect(competitionWrites().map(([, result]) => result.uid)).toEqual(['u1', 'guest_dad']);
+        expect(heading()).toMatch(/successfully/i);
+    });
+
+    it('keeps a late refusal on its own round when a newer round has saved', async () => {
+        const storage = denyBackup();
+        const cup = Promise.withResolvers();
+        addDoc.mockReturnValueOnce(cup.promise);
+        await save();
+        storage.mockRestore();
+        startRound([self()]);
+        await save();
+        cup.reject(new Error('permission-denied'));
+        await settleUi();
+        expect(heading()).toMatch(/successfully/i);
+        const backup = Object.keys(localStorage).find(key => key.startsWith('round_backup_'));
+        expect(JSON.parse(localStorage.getItem(backup)).synced).toBe(true);
+    });
 
     it('says Saved Successfully when the write is accepted', async () => {
         await save();

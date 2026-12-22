@@ -10,6 +10,7 @@ import { httpsCallable } from "firebase/functions";
 import { UI } from './ui.js';
 import { AppState } from './state.js';
 import { formatHandicap, grossDifferentialDecimal, meanHandicap } from './handicap-decimal.js';
+import { escapeHtml } from './escape.js';
 
 let _lastAiUid = null;
 let _lastAiRole = null;
@@ -97,8 +98,11 @@ export function bindAiGenerator() {
  * @param {string} md - The raw markdown text from the AI.
  * @returns {string} Sanitized HTML string for rendering.
  */
-function markdownToHtml(md) {
-    return md
+export function markdownToHtml(md) {
+    // Escape BEFORE the markdown regexes so formatting still works on
+    // safe text while no raw markup in the AI response reaches innerHTML
+    // unescaped (BL-4.17).
+    return escapeHtml(md ?? '')
         .replace(/^### (.+)/gm, '<h3 style="margin:16px 0 6px;color:#6d28d9;">$1</h3>')
         .replace(/^## (.+)/gm, '<h2 style="margin:20px 0 8px;color:#4c1d95;border-bottom:2px solid #ede9fe;padding-bottom:6px;">$1</h2>')
         .replace(/^# (.+)/gm, '<h1 style="margin:0 0 16px;color:#3b0764;">$1</h1>')
@@ -162,9 +166,7 @@ export async function generateAIResponse(uid, role) {
         if (recent10.length >= 4) {
             const half = Math.floor(recent10.length / 2);
             const recentAvg = meanHandicap(recent10.slice(0, half));
-            // Preserve the existing denominator for this diagnostic trend;
-            // any odd-window behaviour is outside this rounding-only change.
-            const olderAvg = recent10.slice(half).reduce((sum, value) => sum.plus(value), recentAvg.times(0)).div(half);
+            const olderAvg = meanHandicap(recent10.slice(half));
             const delta = recentAvg.minus(olderAvg);
             if (delta.lt(-0.5)) trend = `IMPROVING (differential has dropped ${formatHandicap(delta.abs())} strokes recently)`;
             else if (delta.gt(0.5)) trend = `DECLINING (differential has increased ${formatHandicap(delta)} strokes recently — needs attention)`;
@@ -186,11 +188,15 @@ export async function generateAIResponse(uid, role) {
             return bGap - aGap;
         })[0] : null;
 
-        let pracSummary = [];
+        const datedDrills = [];
         pracSnap.forEach(d => {
             const p = d.data();
-            pracSummary.push(`${p.drillName} (score: ${p.score})`);
+            const played = p.date?.toDate?.() ?? p.date;
+            const time = played == null ? NaN : new Date(played).getTime();
+            if (Number.isFinite(time)) datedDrills.push({ id: d.id, time, drill: p });
         });
+        datedDrills.sort((a, b) => b.time - a.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const pracSummary = datedDrills.slice(0, 6).map(({ drill }) => `${drill.drillName} (score: ${drill.score})`);
 
         let misses = {};
         shotsSnap.forEach(d => {
@@ -209,7 +215,7 @@ export async function generateAIResponse(uid, role) {
         if (weakest) prompt += `- **Identified Weakest Area: ${weakest.name}** (avg ${weakest.value} vs benchmark ~${weakest.benchmark})\n`;
         if (topMiss) prompt += `- Most common miss: ${topMiss[0]} (${topMiss[1]} shots)\n`;
         prompt += `\n**Practice Drills Logged (recent):**\n`;
-        prompt += pracSummary.length ? pracSummary.slice(0, 6).join(', ') : 'No drills logged yet.';
+        prompt += pracSummary.length ? pracSummary.join(', ') : 'No dated drills logged yet.';
         prompt += `\n\n`;
 
         if (role === 'player') {
