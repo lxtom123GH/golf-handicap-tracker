@@ -10,7 +10,7 @@ import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
-import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
+import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason, fetchIndexHistory, indexOnDate } from './whs.js';
 import { httpsCallable } from "firebase/functions";
 import { functions } from './firebase-config.js';
 import { AudioService } from './services/audioService.js';
@@ -256,7 +256,11 @@ export function endRoundCleanup() {
  * @param {string} uid - The player's uid.
  * @returns {Promise<number|null>} The index, or null if none is established.
  */
-export async function getPlayerHandicap(uid) {
+export async function getPlayerHandicap(uid, playedDate) {
+    const today = localToday();
+    if (playedDate && playedDate < today) {
+        return indexOnDate(await fetchIndexHistory(uid), playedDate, today) ?? null;
+    }
     try {
         const docRef = doc(db, "profiles", uid);
         const docSnap = await getDoc(docRef);

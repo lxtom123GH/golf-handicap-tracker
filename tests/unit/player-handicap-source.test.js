@@ -95,6 +95,20 @@ describe('F-1 getPlayerHandicap is where "index not established" has to be born'
         await expect(getPlayerHandicap('established')).resolves.toBe(26.4);
     });
 
+    it('uses the index published before a backdated round, including for the daily handicap', async () => {
+        getDocMock.mockResolvedValue(snap({ handicapIndex: 20, indexHistory: [
+            { date: '2020-08-01T12:00:00', index: 10 }, { date: '2020-09-01T12:00:00', index: 20 },
+        ] }));
+        const hi = await getPlayerHandicap('established', '2020-08-10');
+        expect(hi).toBe(10);
+        expect(calculateDailyHandicap(hi, 113, 72, 72, 18, 'men')).toBe(9);
+    });
+
+    it('leaves a backdated card gross-only if no index was in effect', async () => {
+        getDocMock.mockResolvedValue(snap({ handicapIndex: 20 }));
+        await expect(getPlayerHandicap('established', '2020-08-10')).resolves.toBeNull();
+    });
+
     it('returns 0 for a genuine scratch golfer — 0 must keep meaning scratch', async () => {
         getDocMock.mockResolvedValue(snap({ handicapIndex: 0 }));
         await expect(getPlayerHandicap('scratch')).resolves.toBe(0);
