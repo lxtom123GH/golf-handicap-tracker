@@ -235,6 +235,63 @@ describe('coach drafts when switching athletes', () => {
         expect(notice).toHaveBeenCalledOnce();
     });
 
+    it('keeps drill feedback cleared when an assignment succeeds on the roster after Back', async ({ onTestFinished }) => {
+        await setup();
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        onTestFinished(() => confirm.mockRestore());
+        const write = Promise.withResolvers();
+        addDoc.mockReturnValueOnce(write.promise);
+        drill().value = 'Putting';
+        field('btn-assign-drill').click();
+        back();
+        write.resolve();
+        await write.promise;
+
+        expect(field('coach-player-view').classList.contains('hidden')).toBe(true);
+        expect(field('assign-drill-msg').textContent).toBe('');
+    });
+
+    it('includes the refused note in the alert after the coach retypes it on A', async ({ onTestFinished }) => {
+        await setup();
+        const notice = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        onTestFinished(() => notice.mockRestore());
+        addDoc.mockRejectedValueOnce({ code: 'permission-denied' });
+        note().value = 'Original note';
+        field('btn-save-coach-note').click();
+        note().value = 'New note';
+        await Promise.resolve();
+
+        expect(notice).toHaveBeenCalledWith(expect.stringContaining('Original note'));
+        expect(note().value).toBe('New note');
+    });
+
+    it('keeps newer typing on A when the submitted note saves', async () => {
+        await setup();
+        addDoc.mockResolvedValueOnce({});
+        note().value = 'Original note';
+        field('btn-save-coach-note').click();
+        note().value = 'New note';
+        await Promise.resolve();
+
+        expect(note().value).toBe('New note');
+    });
+
+    it.each([
+        ['Chipping', 'Ten reps'],
+        ['Putting', 'Five reps'],
+    ])('keeps the edited drill on A (%s, %s) when the assignment succeeds', async (name, notes) => {
+        await setup();
+        addDoc.mockResolvedValueOnce({});
+        drill().value = 'Putting';
+        details().value = 'Ten reps';
+        field('btn-assign-drill').click();
+        drill().value = name;
+        details().value = notes;
+        await Promise.resolve();
+
+        expect([drill().value, details().value]).toEqual([name, notes]);
+    });
+
     it('explains that leaving clears the form but cannot cancel a submission', async ({ onTestFinished }) => {
         await setup();
         const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
