@@ -64,6 +64,23 @@ it('preserves the instant when an import supplies a time and offset', async () =
     expect(addDoc.mock.calls[0][1].date.toISOString()).toBe('2025-12-31T13:30:00.000Z');
 });
 
+it.each([
+    ['2024-4-3', new Date(2024, 3, 3, 12)],
+    ['2024/04/03', new Date(2024, 3, 3, 12)],
+    ['2024-04-03 10:00', new Date(2024, 3, 3, 10)],
+])('imports the year-first date %s without guessing the month', async (value, expected) => {
+    await importCsv(plain.replace('2026-01-18', value));
+    expect(addDoc).toHaveBeenCalledTimes(1);
+    expect(addDoc.mock.calls[0][1].date).toEqual(expected);
+});
+
+it('rejects invalid calendar days, mixed separators and invalid times in year-first rows', async () => {
+    const invalid = ['2023/02/29', '2024-4-31', '2024/04-03', '2024-02-30 10:00', '2024-04-03 10:60'];
+    await importCsv(...invalid.map(value => plain.replace('2026-01-18', value)));
+    expect(message.textContent).toContain('0 rounds added, 5 rows skipped');
+    expect(addDoc).not.toHaveBeenCalled();
+});
+
 it('counts each malformed or mismatched row once and continues with the next round', async () => {
     await importCsv(plain + ',extra', plain.slice(0, -6),
         plain.replace('East Links', 'East" Links'), plain.replace('East Links', '"East"x'),

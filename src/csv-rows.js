@@ -29,14 +29,18 @@ export function* csvRows(text) {
 }
 
 export function buildCsvRound(uid, row, { rating, slope, adjustedGross, holes }, importedAt) {
-    // The template supplies a calendar day. Keep explicit ISO timestamps
-    // intact and let the importer's per-row error handling report bad dates.
-    const match = /^(\d{4}-\d{2}-\d{2})(T.+)?$/i.exec(row.date.trim());
-    const day = parseLocalDate(match?.[1]);
-    const date = match?.[2] ? new Date(match[0]) : day;
-    if (!day || Number.isNaN(date.getTime())) throw new RangeError('Invalid CSV round date');
+    // Normalize only year-first dates with a consistent separator. Check the
+    // calendar day separately because Date can roll an invalid day into March.
+    const match = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ](\d{2}:\d{2}.*))?$/i.exec(row.date.trim());
+    if (!match) throw new RangeError('Invalid CSV round date');
+    const [, year, , month, day, time] = match;
+    const isoDay = year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
+    const localDay = parseLocalDate(isoDay);
+    const date = time ? new Date(isoDay + 'T' + time) : localDay;
+    if (!localDay || Number.isNaN(date.getTime())) throw new RangeError('Invalid CSV round date');
+
     // Local noon keeps a date-only round on the same day across Australian time zones.
-    if (!match[2]) date.setHours(12, 0, 0, 0);
+    if (!time) date.setHours(12, 0, 0, 0);
 
     return {
         uid, course: row.course, rating, slope, adjustedGross, holes,
