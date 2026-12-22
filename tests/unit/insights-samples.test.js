@@ -33,6 +33,21 @@ describe('putts tagged for line, read or both', () => {
     const read = { club: 'Putter', puttRead: 'Good Read' };
     const both = { ...line, ...read };
 
+    it.each([
+        [1, 5, null],
+        [5, 1, null],
+        [2, 4, null],
+        [3, 3, 'stroke'],
+    ])('shows percentages for %i line and %i read tags but needs three of each for advice', (lines, reads, verdict) => {
+        const shots = [
+            ...Array(lines).fill({ ...line, puttLine: 'Off Line' }),
+            ...Array(reads).fill(read),
+        ];
+        expect(computePuttDiagnostics(shots)).toEqual({
+            taps: 6, onLinePct: 0, goodReadPct: 100, verdict,
+        });
+    });
+
     it('counts distinct tagged putts while each percentage uses its own observations', () => {
         const five = [both, both, line, read, { ...line, puttLine: 'Off Line' }];
         expect(computePuttDiagnostics([...five, null, { club: 'Putter' }])).toBeNull();
