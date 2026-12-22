@@ -19,6 +19,13 @@ vi.mock('../../src/firebase-config.js', () => ({
 const addDocMock = vi.fn(async () => ({ id: 'pending-1' }));
 const setDocMock = vi.fn(async () => { });
 const updateDocMock = vi.fn(async () => { });
+const batchUpdateMock = vi.fn();
+const batchCommitMock = vi.fn(async () => {});
+const writeBatchMock = vi.fn(() => ({
+    set: setDocMock,
+    update: batchUpdateMock,
+    commit: batchCommitMock,
+}));
 const deleteDocMock = vi.fn(async () => { });
 const getDocsMock = vi.fn(async () => ({ docs: [] }));
 
@@ -26,7 +33,7 @@ vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
     doc: vi.fn((_db, coll, id) => ({ _path: `${coll}/${id}`, id })),
     addDoc: (...a) => addDocMock(...a),
-    setDoc: (...a) => setDocMock(...a),
+    writeBatch: (...a) => writeBatchMock(...a),
     updateDoc: (...a) => updateDocMock(...a),
     deleteDoc: (...a) => deleteDocMock(...a),
     getDocs: (...a) => getDocsMock(...a),
@@ -45,6 +52,7 @@ const MARKER = 'markeruser0000000000000000';
 beforeEach(() => {
     addDocMock.mockClear(); setDocMock.mockClear();
     updateDocMock.mockClear(); deleteDocMock.mockClear(); getDocsMock.mockClear();
+    writeBatchMock.mockClear(); batchUpdateMock.mockClear(); batchCommitMock.mockClear();
 });
 
 const round = (extra = {}) => ({
@@ -143,12 +151,12 @@ describe('approving a card', () => {
         await renderPendingCards();
         expect.soft(document.querySelector('#pending-cards-list').textContent).toContain('84 adjusted strokes');
         document.querySelector('#pending-cards-list button').click();
-        await vi.waitFor(() => expect(updateDocMock).toHaveBeenCalled());
+        await vi.waitFor(() => expect(batchCommitMock).toHaveBeenCalled());
         const [ref, data] = setDocMock.mock.calls[0];
         expect.soft(ref.id).toBe(`attested_${ME}_pending-1`);
         expect.soft(data).toMatchObject({ adjustedGross: 84, totalGross: 90, visibility: 'private', course: 'Keperra' });
         for (const field of ['guestOwnerUid', 'roundId', 'extraField']) expect.soft(data).not.toHaveProperty(field);
-        expect.soft(updateDocMock.mock.calls[0][0].id).toBe('pending-1');
+        expect.soft(batchUpdateMock.mock.calls[0][0].id).toBe('pending-1');
     });
 
     it('keeps the provenance of who marked it', async () => {
@@ -166,12 +174,25 @@ describe('approving a card', () => {
         }
     });
 
-    it('marks the proposal approved once the round is written', async () => {
+    it('commits the round and proposal status together', async () => {
         await approve(pending());
         expect(setDocMock).toHaveBeenCalledTimes(1);
-        const [ref, data] = updateDocMock.mock.calls[0];
+        const [ref, data] = batchUpdateMock.mock.calls[0];
         expect(String(ref._path)).toBe('pending_rounds/pending-1');
         expect(data).toEqual({ status: APPROVED });
+        expect(batchCommitMock).toHaveBeenCalledTimes(1);
+        expect(updateDocMock).not.toHaveBeenCalled();
+    });
+
+    it('surfaces failed commits and retries with the same round ID', async () => {
+        batchCommitMock.mockRejectedValueOnce(new Error('Temporary save failure'));
+        await expect(approve(pending())).rejects.toThrow('Temporary save failure');
+        await expect(approve(pending())).resolves.toBe(true);
+        expect(setDocMock.mock.calls.map(([ref]) => ref.id))
+            .toEqual([`attested_${ME}_pending-1`, `attested_${ME}_pending-1`]);
+        expect(batchUpdateMock).toHaveBeenCalledTimes(2);
+        expect(batchCommitMock).toHaveBeenCalledTimes(2);
+        expect(updateDocMock).not.toHaveBeenCalled();
     });
 
     it('refuses a card that is not yours, without writing anything', async () => {
@@ -191,6 +212,81 @@ describe('approving a card', () => {
         } finally {
             cfg.auth.currentUser = saved;
         }
+    });
+});
+
+describe('after tapping Approve', () => {
+    const flush = () => new Promise(r => setTimeout(r, 0));
+    async function mountOneCard() {
+        document.body.innerHTML = '<section id="pending-cards" class="hidden"><div id="pending-cards-list"></div></section>';
+        getDocsMock.mockResolvedValueOnce({ docs: [{
+            id: 'pending-1',
+            data: () => ({ playerUid: ME, markerUid: MARKER, markerName: 'Alex', status: PENDING, ...round() }),
+        }] });
+        await renderPendingCards();
+        return document.querySelector('#pending-cards-list button');
+    }
+
+    it('clears the approved card even when the list cannot be read again', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        try {
+            const yes = await mountOneCard();
+            getDocsMock.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 'unavailable' }));
+            yes.click();
+            await vi.waitFor(() => expect(getDocsMock).toHaveBeenCalledTimes(2));
+            await flush();
+            const list = document.getElementById('pending-cards-list');
+            expect(list.textContent).not.toMatch(/waiting to sync/i);
+            expect(list.querySelectorAll('button')).toHaveLength(0);
+            expect(document.getElementById('pending-cards').classList.contains('hidden')).toBe(true);
+        } finally { warn.mockRestore(); }
+    });
+
+    it('keeps B waiting when A syncs, then lets the player retry B after refusal', async () => {
+        const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            document.body.innerHTML = '<section id="pending-cards"><div id="pending-cards-list"></div></section>';
+            getDocsMock.mockResolvedValueOnce({ docs: ['A', 'B'].map(id => ({
+                id, data: () => round({ playerUid: ME, course: id }),
+            })) });
+            await renderPendingCards();
+            const a = Promise.withResolvers(), b = Promise.withResolvers();
+            batchCommitMock.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+            const panel = document.getElementById('pending-cards');
+            const [yesA, , yesB, noB] = panel.querySelectorAll('button');
+            yesA.click();
+            yesB.click();
+            a.resolve();
+            await flush(); // the local pending query now omits both cards
+            expect.soft(panel.classList.contains('hidden')).toBe(false);
+            expect.soft(panel.textContent).toContain('Waiting to sync…');
+            expect(yesA.isConnected).toBe(false);
+            expect(yesB.disabled && noB.disabled).toBe(true);
+            b.reject(new Error('refused'));
+            await flush();
+            expect(alertSpy).toHaveBeenCalledOnce();
+            expect(panel.contains(yesB) && panel.contains(noB)).toBe(true);
+            expect(yesB.textContent).toBe('Approve');
+            expect(yesB.disabled || noB.disabled).toBe(false);
+            yesB.click();
+            await flush();
+            expect(batchUpdateMock.mock.calls[2][0].id).toBe('B');
+        } finally { alertSpy.mockRestore(); error.mockRestore(); }
+    });
+
+    it('puts Approve back without blaming the connection when the commit fails', async () => {
+        const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => { });
+        const error = vi.spyOn(console, 'error').mockImplementation(() => { });
+        try {
+            batchCommitMock.mockRejectedValueOnce(new Error('unexpected'));
+            const yes = await mountOneCard();
+            yes.click();
+            await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+            expect(alertSpy).toHaveBeenCalledWith('Could not finish approving that card. Check your scoring record before trying Approve again.');
+            expect(yes.textContent).toBe('Approve');
+            expect(yes.disabled).toBe(false);
+        } finally { alertSpy.mockRestore(); error.mockRestore(); }
     });
 });
 
