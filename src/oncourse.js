@@ -1394,7 +1394,7 @@ window.addEventListener('stateChange', ({ detail }) => {
 let audioBlob = null;
 let audioTimerInterval = null;
 let recordingSeconds = 0;
-let audioDiaryState = 'idle'; // 'idle', 'recording', 'review'
+let audioDiaryState = 'idle'; // 'idle', 'starting', 'recording', 'stopping', 'review'
 let _audioObjectUrl = null; // Tracked for revocation to prevent memory leaks
 function initVoiceRules() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1480,7 +1480,7 @@ async function queryRulesAI(text) {
 
 /**
  * v6.14.0: Audio Capture UI Logic
- * Binds the click listener for the Audio Diary button and manages the 3-state UI flow.
+ * Binds the click listener for the Audio Diary button.
  */
 function bindAudioDiaryUI() {
     const btnAudio = document.getElementById('btn-post-audio');
@@ -1493,13 +1493,15 @@ async function handleAudioDiaryClick() {
     const btnAudio = document.getElementById('btn-post-audio');
     if (!btnAudio) return;
 
-    // State Machine
+    // Ignore further taps until permission or the recorder's stop event settles.
     if (audioDiaryState === 'idle') {
         try {
+            audioDiaryState = 'starting';
+            updateAudioUI();
+            await AudioService.startRecording();
             audioDiaryState = 'recording';
             recordingSeconds = 0;
             updateAudioUI();
-            await AudioService.startRecording();
             startAudioTimer();
         } catch (err) {
             console.error("Recording start failed:", err);
@@ -1509,7 +1511,9 @@ async function handleAudioDiaryClick() {
         }
     } else if (audioDiaryState === 'recording') {
         try {
+            audioDiaryState = 'stopping';
             stopAudioTimer();
+            updateAudioUI();
             audioBlob = await AudioService.stopRecording();
             audioDiaryState = 'review';
             updateAudioUI();
@@ -1518,9 +1522,6 @@ async function handleAudioDiaryClick() {
             audioDiaryState = 'idle';
             updateAudioUI();
         }
-    } else if (audioDiaryState === 'review') {
-        // Handled by specific sub-buttons or re-tap logic
-        // For simplicity, we'll implement sub-button click listeners in updateAudioUI
     }
 }
 
@@ -1549,7 +1550,12 @@ function updateAudioUI() {
         btnAudio.disabled = false;
         btnAudio.style.width = "100%";
     }
+    else if (audioDiaryState === 'starting' || audioDiaryState === 'stopping') {
+        btnAudio.disabled = true;
+        btnAudio.textContent = audioDiaryState === 'starting' ? 'Waiting for microphone…' : 'Stopping…';
+    }
     else if (audioDiaryState === 'recording') {
+        btnAudio.disabled = false;
         const mins = Math.floor(recordingSeconds / 60).toString().padStart(2, '0');
         const secs = (recordingSeconds % 60).toString().padStart(2, '0');
         btnAudio.innerHTML = `🛑 Stop (${mins}:${secs})`;
