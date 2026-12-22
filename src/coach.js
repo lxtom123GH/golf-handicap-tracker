@@ -438,6 +438,8 @@ async function loadDrillImpact(athleteUid) {
                 line.style.cssText = 'color:#475569; margin-top:4px;';
                 if (impact) {
                     const fmt = (b, a, lowerBetter) => {
+                        if (b == null && a == null) return 'Not recorded';
+                        if (b == null || a == null) return `${b ?? 'Not recorded'} → ${a ?? 'Not recorded'}`;
                         const better = lowerBetter ? a < b : a > b;
                         return `${safeNum(b)} → <strong style="color:${better ? '#10b981' : '#ef4444'}">${safeNum(a)}</strong>`;
                     };
