@@ -621,7 +621,7 @@ function renderSetupRatings(courseName, teeName) {
 }
 
 function refreshSetupHandicap({ detail }) {
-    if (detail.property === 'handicapIndex' && AppState.viewingPlayerId === AppState.currentUser?.uid
+    if (['handicapIndex', 'handicapRoundsCacheOnly'].includes(detail.property) && AppState.viewingPlayerId === AppState.currentUser?.uid
         && !AppState.activeRoundId && UI.ocCourseSelect?.value) updateDhPreview();
 }
 

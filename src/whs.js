@@ -468,15 +468,19 @@ export function listenToWHSRounds() {
 
     // Plain writes may sync without changing any fields. docChanges() excludes
     // metadata by default, so only the first confirmation needs another look.
-    let latest, rendered;
+    let latest, rendered, cacheOnly;
     const confirmed = snap => !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
     const stop = onSnapshot(q, { includeMetadataChanges: true }, async (snapshot) => {
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
 
+        cacheOnly = snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
         if (!latest || snapshot.docChanges().length) {
             rendered = null;
-        } else if (rendered?.published || confirmed(snapshot) === confirmed(latest)) {
-            return;
+        } else {
+            // Metadata alone can change which index setup should use, even
+            // after publication or when the header needs no redraw.
+            if (rendered) AppState.handicapRoundsCacheOnly = cacheOnly;
+            if (rendered?.published || confirmed(snapshot) === confirmed(latest)) return;
         }
 
         latest = snapshot;
@@ -488,6 +492,7 @@ export function listenToWHSRounds() {
         if (!rendered || rendered.lowHI !== inputs.lowHI || rendered.priorHI !== inputs.priorHI
             || rendered.established !== inputs.established) {
             rendered = render(snapshot, inputs);
+            AppState.handicapRoundsCacheOnly = cacheOnly;
         }
 
         // Optimistic rounds belong on screen only. Their batch may roll back

@@ -13,6 +13,7 @@ const initialState = {
     viewingPlayerId: null,
     currentRounds: [], // Array of round objects for the currently viewed WHS player
     handicapIndex: 'N/A',
+    handicapRoundsCacheOnly: false, // cached rounds without pending writes
     usedIds: [], // The IDs of the best 8 of 20 scores
 
     activeCompId: null,

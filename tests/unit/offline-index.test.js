@@ -22,11 +22,11 @@ vi.mock('../../src/oncourse.js', async importOriginal => ({
 const baseline = [90, 91, 92]; // best differential 18 minus 2 = 16.0
 const offline = [80, ...baseline]; // best differential 8 minus 1 = 7.0
 
-function snapshot(scores, pending = false) {
+function snapshot(scores, pending = false, { cached = pending, change = 'modified' } = {}) {
     const callback = onSnapshot.mock.lastCall[2];
     return callback({
-        metadata: { hasPendingWrites: pending, fromCache: pending },
-        docChanges: () => [{ type: 'modified' }],
+        metadata: { hasPendingWrites: pending, fromCache: cached },
+        docChanges: () => change ? [{ type: change }] : [],
         forEach: visit => scores.forEach(adjustedGross => visit({
             id: String(adjustedGross),
             data: () => ({ uid: AppState.viewingPlayerId, rating: 72, slope: 113, holesPlayed: 18, adjustedGross }),
@@ -180,4 +180,56 @@ it('abandons a pending start when the account changes during partner lookup', as
     read.resolve({ exists: () => true, data: () => ({ handicapIndex: '24.0' }) });
     await start;
     expect(AppState.activeRoundId).toBeNull();
+});
+
+function profile(index, fromCache = false) {
+    return { exists: () => true, data: () => ({ handicapIndex: index }), metadata: { fromCache } };
+}
+
+it('prefers published 7.0 to cache-only 16.0 until metadata confirms the rounds without a redraw', async () => {
+    const read = getDoc.getMockImplementation();
+    getDoc.mockImplementation(path => path === 'profiles/me' ? profile('7.0') : read(path));
+    bindCourseSelect();
+    await snapshot(baseline, false, { cached: true });
+    const rounds = AppState.currentRounds;
+    expect(AppState.handicapIndex).toBe('16.0');
+    expect.soft(await getPlayerHandicap('me')).toBe(7);
+    await updateDhPreview();
+    const preview = document.getElementById('oc-dh-value');
+    expect.soft(preview.textContent).toBe('2');
+    expect(updateDoc).not.toHaveBeenCalled();
+    expect(setDoc).not.toHaveBeenCalled();
+
+    await snapshot(baseline, false, { change: null });
+    expect(AppState.currentRounds).toBe(rounds);
+    expect(await getPlayerHandicap('me')).toBe(16);
+    await vi.waitFor(() => expect(preview.textContent).toBe('6'));
+    await bindStartRound()();
+    expect(AppState.liveRoundGroups[0]).toMatchObject({ handicapIndex: 16, dailyHandicap: 6 });
+});
+
+it('uses the latest profile at start if confirmed rounds revert to cache-only metadata', async () => {
+    await snapshot(baseline);
+    await snapshot(baseline, false, { cached: true, change: null });
+    getDoc.mockResolvedValue(profile('7.0'));
+    await bindStartRound()();
+    expect(AppState.liveRoundGroups[0]).toMatchObject({ handicapIndex: 7, dailyHandicap: 2 });
+});
+
+it('uses a pending add, then the remaining rounds after an offline delete until a fresh profile is available', async () => {
+    await snapshot(baseline, false, { cached: true });
+    await snapshot(offline, true, { change: 'added' });
+    expect(await getPlayerHandicap('me')).toBe(7);
+
+    // A removed document is no longer in the query's set of pending writes.
+    await snapshot(baseline, false, { cached: true, change: 'removed' });
+    await vi.dynamicImportSettled();
+    getDoc.mockResolvedValueOnce(profile('7.0', true));
+    expect(await getPlayerHandicap('me')).toBe(16);
+    getDoc.mockRejectedValueOnce(new Error('offline'));
+    expect(await getPlayerHandicap('me')).toBe(16);
+    getDoc.mockResolvedValueOnce(profile('7.0'));
+    expect(await getPlayerHandicap('me')).toBe(7);
+    expect(updateDoc).not.toHaveBeenCalled();
+    expect(setDoc).not.toHaveBeenCalled();
 });
