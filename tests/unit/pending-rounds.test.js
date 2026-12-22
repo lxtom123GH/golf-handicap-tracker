@@ -242,6 +242,39 @@ describe('after tapping Approve', () => {
         } finally { warn.mockRestore(); }
     });
 
+    it('keeps B waiting when A syncs, then lets the player retry B after refusal', async () => {
+        const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            document.body.innerHTML = '<section id="pending-cards"><div id="pending-cards-list"></div></section>';
+            getDocsMock.mockResolvedValueOnce({ docs: ['A', 'B'].map(id => ({
+                id, data: () => round({ playerUid: ME, course: id }),
+            })) });
+            await renderPendingCards();
+            const a = Promise.withResolvers(), b = Promise.withResolvers();
+            batchCommitMock.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+            const panel = document.getElementById('pending-cards');
+            const [yesA, , yesB, noB] = panel.querySelectorAll('button');
+            yesA.click();
+            yesB.click();
+            a.resolve();
+            await flush(); // the local pending query now omits both cards
+            expect.soft(panel.classList.contains('hidden')).toBe(false);
+            expect.soft(panel.textContent).toContain('Waiting to sync…');
+            expect(yesA.isConnected).toBe(false);
+            expect(yesB.disabled && noB.disabled).toBe(true);
+            b.reject(new Error('refused'));
+            await flush();
+            expect(alertSpy).toHaveBeenCalledOnce();
+            expect(panel.contains(yesB) && panel.contains(noB)).toBe(true);
+            expect(yesB.textContent).toBe('Approve');
+            expect(yesB.disabled || noB.disabled).toBe(false);
+            yesB.click();
+            await flush();
+            expect(batchUpdateMock.mock.calls[2][0].id).toBe('B');
+        } finally { alertSpy.mockRestore(); error.mockRestore(); }
+    });
+
     it('puts Approve back without blaming the connection when the commit fails', async () => {
         const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => { });
         const error = vi.spyOn(console, 'error').mockImplementation(() => { });

@@ -425,14 +425,15 @@ export async function fetchIndexHistory(uid) {
 export function listenToWHSRounds() {
     if (unsubscribeWHS) unsubscribeWHS();
 
-    if (AppState.viewingPlayerId === null) {
+    const viewed = AppState.viewingPlayerId;
+    if (viewed === null) {
         AppState.currentRounds = [];
         return;
     }
 
     const q = query(
         collection(db, "whs_rounds"),
-        where("uid", "==", AppState.viewingPlayerId),
+        where("uid", "==", viewed),
         orderBy("date", "desc")
     );
 
@@ -442,20 +443,9 @@ export function listenToWHSRounds() {
     // own button never shows over a student's header.
     document.getElementById('btn-set-start-index')?.classList.add('hidden');
 
-    unsubscribeWHS = onSnapshot(q, async (snapshot) => {
-        if (UI.loadingState) UI.loadingState.classList.add('hidden');
-
+    function render(snapshot, { lowHI, priorHI, established }) {
         const newRounds = [];
-        snapshot.forEach((doc) => {
-            newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() }));
-        });
-
-        const viewed = AppState.viewingPlayerId;
-        const { lowHI, priorHI, established } = await fetchLowHI(viewed);
-        // A coach who switched players while the profile read was pending: this
-        // snapshot is for the previous player. Applying it would show their index
-        // (and could publish it to the coach's own profile).
-        if (AppState.viewingPlayerId !== viewed) return;
+        snapshot.forEach(doc => newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() })));
         const { index, usedIds, details } = calculateIndex(newRounds, lowHI, priorHI, established);
         _lastCalculated = { uid: viewed, index };
         // Until the rounds establish one, the index on the profile (a declared
@@ -465,24 +455,54 @@ export function listenToWHSRounds() {
         const shownIndex = index != null ? index
             : (Number.isFinite(priorHI) ? formatHandicap(priorHI) : null);
         renderIndexExplainer(index, details, newRounds); // "Why this index?" trust card
-
         // Batch updates to state
         AppState.usedIds = usedIds;
         AppState.handicapIndex = shownIndex;
         AppState.currentRounds = newRounds;
         syncStartingIndexButton(index, shownIndex, established);
+        return { lowHI, priorHI, established, index };
+    }
 
-        // Only publish a real index. Writing the "not established" signal to
-        // profiles/{uid} is how every new user ended up on the coach directory
-        // as a scratch golfer (F-4); a declared starting index set through the
-        // dashboard field stays untouched until 54 counting holes establish one.
-        if (index != null && AppState.currentUser && AppState.viewingPlayerId === AppState.currentUser.uid) {
-            updateUserHandicapIndexArray(index);
+    // Plain writes may sync without changing any fields. docChanges() excludes
+    // metadata by default, so only the first confirmation needs another look.
+    let latest, rendered;
+    const confirmed = snap => !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
+    const stop = onSnapshot(q, { includeMetadataChanges: true }, async (snapshot) => {
+        if (UI.loadingState) UI.loadingState.classList.add('hidden');
+
+        if (!latest || snapshot.docChanges().length) {
+            rendered = null;
+        } else if (rendered?.published || confirmed(snapshot) === confirmed(latest)) {
+            return;
+        }
+
+        latest = snapshot;
+        const isCurrent = () => latest === snapshot && AppState.viewingPlayerId === viewed;
+        // Recheck caps on confirmation in case history was unavailable offline.
+        if (rendered && !confirmed(snapshot)) return;
+        const inputs = await fetchLowHI(viewed);
+        if (!isCurrent()) return;
+        if (!rendered || rendered.lowHI !== inputs.lowHI || rendered.priorHI !== inputs.priorHI
+            || rendered.established !== inputs.established) {
+            rendered = render(snapshot, inputs);
+        }
+
+        // Optimistic rounds belong on screen only. Their batch may roll back
+        // independently of the profile and index history writes.
+        const canPublish = () => isCurrent() && AppState.currentUser?.uid === viewed;
+        if (confirmed(snapshot) && rendered.index != null && canPublish()) {
+            await updateUserHandicapIndexArray(rendered.index, canPublish);
+            if (isCurrent()) rendered.published = true;
         }
     }, (err) => {
+        latest = null;
         console.error("WHS Listen Error:", err);
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
     });
+    unsubscribeWHS = () => {
+        latest = null; // invalidate outstanding reads, even on a same-player restart
+        stop?.();
+    };
 }
 
 // ==========================================
@@ -590,14 +610,16 @@ function announceIndexHistoryChanged() {
  * so it only lands while the old rules are live.
  *
  * @param {string} index - The current 1-decimal handicap index string.
+ * @param {() => boolean} canPublish - Whether the snapshot still applies after a read.
  */
-async function updateUserHandicapIndexArray(index) {
+async function updateUserHandicapIndexArray(index, canPublish) {
     if (!AppState.currentUser) return;
     try {
         const uid = AppState.currentUser.uid;
         const profRef = doc(db, "profiles", uid);
         const privRef = doc(db, ...privateHandicapPath(uid));
         const [privRead, profRead] = await Promise.allSettled([getDoc(privRef), getDoc(profRef)]);
+        if (!canPublish()) return;
         if (profRead.status === 'rejected') throw profRead.reason;
         // The private doc refused outright: the old rules are still live (the
         // client deploys first). The legacy field is the only store they allow.
@@ -643,7 +665,7 @@ async function updateUserHandicapIndexArray(index) {
         if (profResult.status === 'rejected') console.error("Failed to update profile handicap index:", profResult.reason);
         if (privResult.status === 'rejected') {
             console.error("Failed to write private index history:", privResult.reason);
-            if (privResult.reason && privResult.reason.code === 'permission-denied' && publish) {
+            if (privResult.reason && privResult.reason.code === 'permission-denied' && publish && canPublish()) {
                 await updateDoc(profRef, { indexHistory: history }).catch(() => { });
             }
             return;

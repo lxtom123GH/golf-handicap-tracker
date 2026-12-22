@@ -151,6 +151,12 @@ export async function renderPendingCards() {
     const list = document.getElementById('pending-cards-list');
     if (!panel || !list) return 0;
 
+    // A local batch already removes its proposal from the pending query.
+    // Keep the live buttons until that approval settles, even if another
+    // card finishes or an earlier refresh returns in the meantime.
+    const uid = auth.currentUser?.uid;
+    const approving = () => uid && [...list.children].some(row => row.dataset.approving === uid);
+    if (approving()) return list.childElementCount;
     let cards = [];
     try {
         cards = await listPendingForMe();
@@ -159,6 +165,7 @@ export async function renderPendingCards() {
         return 0;
     }
 
+    if (uid !== auth.currentUser?.uid || approving()) return list.childElementCount;
     if (!cards.length) {
         panel.classList.add('hidden');
         list.innerHTML = '';
@@ -183,19 +190,22 @@ export async function renderPendingCards() {
         no.className = 'btn btn-secondary btn-sm';
         no.textContent = 'Decline';
 
+        function removeAndRefresh() {
+            // The refresh may be deferred or fail, so clear the settled row first.
+            row.remove();
+            if (!list.children.length) panel.classList.add('hidden');
+            return renderPendingCards();
+        }
+
         yes.addEventListener('click', () => {
             yes.disabled = no.disabled = true;
+            row.dataset.approving = c.playerUid;
             // Firestore persists one batch locally before cloud confirmation; the
             // player can leave this screen without waiting for the server.
             yes.textContent = 'Waiting to sync…';
-            void approve(c).then(() => {
-                // The refresh keeps old rows if the list cannot be read, so
-                // clear the approved card first.
-                row.remove();
-                if (!list.children.length) panel.classList.add('hidden');
-                return renderPendingCards();
-            }).catch(err => {
+            void approve(c).then(removeAndRefresh).catch(err => {
                 console.error('[Pending] approve failed:', err);
+                delete row.dataset.approving;
                 yes.disabled = no.disabled = false;
                 yes.textContent = 'Approve';
                 alert(userErrorMessage(err, 'Could not finish approving that card. Check your scoring record before trying Approve again.'));
@@ -205,7 +215,7 @@ export async function renderPendingCards() {
             yes.disabled = no.disabled = true;
             try {
                 await decline(c.id);
-                await renderPendingCards();
+                await removeAndRefresh();
             } catch (err) {
                 console.error('[Pending] decline failed:', err);
                 yes.disabled = no.disabled = false;
