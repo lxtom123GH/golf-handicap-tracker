@@ -18,7 +18,7 @@ export async function canApproveFromInviteLookup(user, email, getInvite) {
 
 /** Promote an existing pending account when its verified email is invited. */
 export async function promoteVerifiedInvite(user, userData, { refreshToken, getInvite, approve }) {
-    if (userData?.isApproved === true || userData?.isAdmin === true
+    if (userData?.approvalRevoked === true || userData?.isApproved === true || userData?.isAdmin === true
         || !canAutoApproveInvite(user, true)) return userData;
     const email = user?.email || userData?.email || '';
     if (!email) return userData;

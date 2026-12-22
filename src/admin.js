@@ -5,6 +5,7 @@
 
 import { db } from './firebase-config.js';
 import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from "firebase/firestore";
+import { csvRows, buildCsvRound } from './csv-rows.js';
 import { escapeHtml } from './escape.js';
 
 window.refreshAdminDashboard = async () => {
@@ -27,14 +28,14 @@ window.refreshAdminDashboard = async () => {
                 <td>
                     <label class="toggle-switch admin-user-toggle">
                         <span class="admin-user-field">Approved</span>
-                        <input type="checkbox" aria-label="Approved ${userLabel}" ${data.isApproved ? 'checked' : ''} onchange="toggleUserApproval('${escapeHtml(d.id)}', this.checked)">
+                        <input type="checkbox" aria-label="Approved ${userLabel}" ${data.isApproved ? 'checked' : ''} data-action="toggleUserApproval">
                         <span class="toggle-slider"></span>
                     </label>
                 </td>
                 <td>
                     <label class="toggle-switch admin-user-toggle">
                         <span class="admin-user-field">Coach</span>
-                        <input type="checkbox" aria-label="Coach ${userLabel}" ${data.isCoach ? 'checked' : ''} onchange="toggleCoachRole('${escapeHtml(d.id)}', this.checked)">
+                        <input type="checkbox" aria-label="Coach ${userLabel}" ${data.isCoach ? 'checked' : ''} data-action="toggleCoachRole">
                         <span class="toggle-slider"></span>
                     </label>
                 </td>
@@ -43,10 +44,16 @@ window.refreshAdminDashboard = async () => {
                     <input type="number" min="0" step="100" aria-label="Video quota (MB) for ${userLabel}"
                         value="${Number(data.videoQuotaBytes) > 0 ? Math.round(data.videoQuotaBytes / (1024 * 1024)) : 500}"
                         style="width:80px;"
-                        onchange="setVideoQuota('${escapeHtml(d.id)}', this.value)"></label>
+                        data-action="setVideoQuota"></label>
                     <div style="font-size:0.7rem; color:var(--text-muted);">${Math.round((Number(data.videoBytesUsed) || 0) / (1024 * 1024))} MB used</div>
                 </td>
             `;
+            tr.querySelector('[data-action="toggleUserApproval"]').addEventListener('change',
+                e => window.toggleUserApproval(d.id, e.target.checked));
+            tr.querySelector('[data-action="toggleCoachRole"]').addEventListener('change',
+                e => window.toggleCoachRole(d.id, e.target.checked));
+            tr.querySelector('[data-action="setVideoQuota"]').addEventListener('change',
+                e => window.setVideoQuota(d.id, e.target.value));
             if (usersList) usersList.appendChild(tr);
         });
     } catch (e) {
@@ -92,9 +99,10 @@ async function loadPreapprovedEmails() {
             tr.innerHTML = `
                 <td style="padding: 10px;">${escapeHtml(d.id)}</td>
                 <td style="padding: 10px; text-align: right;">
-                    <button class="btn btn-danger btn-sm" onclick="removePreapprovedEmail('${escapeHtml(d.id)}')">Remove</button>
+                    <button class="btn btn-danger btn-sm">Remove</button>
                 </td>
             `;
+            tr.querySelector('button').addEventListener('click', () => window.removePreapprovedEmail(d.id));
             emailsList.appendChild(tr);
         });
     } catch (e) {
@@ -105,7 +113,7 @@ async function loadPreapprovedEmails() {
 window.toggleUserApproval = async function (uid, isApproved) {
     if (!window.currentUserIsAdmin) return;
     try {
-        await updateDoc(doc(db, "users", uid), { isApproved });
+        await updateDoc(doc(db, "users", uid), { isApproved, approvalRevoked: !isApproved });
     } catch (e) {
         alert("Could not update account approval. Reopen Admin to check its current status before trying again.");
         console.error(e);
@@ -170,27 +178,25 @@ export function bindAdminInvite() {
     const btnImport = document.getElementById('btn-import-csv');
     const importMsgEl = document.getElementById('import-msg');
     if (btnImport) {
-        btnImport.addEventListener('click', async () => {
-            const fileInput = document.getElementById('csv-file-input');
-            const targetUid = importSelect ? importSelect.value : null;
-            if (!fileInput.files.length || !targetUid) {
-                importMsgEl.textContent = '❌ Please select a user and a CSV file.';
+        async function importFile(file, targetUid) {
+            let text;
+            try {
+                text = await file.text();
+            } catch {
+                importMsgEl.textContent = 'Could not read the CSV file. Choose the file again and retry.';
                 importMsgEl.style.color = 'var(--danger)';
                 return;
             }
-
-            const file = fileInput.files[0];
-            const lines = (await file.text()).trim().split('\n');
-            const headers = lines[0].split(',').map(h => h.trim());
+            const rows = csvRows(text);
+            const headers = rows.next().value;
             let imported = 0, errors = 0;
-            importMsgEl.textContent = 'Importing...';
-            importMsgEl.style.color = '#64748b';
 
-            for (let i = 1; i < lines.length; i++) {
-                const values = lines[i].split(',').map(v => v.trim());
-                if (values.length < headers.length) continue;
-                const row = {};
-                headers.forEach((h, idx) => { row[h] = values[idx]; });
+            for (const values of rows) {
+                if (!headers || !values || values.length !== headers.length) {
+                    errors++;
+                    continue;
+                }
+                const row = Object.fromEntries(headers.map((header, i) => [header, values[i]]));
                 let gross = parseFloat(row.adjustedGross);
                 const cr = parseFloat(row.courseRating);
                 const sr = parseFloat(row.slopeRating);
@@ -208,17 +214,36 @@ export function bindAdminInvite() {
                 }
 
                 try {
-                    await addDoc(collection(db, 'whs_rounds'), {
-                        uid: targetUid, course: row.course, rating: cr, slope: sr,
-                        adjustedGross: gross, holes, notCounting: row.isCounting === 'false',
-                        date: new Date(row.date), importedAt: serverTimestamp()
-                    });
+                    await addDoc(collection(db, 'whs_rounds'), buildCsvRound(
+                        targetUid, row, { rating: cr, slope: sr, adjustedGross: gross, holes }, serverTimestamp()
+                    ));
                     imported++;
                 } catch (_) { errors++; }
             }
 
             importMsgEl.textContent = `✅ Import complete: ${imported} rounds added${errors > 0 ? `, ${errors} rows skipped (invalid data)` : ''}.`;
             importMsgEl.style.color = errors > 0 ? '#92400e' : 'var(--success-readable)';
+        }
+
+        btnImport.addEventListener('click', async () => {
+            if (btnImport.disabled) return;
+            const fileInput = document.getElementById('csv-file-input');
+            const targetUid = importSelect ? importSelect.value : null;
+            if (!fileInput.files.length || !targetUid) {
+                importMsgEl.textContent = '❌ Please select a user and a CSV file.';
+                importMsgEl.style.color = 'var(--danger)';
+                return;
+            }
+
+            const file = fileInput.files[0];
+            btnImport.disabled = true;
+            importMsgEl.textContent = 'Importing...';
+            importMsgEl.style.color = '#64748b';
+            try {
+                await importFile(file, targetUid);
+            } finally {
+                btnImport.disabled = false;
+            }
         });
     }
 }

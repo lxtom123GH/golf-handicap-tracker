@@ -125,6 +125,18 @@ describe('hole mapper: undo', () => {
         expect(mapperUndo(m).ok).toBe(true);
         expect(m.drafts.green.vertices[0]).toEqual([0, 0]);
     });
+    it.each(['draft', 'feature'])('restores a deleted tail vertex on a %s and continues undoing', kind => {
+        const m = createMapperModel();
+        const vertices = [[0, 0], [10, 0], [10, 10]];
+        for (const xy of vertices) mapperAdd(m, 'green', xy);
+        const ring = kind === 'draft' ? m.drafts.green : mapperClose(m, 'green').feature;
+        const target = kind === 'draft' ? { draft: 'green' } : { feature: ring.id };
+        expect(mapperDelete(m, { ...target, index: 2 }).ok).toBe(true);
+        expect(mapperUndo(m)).toEqual({ ok: true });
+        expect(ring.vertices).toEqual(vertices);
+        expect(mapperUndo(m)).toEqual({ ok: true });
+    });
+
     it('undo reinserts a deleted vertex at its index', () => {
         const m = createMapperModel();
         for (const xy of [[0, 0], [10, 0], [10, 10]]) mapperAdd(m, 'green', xy);
