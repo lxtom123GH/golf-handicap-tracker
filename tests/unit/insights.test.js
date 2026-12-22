@@ -159,6 +159,27 @@ describe('computeDrillImpact', () => {
         expect(r.after.rounds).toBe(2);
     });
 
+    it('leaves unobserved greens and fairways unavailable on putts-only rounds', () => {
+        const rounds = [-2, -1, 1, 2].map(day => ({
+            ...round18(day, 32), stats: { putts: 32, gir: null },
+        }));
+        const impact = computeDrillImpact(rounds, t0);
+        for (const side of [impact.before, impact.after]) {
+            expect(side).toMatchObject({ putts: 32, gir: null, fwy: null });
+        }
+    });
+
+    it('averages each recorded metric independently and counts a recorded zero', () => {
+        const rounds = [-2, -1, 1, 2].map(day => round18(day, 32));
+        rounds[0].stats.fwy = null;
+        rounds[0].stats.gir = 0;
+        rounds[2].stats.gir = null;
+        rounds[3].holesPlayed = 9;
+        const impact = computeDrillImpact(rounds, t0);
+        expect(impact.before).toMatchObject({ gir: 3, fwy: 8 });
+        expect(impact.after).toMatchObject({ gir: 12, fwy: 12 });
+    });
+
     it('scales 9-hole rounds and caps each side at n rounds', () => {
         const nine = (offsetDays, putts) => ({
             date: new Date(t0 + offsetDays * day),
