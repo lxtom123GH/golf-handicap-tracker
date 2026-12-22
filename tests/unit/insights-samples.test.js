@@ -50,6 +50,7 @@ describe('putts tagged for line, read or both', () => {
         ];
         expect(computePuttDiagnostics(shots)).toEqual({
             taps: lines + reads, onLinePct: 0, goodReadPct: 100, verdict,
+            lineOn: 0, lineN: lines, readGood: reads, readN: reads,
         });
     });
 
@@ -58,12 +59,14 @@ describe('putts tagged for line, read or both', () => {
         expect(computePuttDiagnostics([...five, null, { club: 'Putter' }])).toBeNull();
         expect(computePuttDiagnostics([...five, { ...read, puttRead: 'Misread' }])).toEqual({
             taps: 6, onLinePct: 75, goodReadPct: 75, verdict: null,
+            lineOn: 3, lineN: 4, readGood: 3, readN: 4,
         });
     });
 
     it('reports read-only taps without implying an observed stroke', () => {
         expect(computePuttDiagnostics(Array(6).fill(read))).toEqual({
             taps: 6, onLinePct: null, goodReadPct: 100, verdict: null,
+            lineOn: 0, lineN: 0, readGood: 6, readN: 6,
         });
     });
 });

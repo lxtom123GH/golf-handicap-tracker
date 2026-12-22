@@ -177,7 +177,8 @@ export function computeRoutineImpact(shots) {
  *
  * @param {Array<Object>} shots - shot docs; only Putter shots carrying a
  *   puttLine or puttRead tap participate.
- * @returns {null|{taps:number, onLinePct:number|null, goodReadPct:number|null,
+ * @returns {null|{taps:number, lineOn:number, lineN:number, readGood:number, readN:number,
+ *   onLinePct:number|null, goodReadPct:number|null,
  *   verdict:string|null}} null under 6 tagged putts (too noisy to speak).
  *   verdict names the weaker skill when each skill has at least 3 observations,
  *   at least one has 6 or more, and the gap is ≥15 points.
@@ -198,7 +199,7 @@ export function computePuttDiagnostics(shots) {
         if (goodReadPct - onLinePct >= 15) verdict = 'stroke';
         else if (onLinePct - goodReadPct >= 15) verdict = 'read';
     }
-    return { taps, onLinePct, goodReadPct, verdict };
+    return { taps, lineOn, lineN, readGood, readN, onLinePct, goodReadPct, verdict };
 }
 
 /**
