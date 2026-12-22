@@ -25,3 +25,10 @@ export function* csvRows(text) {
         }
     }
 }
+
+export function buildCsvRound(uid, row, { rating, slope, adjustedGross, holes }, importedAt) {
+    return {
+        uid, course: row.course, rating, slope, adjustedGross, holes,
+        notCounting: row.isCounting === 'false', date: new Date(row.date), importedAt,
+    };
+}
