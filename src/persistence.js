@@ -7,6 +7,9 @@ import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 
 const GOLF_APP_STATE_KEY = 'golf_round_state';
+// The scorer stays the same through hydration and pagehide saves.
+let roundOwnerUid = null;
+let updatingMemoryOnly = false;
 
 // Fields we want to persist (Round specific)
 const PERSIST_FIELDS = [
@@ -16,6 +19,7 @@ const PERSIST_FIELDS = [
     'currentRoundTee',
     'currentRoundRatings', // BL-UX-08: resumed rounds must keep their resolved CR/SR/par
     'currentSideGame',
+    'bbbAwards',
     'currentCoursePars',
     'liveRoundGroups',
     'currentHole',
@@ -162,7 +166,7 @@ export function saveRoundState() {
         return;
     }
 
-    const stateToSave = {};
+    const stateToSave = { roundOwnerUid };
     PERSIST_FIELDS.forEach(field => {
         stateToSave[field] = AppState[field];
     });
@@ -208,7 +212,8 @@ export function loadRoundState() {
         const parsed = JSON.parse(saved);
         if (!parsed.activeRoundId) return false;
 
-        // Apply fields to AppState
+        updatingMemoryOnly = true;
+        roundOwnerUid = parsed.roundOwnerUid ?? null;
         PERSIST_FIELDS.forEach(field => {
             if (parsed[field] !== undefined) {
                 AppState[field] = parsed[field];
@@ -220,6 +225,8 @@ export function loadRoundState() {
     } catch (e) {
         console.error("[Persistence] Error loading state:", e);
         return false;
+    } finally {
+        updatingMemoryOnly = false;
     }
 }
 
@@ -231,12 +238,6 @@ export function clearRoundState() {
     console.log("[Persistence] Round state cleared from localStorage.");
 }
 
-// F-15: set while a hydrated round is being dropped from MEMORY only. The
-// stateChange listener treats a null activeRoundId as "round ended" and wipes
-// localStorage, which is right when the player ended the round and wrong when
-// we are merely declining to show someone else's.
-let _forgettingInMemory = false;
-
 /**
  * Drop a hydrated round from AppState without touching the localStorage
  * snapshot, so the signed-in user sees no round and cannot start one on top of
@@ -244,15 +245,20 @@ let _forgettingInMemory = false;
  * @returns {void}
  */
 export function forgetRoundInMemory() {
-    _forgettingInMemory = true;
+    updatingMemoryOnly = true;
     try {
+        roundOwnerUid = null;
         AppState.activeRoundId = null;
         AppState.liveRoundGroups = [];
+        AppState.bbbAwards = undefined;
+        AppState.currentLiveCompId = null;
+        AppState.currentLiveCompRules = [];
+        AppState.currentShotData = {};
         AppState.currentHoleShots = [];
         AppState.currentHole = 1;
         AppState.currentRoundStartHole = 1;
     } finally {
-        _forgettingInMemory = false;
+        updatingMemoryOnly = false;
     }
 }
 
@@ -280,8 +286,10 @@ export function initializeAppRouting() {
 export function presentRestoredRound(uid) {
     if (!AppState.activeRoundId) return;
 
-    const owns = Array.isArray(AppState.liveRoundGroups)
-        && AppState.liveRoundGroups.some(p => p && p.uid === uid);
+    // Earlier snapshots recorded only the playing group.
+    const owns = roundOwnerUid !== null
+        ? roundOwnerUid === uid
+        : Array.isArray(AppState.liveRoundGroups) && AppState.liveRoundGroups.some(p => p && p.uid === uid);
     if (!owns) {
         // F-15: DECLINE to present, never erase. This used to clear
         // liveRoundGroups and null activeRoundId, which the stateChange
@@ -291,11 +299,12 @@ export function presentRestoredRound(uid) {
         // uid change, both produce it) and the safe reading of an ambiguous
         // answer is to hide the round, so the rightful owner's next sign-in
         // still finds it on disk.
-        console.warn("[Persistence] Persisted round does not list this uid — hiding it, leaving the snapshot intact (BL-UX-11, F-15).");
+        console.warn("[Persistence] Keeping the saved round for its scorer (BL-UX-11, F-15).");
         forgetRoundInMemory();
         return;
     }
 
+    roundOwnerUid ??= uid;
     console.log("[Persistence] Ownership confirmed — routing to On-Course Hub.");
     document.body.classList.add('round-active');
     const setupScreen = document.getElementById('oncourse-setup');
@@ -305,6 +314,8 @@ export function presentRestoredRound(uid) {
     if (setupScreen) setupScreen.classList.add('hidden');
     if (hubScreen) hubScreen.classList.remove('hidden');
     if (ocExitBar) ocExitBar.classList.remove('hidden');
+    // Keep the standings reachable from More after a reload.
+    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-sub-nav')?.classList.remove('hidden');
 
     // Switch to the On Course tab (state-driven; nav listeners are bound by
     // now since this runs after initializeAppCallback). The old code clicked
@@ -338,16 +349,15 @@ window.addEventListener('stateChange', (e) => {
 
     // Auto-save when round fields change
     if (PERSIST_FIELDS.includes(property)) {
-        if (_forgettingInMemory) {
-            // F-15: memory-only teardown — the snapshot on disk is not ours to delete.
-            return;
+        if (updatingMemoryOnly) return;
+        if (property === 'activeRoundId') {
+            if (!newValue) {
+                roundOwnerUid = null;
+                clearRoundState();
+                return;
+            }
+            roundOwnerUid = AppState.currentUser?.uid ?? null;
         }
-        if (property === 'activeRoundId' && !newValue) {
-            // Round ended
-            clearRoundState();
-        } else if (AppState.activeRoundId) {
-            // Only save if an active round is ongoing
-            saveRoundState();
-        }
+        if (AppState.activeRoundId) saveRoundState();
     }
 });

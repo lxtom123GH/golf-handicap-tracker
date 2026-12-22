@@ -51,7 +51,7 @@ beforeAll(async () => {
     });
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
         await ctx.firestore().doc('users/' + ADMIN).set({ isAdmin: true, email: 'admin@test.local' });
-        await ctx.firestore().doc('users/' + ALEX).set({ email: 'alex@test.local' });
+        await ctx.firestore().doc('users/' + ALEX).set({ isApproved: true, email: 'alex@test.local' });
     });
 });
 

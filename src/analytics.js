@@ -30,7 +30,7 @@ export async function aggregateShotPatterns(uid) {
             limit(500)
         );
         const snap = await getDocs(q);
-        _shotsCache = { uid, shots: snap.docs.map(d => d.data()) };
+        _shotsCache = { uid, shots: snap.docs.map(d => d.data()).filter(shot => shot.planned !== true) };
         _filters = { group: 'all', days: 0 };
         renderShotPatterns(uid, dispEl);
     } catch (e) {

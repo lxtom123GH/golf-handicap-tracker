@@ -18,7 +18,7 @@ The [source census](task018/state-copy-census.json) records 239 lexical candidat
 
 Reviewed and retained where already useful:
 
-- Auth email/password errors, verification/resend feedback and account-approval guidance: existing `auth-messages.js`, `auth-google.js`, `auth-v2.js` already provide safe next steps. The old fleet raw-error finding in auth is superseded on this baseline; password-reset's exceptional rejection path still needed repair.
+- Auth email/password errors, verification/resend feedback and account-approval guidance: existing `src/auth-messages.js`, `src/auth-google.js`, `src/auth-v2.js` already provide safe next steps. The old fleet raw-error finding in auth is superseded on this baseline; password-reset's exceptional rejection path still needed repair.
 - Cold-start previews: existing progress counts, explanation of what unlocks and start-round actions remain. This patch does not change establishment thresholds or handicap maths.
 - Course/tee placeholders and “No Coach/Competition/Side Game” select options are choices, not failed requests. Missing hole details now point to Manual AGS; missing stroke-index warnings still preserve gross-only behaviour.
 - Storage-full warnings, update-check offline feedback and existing round-save recovery copy already give next steps. They are not replaced by an unconditional “saved” promise.

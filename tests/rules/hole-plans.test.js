@@ -56,10 +56,12 @@ beforeAll(async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
         // The player's coach list names COACH — isCoachOf(PLAYER) is true for COACH.
-        await db.doc('users/' + PLAYER).set({ email: 'player@test.local', coachUid: COACH });
+        await db.doc('users/' + COACH).set({ isApproved: true });
+        await db.doc('users/' + STRANGER).set({ isApproved: true });
+        await db.doc('users/' + PLAYER).set({ isApproved: true, email: 'player@test.local', coachUid: COACH });
         await db.doc('users/' + ADMIN).set({ isAdmin: true, email: 'admin@test.local' });
         // OTHER_COACH is the coach of a different student — not of PLAYER.
-        await db.doc('users/' + OTHER_COACH).set({ email: 'other-coach@test.local', coachUid: OTHER_COACH });
+        await db.doc('users/' + OTHER_COACH).set({ isApproved: true, email: 'other-coach@test.local', coachUid: OTHER_COACH });
     });
 });
 
@@ -105,7 +107,7 @@ describe('holePlans: the assigned coach', () => {
         const db = testEnv.authenticatedContext(COACH).firestore();
         // COACH is the coach of PLAYER only; STRANGER has no coach.
         await testEnv.withSecurityRulesDisabled(async (ctx) => {
-            await ctx.firestore().doc('users/' + STRANGER).set({ email: 'stranger@test.local' });
+            await ctx.firestore().doc('users/' + STRANGER).set({ isApproved: true, email: 'stranger@test.local' });
         });
         await assertFails(db.doc('users/' + STRANGER + '/holePlans/ashgrove-1').set(planPayload(COACH)));
     });
