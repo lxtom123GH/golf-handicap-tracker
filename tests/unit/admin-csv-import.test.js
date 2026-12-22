@@ -68,10 +68,20 @@ it.each([
     ['2024-4-3', new Date(2024, 3, 3, 12)],
     ['2024/04/03', new Date(2024, 3, 3, 12)],
     ['2024-04-03 10:00', new Date(2024, 3, 3, 10)],
+    ['2024-04-03 9:00', new Date(2024, 3, 3, 9)],
+    ['2024-04-03  10:15', new Date(2024, 3, 3, 10, 15)],
+    ['2024/4/3   9:05:30+11:00', new Date('2024-04-02T22:05:30Z')],
 ])('imports the year-first date %s without guessing the month', async (value, expected) => {
     await importCsv(plain.replace('2026-01-18', value));
     expect(addDoc).toHaveBeenCalledTimes(1);
     expect(addDoc.mock.calls[0][1].date).toEqual(expected);
+});
+
+it('skips AM/PM, UTC and spaced offsets without writing any rounds', async () => {
+    const times = ['9:00 AM', '10:00 PM', '10:00 UTC', '10:00 +11:00', '9:00 -0500'];
+    await importCsv(...times.map(time => plain.replace('2026-01-18', `2024-04-03 ${time}`)));
+    expect(message.textContent).toContain('0 rounds added, 5 rows skipped');
+    expect(addDoc).not.toHaveBeenCalled();
 });
 
 it('rejects invalid calendar days, mixed separators and invalid times in year-first rows', async () => {

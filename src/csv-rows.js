@@ -31,16 +31,17 @@ export function* csvRows(text) {
 export function buildCsvRound(uid, row, { rating, slope, adjustedGross, holes }, importedAt) {
     // Normalize only year-first dates with a consistent separator. Check the
     // calendar day separately because Date can roll an invalid day into March.
-    const match = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ](\d{2}:\d{2}.*))?$/i.exec(row.date.trim());
+    // Allow spreadsheet spacing before the hour, but only attached ISO offsets.
+    const match = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:(?:T| +)(\d{1,2})(:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?))?$/i.exec(row.date.trim());
     if (!match) throw new RangeError('Invalid CSV round date');
-    const [, year, , month, day, time] = match;
+    const [, year, , month, day, hour, timeRest] = match;
     const isoDay = year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
     const localDay = parseLocalDate(isoDay);
-    const date = time ? new Date(isoDay + 'T' + time) : localDay;
+    const date = hour ? new Date(isoDay + 'T' + hour.padStart(2, '0') + timeRest) : localDay;
     if (!localDay || Number.isNaN(date.getTime())) throw new RangeError('Invalid CSV round date');
 
     // Local noon keeps a date-only round on the same day across Australian time zones.
-    if (!time) date.setHours(12, 0, 0, 0);
+    if (!hour) date.setHours(12, 0, 0, 0);
 
     return {
         uid, course: row.course, rating, slope, adjustedGross, holes,
