@@ -139,8 +139,10 @@ This also checks CI's desktop axe path: all three desktop states have zero
 scoped violations or target failures. Both mobile WHS Diff-column cases passed;
 this does not waive the owner-triaged race tracked in PR #30 or fresh CI.
 
-Browser commands (`AXE_CORE_PATH` unset, private ports via `E2E_PORT_BASE`,
-`JAVA_TOOL_OPTIONS=-Xmx512m`, temporary config above):
+The original commands below used the temporary config above in the repository
+root, with `AXE_CORE_PATH` unset, private ports via `E2E_PORT_BASE` and
+`JAVA_TOOL_OPTIONS=-Xmx512m`. For the same selections on a fresh checkout,
+omit `--config=playwright.pass27.local.js` to use the default startup timeouts.
 
 ```
 node scripts/run-e2e-isolated.mjs tests/e2e/scoring-targets.spec.js tests/e2e/simple-scoring.spec.js tests/e2e/keperra-west-round.spec.js tests/e2e/whs-record.spec.js --project=phone --project=iphone-se --grep 'scoring-targets|simple-scoring|keperra-west-round|the scoring record shows Date' --retries=1 --config=playwright.pass27.local.js
