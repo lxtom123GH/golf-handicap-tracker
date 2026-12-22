@@ -45,7 +45,7 @@ it.each([
     expect(addDoc).toHaveBeenCalledTimes(1);
     expect(addDoc).toHaveBeenCalledWith('whs_rounds', expect.objectContaining({
         uid: 'first', course, holes: 18, adjustedGross: 83, rating: 72, slope: 113,
-        notCounting: true, date: new Date(2026, 0, 18), importedAt: 'now',
+        notCounting: true, date: new Date(2026, 0, 18, 12), importedAt: 'now',
     }));
 });
 
