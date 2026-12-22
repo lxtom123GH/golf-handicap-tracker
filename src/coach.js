@@ -132,13 +132,15 @@ export function bindCoachDashboard() {
     const drillNotes = document.getElementById('coach-drill-assign-notes');
     const drillMessage = document.getElementById('assign-drill-msg');
     const draftFields = [noteInput, drillName, drillNotes].filter(Boolean);
+    const playerName = () => document.getElementById('coach-view-name').textContent || _coachViewUid;
     let viewVersion = 0;
 
     const btnBack = document.getElementById('btn-coach-back');
     if (btnBack) {
         btnBack.addEventListener('click', () => {
             if (draftFields.some(field => field.value.trim()) &&
-                !window.confirm('Leave this player and discard the note or drill in the form?')) return;
+                !window.confirm('Leave this player and clear the form? Unsent changes will be lost. '
+                    + 'Leaving won’t cancel notes or drills already submitted.')) return;
             for (const field of draftFields) field.value = '';
             if (drillMessage) drillMessage.textContent = '';
             viewVersion++;
@@ -162,11 +164,19 @@ export function bindCoachDashboard() {
             const submittedView = viewVersion;
             const text = noteInput?.value.trim();
             if (!text) return;
-            await addDoc(collection(db, 'users', _coachViewUid, 'coachNotes'), {
-                coachUid: AppState.currentUser.uid,
-                text,
-                createdAt: serverTimestamp()
-            });
+            const player = playerName();
+            try {
+                await addDoc(collection(db, 'users', _coachViewUid, 'coachNotes'), {
+                    coachUid: AppState.currentUser.uid,
+                    text,
+                    createdAt: serverTimestamp()
+                });
+            } catch (e) {
+                const error = userErrorMessage(e);
+                const showText = viewVersion !== submittedView || noteInput.value.trim() !== text;
+                alert(`Could not save the note for ${player}. ${error}${showText ? '\n\n' + text : ''}`);
+                return;
+            }
             if (viewVersion !== submittedView) return;
             if (noteInput.value.trim() === text) noteInput.value = '';
             loadCoachNotes(_coachViewUid);
@@ -181,6 +191,7 @@ export function bindCoachDashboard() {
             const name = drillName?.value.trim();
             const notes = drillNotes?.value.trim();
             if (!name) return;
+            const player = playerName();
             try {
                 await addDoc(collection(db, 'users', _coachViewUid, 'assignedDrills'), {
                     drillName: name,
@@ -196,7 +207,10 @@ export function bindCoachDashboard() {
                     if (drillNotes) drillNotes.value = '';
                 }
             } catch (e) {
-                if (viewVersion !== submittedView) return;
+                if (viewVersion !== submittedView) {
+                    alert(`Could not assign the drill to ${player}. ${userErrorMessage(e)}\n\n${name}\n${notes || ''}`);
+                    return;
+                }
                 if (drillMessage) { drillMessage.textContent = userErrorMessage(e, 'Could not assign the drill. Keep your notes here and try again.'); drillMessage.style.color = '#ef4444'; }
             }
         });

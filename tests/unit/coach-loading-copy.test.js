@@ -115,4 +115,93 @@ describe('coach drafts when switching athletes', () => {
             confirm.mockRestore();
         }
     });
+
+    it.for(['note', 'drill'])('reports A’s refused %s after Back without changing B’s form', async (kind, { onTestFinished }) => {
+        const player = 'Alex <A> & Co';
+        getDocs.mockResolvedValueOnce([player, 'Blair'].map((displayName, i) => ({
+            id: 'athlete-' + i, data: () => ({ displayName })
+        })));
+        await setup();
+        const notice = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        onTestFinished(() => { notice.mockRestore(); confirm.mockRestore(); });
+        const write = Promise.withResolvers();
+        addDoc.mockReturnValueOnce(write.promise);
+        const draft = kind === 'note' ? ['Try <b>slow</b> & steady'] : ['<Putting>', 'Aim < 3 feet\nRepeat twice'];
+        if (kind === 'note') {
+            note().value = draft[0];
+            field('btn-save-coach-note').click();
+        } else {
+            [drill().value, details().value] = draft;
+            field('btn-assign-drill').click();
+        }
+        back();
+        open(1);
+        note().value = 'B note';
+        drill().value = 'B drill';
+        details().value = 'B details';
+        field('assign-drill-msg').textContent = 'B feedback';
+        write.reject({ code: 'permission-denied', message: 'SENSITIVE_DIAGNOSTIC' });
+        await expect(write.promise).rejects.toMatchObject({ code: 'permission-denied' });
+
+        expect(notice).toHaveBeenCalledOnce();
+        const [message] = notice.mock.calls[0];
+        expect(message).toContain(player);
+        for (const text of draft) expect(message).toContain(text);
+        expect(message).not.toMatch(/Blair|SENSITIVE_DIAGNOSTIC/);
+        expect([note().value, drill().value, details().value]).toEqual(['B note', 'B drill', 'B details']);
+        expect(field('assign-drill-msg').textContent).toBe('B feedback');
+    });
+
+    it('keeps refused drafts and shows both errors while still on A', async ({ onTestFinished }) => {
+        await setup();
+        const notice = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        onTestFinished(() => notice.mockRestore());
+        const denied = { code: 'permission-denied', message: 'SENSITIVE_DIAGNOSTIC' };
+        addDoc.mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
+        note().value = 'A note';
+        drill().value = 'A drill';
+        details().value = 'A details';
+        field('btn-save-coach-note').click();
+        field('btn-assign-drill').click();
+        await Promise.resolve();
+
+        expect([note().value, drill().value, details().value]).toEqual(['A note', 'A drill', 'A details']);
+        expect(notice).toHaveBeenCalledWith(expect.stringMatching(/cannot complete/i));
+        expect(field('assign-drill-msg').textContent).toMatch(/cannot complete/i);
+    });
+
+    it('explains that leaving clears the form but cannot cancel a submission', async ({ onTestFinished }) => {
+        await setup();
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        onTestFinished(() => confirm.mockRestore());
+        const write = Promise.withResolvers();
+        addDoc.mockReturnValueOnce(write.promise);
+        note().value = 'Submitted';
+        field('btn-save-coach-note').click();
+        drill().value = 'Unsubmitted';
+        back();
+        write.resolve();
+        await write.promise;
+        const [prompt] = confirm.mock.calls[0];
+        expect(prompt).toMatch(/clear the form/i);
+        expect(prompt).toMatch(/(won[’']t|will not|does not) cancel/i);
+        expect(prompt).not.toMatch(/discard/i);
+    });
+
+    it('clears acknowledged drafts and removes drill feedback on Back', async () => {
+        await setup();
+        addDoc.mockResolvedValueOnce({}).mockResolvedValueOnce({});
+        note().value = 'A note';
+        drill().value = 'A drill';
+        details().value = 'A details';
+        field('btn-save-coach-note').click();
+        field('btn-assign-drill').click();
+        await Promise.resolve();
+
+        expect([note().value, drill().value, details().value]).toEqual(['', '', '']);
+        expect(field('assign-drill-msg').textContent).toMatch(/assigned/i);
+        back();
+        expect(field('assign-drill-msg').textContent).toBe('');
+    });
 });
