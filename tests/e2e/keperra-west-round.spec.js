@@ -171,6 +171,10 @@ test('Sunday: 9 holes Keperra West (19-27) — mapping, F/M/B, scoring, reload, 
             await expect(card()).toContainText('2 P');
         }
         if (holeNo === 6) {
+            // The offline reload below needs the service worker in control of
+            // this page. Registration is async, so check it while still online.
+            await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller),
+                { timeout: 30_000, message: 'service worker must control the page before going offline' }).toBe(true);
             // A dead spot on the course: this hole was scored online; go
             // offline, move on, score the next hole, come back.
             await page.context().setOffline(true);

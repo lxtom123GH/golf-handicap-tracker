@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { serverTimestamp } from 'firebase/firestore';
+import { deleteField, serverTimestamp } from 'firebase/firestore';
 import { buildOnCourseRound } from '../../src/oncourse-round.js';
 import { buildCsvRound } from '../../src/csv-rows.js';
-import { approve, decline, proposeRound } from '../../src/pending-rounds.js';
+import { approve, decline, listPendingForMe, proposeRound } from '../../src/pending-rounds.js';
 import { saveRoundAudio, saveRoundSummary, toggleRoundCounting } from '../../src/round-edits.js';
 
 // Switch the app's signed-in client while keeping the real Firestore SDK and writes.
@@ -15,6 +15,7 @@ vi.mock('../../src/ui.js', () => ({ UI: {} }));
 
 let env;
 const player = 'player';
+const partner = 'partner';
 const host = 'host';
 const guest = 'guest_partner';
 const admin = 'admin';
@@ -35,7 +36,7 @@ beforeEach(async () => {
     await env.clearFirestore();
     await env.withSecurityRulesDisabled(async ctx => {
         const db = ctx.firestore();
-        for (const uid of [player, host, admin]) {
+        for (const uid of [player, partner, host, admin]) {
             await db.doc('users/' + uid).set({ isApproved: true, isAdmin: uid === admin });
         }
         await db.doc('guests/' + guest).set({ ownerUid: host, displayName: 'Pat' });
@@ -59,9 +60,9 @@ function round(uid) {
     });
 }
 
-async function propose() {
+async function propose(recipient = player) {
     signIn(host);
-    return assertSucceeds(proposeRound({ playerUid: player, playerName: 'Sam', round: round(player) }));
+    return assertSucceeds(proposeRound({ playerUid: recipient, playerName: 'Sam', round: round(recipient) }));
 }
 
 it('saves an approved player\'s own on-course round without guest ownership', async () => {
@@ -153,6 +154,115 @@ async function attestedRound() {
     await assertSucceeds(approve({ ...pending.data(), id }));
     return db.doc(`whs_rounds/attested_${player}_${id}`);
 }
+
+const fromServer = async ref => (await ref.get({ source: 'server' })).data();
+async function savedIds(db, uid) {
+    const saved = await db.collection('whs_rounds').where('uid', '==', uid).get({ source: 'server' });
+    return saved.docs.map(d => d.id);
+}
+
+async function onCourseRound() {
+    const ref = signIn(player).doc(`whs_rounds/${roundId}_${player}`);
+    await assertSucceeds(ref.set(round(player)));
+    return ref;
+}
+
+describe('Registered players sharing a scorecard', () => {
+    it('saves each on-course entry under its own player', async () => {
+        const db = signIn(partner);
+        const path = `whs_rounds/${roundId}_${player}`;
+        const entry = round(player);
+        await assertSucceeds(db.doc(`whs_rounds/${roundId}_${partner}`).set(round(partner)));
+        await assertFails(db.doc(path).set(entry));
+
+        const own = signIn(player).doc(path);
+        await assertSucceeds(own.set(entry));
+        expect(await fromServer(own)).toMatchObject({ uid: player, adjustedGross: 90 });
+    });
+
+    it.each([
+        [partner, onCourseRound],
+        [partner, attestedRound],
+        [host, attestedRound],
+    ])('keeps edits and removal with the player when %s has the ID of %s', async (uid, createRound) => {
+        const own = await createRound();
+        const before = await fromServer(own);
+        expect(before).toMatchObject({ uid: player, notCounting: false });
+        const other = signIn(uid).doc(own.path);
+        await assertFails(other.update({ adjustedGross: 89 }));
+        await assertFails(toggleRoundCounting(other, false));
+        await assertFails(other.set({ ...before, uid }));
+        await assertFails(other.delete());
+        expect(await fromServer(own)).toEqual(before);
+        await assertSucceeds(own.update({ adjustedGross: 89 }));
+        await assertSucceeds(own.delete());
+    });
+
+    it('keeps the marker’s submitted scores and leaves the decision to the player', async () => {
+        const id = await propose();
+        const proposal = client.db.doc('pending_rounds/' + id);
+        const before = await fromServer(proposal);
+        await assertFails(proposal.update({ adjustedGross: 89 }));
+        await assertFails(proposal.update({ status: 'declined' }));
+        expect(await fromServer(proposal)).toEqual(before);
+        signIn(player);
+        await assertSucceeds(decline(id));
+        expect(await fromServer(proposal)).toEqual({ ...before, status: 'declined' });
+    });
+
+    it.each([
+        ['change', { uid: partner }],
+        ['add', { note: 'Played nine' }],
+        ['remove', { holeScores: deleteField() }],
+    ])('preserves the card on approval with an extra field operation (%s)', async (_, patch) => {
+        const id = await propose();
+        const ref = signIn(player).doc('pending_rounds/' + id);
+        const before = await fromServer(ref);
+        expect(before).toMatchObject({ uid: player, status: 'pending', holeScores: expect.any(Array) });
+        expect(before).not.toHaveProperty('note');
+        await assertFails(ref.update({ status: 'approved', ...patch }));
+        expect(await fromServer(ref)).toEqual(before);
+        await assertSucceeds(approve({ ...before, id }));
+        expect(await fromServer(ref)).toEqual({ ...before, status: 'approved' });
+    });
+
+    it.each([partner, host])('leaves both records unchanged for an approval batch from %s', async uid => {
+        const id = await propose();
+        const proposal = client.db.doc('pending_rounds/' + id);
+        const before = await fromServer(proposal);
+        const db = signIn(uid);
+        const destination = db.doc(`whs_rounds/attested_${uid}_${id}`);
+        const entry = { ...round(uid), attestedBy: host, approvedAt: serverTimestamp() };
+        const batch = db.batch();
+        batch.set(destination, entry);
+        batch.update(db.doc(proposal.path), { status: 'approved' });
+        await assertFails(batch.commit());
+        expect(await fromServer(proposal)).toEqual(before);
+        expect(await savedIds(db, uid)).toEqual([]);
+        await assertSucceeds(destination.set(entry));
+    });
+
+    it('refreshes pending IDs when the same client switches players', async () => {
+        const firstId = await propose();
+        const secondId = await propose(partner);
+        const first = signIn(player);
+        const [cached] = await listPendingForMe();
+        expect(cached.id).toBe(firstId);
+
+        const second = signIn(partner);
+        const cards = await listPendingForMe();
+        expect(cards.map(c => c.id)).toEqual([secondId]);
+        await expect(approve(cached)).rejects.toThrow(/another player/i);
+        await assertFails(second.doc('pending_rounds/' + firstId).update({ status: 'approved' }));
+        await assertSucceeds(approve(cards[0]));
+
+        expect(await savedIds(second, partner)).toEqual([`attested_${partner}_${secondId}`]);
+        expect(await savedIds(first, player)).toEqual([]);
+        expect(await fromServer(first.doc('pending_rounds/' + firstId))).toMatchObject({ status: 'pending' });
+        signIn(player);
+        expect((await listPendingForMe()).map(c => c.id)).toEqual([firstId]);
+    });
+});
 
 // Exercise the app's writes independently of which rows the UI offers for editing.
 it.each([
