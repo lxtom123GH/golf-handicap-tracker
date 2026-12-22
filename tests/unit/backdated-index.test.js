@@ -223,14 +223,14 @@ describe('Log a past round converts with the index on the date played', () => {
         expect($('score').value).toBe('89'); // declared 18.0, no history yet
         const fs = await import('firebase/firestore');
         let cb = null;
-        fs.onSnapshot.mockImplementation((_q, onNext) => { cb = onNext; return () => { }; });
+        fs.onSnapshot.mockImplementation((_q, _options, onNext) => { cb = onNext; return () => { }; });
         // The profile's history write for the new index hasn't landed yet:
         // every read still sees an empty history.
         fs.getDoc.mockImplementation(async () => ({ exists: () => true, data: () => ({ indexHistory: [] }) }));
         const whs = await import('../../src/whs.js');
         whs.listenToWHSRounds();
         const r18 = (ags) => ({ uid: 'u1', rating: 72, slope: 113, adjustedGross: ags, holesPlayed: 18, notCounting: false, date: new Date() });
-        await cb({ forEach: (fn) => [r18(90), r18(91), r18(92)].forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
+        await cb({ metadata: { hasPendingWrites: false, fromCache: false }, forEach: (fn) => [r18(90), r18(91), r18(92)].forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
         await new Promise(r => setTimeout(r, 30));
         expect(whs.calculatedIndexFor('u1')).toBe('16.0');
         $('total-stableford-pts').dispatchEvent(new Event('input'));
@@ -259,12 +259,12 @@ describe('Log a past round converts with the index on the date played', () => {
         // The publish write lands the dated history.
         fs.updateDoc.mockImplementation(async () => { writes.history = HISTORY; });
         let cb = null;
-        fs.onSnapshot.mockImplementation((_q, onNext) => { cb = onNext; return () => { }; });
+        fs.onSnapshot.mockImplementation((_q, _options, onNext) => { cb = onNext; return () => { }; });
         try {
             const whs = await import('../../src/whs.js');
             whs.listenToWHSRounds();
             const r18 = (ags) => ({ uid: 'u1', rating: 72, slope: 113, adjustedGross: ags, holesPlayed: 18, notCounting: false, date: new Date() });
-            await cb({ forEach: (fn) => [r18(90), r18(91), r18(92)].forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
+            await cb({ metadata: { hasPendingWrites: false, fromCache: false }, forEach: (fn) => [r18(90), r18(91), r18(92)].forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
             await new Promise(r => setTimeout(r, 40));
             expect(AppState.handicapIndex).toBe('16.0'); // unchanged on show
             expect($('score').value).toBe('83');         // 12.0 on 1 Sep, from the re-read

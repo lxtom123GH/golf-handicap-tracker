@@ -14,9 +14,9 @@ import { generateAIResponse } from './ai.js';
 import { aggregateShotPatterns } from './analytics.js';
 import { mountHolePlanCard } from './modules/hole-plan-card.js';
 import { renderIntentPanel } from './modules/intent-render.js';
-import { escapeHtml } from './escape.js';
+import { escapeHtml, safeNum } from './escape.js';
 import { roundDifferential } from './differential.js';
-import { formatHandicap } from './handicap-decimal.js';
+import { formatHandicap, meanHandicap } from './handicap-decimal.js';
 
 let _coachViewUid = null;
 // F-10: an athlete's Handicap Index lives in `profiles`, not `users`, so it
@@ -96,7 +96,8 @@ async function loadMyCoaches() {
             const li = document.createElement('li');
             li.style.display = 'flex';
             li.style.justifyContent = 'space-between';
-            li.innerHTML = `<span>Coach UID: ${escapeHtml(cid)}</span> <button class="btn btn-danger btn-sm" onclick="removeCoach('${escapeHtml(cid)}')">Remove</button>`;
+            li.innerHTML = `<span>Coach UID: ${escapeHtml(cid)}</span> <button class="btn btn-danger btn-sm">Remove</button>`;
+            li.querySelector('button').addEventListener('click', () => window.removeCoach(cid));
             list.appendChild(li);
         });
     } catch (e) {
@@ -258,10 +259,11 @@ export function bindCoachDashboard() {
 
             let trendBadge = '';
             if (rounds.length >= 4) {
-                const half = Math.floor(rounds.length / 2);
-                const recent = rounds.slice(0, half).reduce((a, b) => a + b.diff, 0) / half;
-                const older = rounds.slice(half, half * 2).reduce((a, b) => a + b.diff, 0) / (rounds.length - half);
-                const delta = recent - older;
+                const diffs = rounds.map(round => round.diff);
+                const half = Math.floor(diffs.length / 2);
+                const recent = meanHandicap(diffs.slice(0, half));
+                const older = meanHandicap(diffs.slice(half));
+                const delta = recent.minus(older).toNumber();
                 if (delta < -0.5) trendBadge = '<span class="status-badge success">📉 Improving</span>';
                 else if (delta > 0.5) trendBadge = '<span class="status-badge error">📈 Declining</span>';
                 else trendBadge = '<span class="status-badge info">→ Stable</span>';
@@ -343,7 +345,7 @@ export function bindCoachDashboard() {
                 if (r.stats?.fwy) fwy.push(r.stats.fwy);
                 if (r.stats?.gir) gir.push(r.stats.gir);
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${r.adjustedGross}</td><td>${diff}</td><td>${r.stats?.putts ?? '--'}</td><td>${r.stats?.fwy ?? '--'}</td><td>${r.stats?.gir ?? '--'}</td>`;
+                tr.innerHTML = `<td>${date}</td><td>${escapeHtml(r.course)}</td><td>${safeNum(r.adjustedGross)}</td><td>${diff}</td><td>${safeNum(r.stats?.putts)}</td><td>${safeNum(r.stats?.fwy)}</td><td>${safeNum(r.stats?.gir)}</td>`;
                 tbodyWhs.appendChild(tr);
             });
             const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) : '--';
@@ -439,7 +441,7 @@ async function loadDrillImpact(athleteUid) {
                         if (b == null && a == null) return 'Not recorded';
                         if (b == null || a == null) return `${b ?? 'Not recorded'} → ${a ?? 'Not recorded'}`;
                         const better = lowerBetter ? a < b : a > b;
-                        return `${b} → <strong style="color:${better ? '#10b981' : '#ef4444'}">${a}</strong>`;
+                        return `${safeNum(b)} → <strong style="color:${better ? '#10b981' : '#ef4444'}">${safeNum(a)}</strong>`;
                     };
                     line.innerHTML = `Putts/18: ${fmt(impact.before.putts, impact.after.putts, true)}
                         · GIR/18: ${fmt(impact.before.gir, impact.after.gir, false)}
