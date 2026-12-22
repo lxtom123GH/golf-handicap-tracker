@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { normaliseToIntent, summariseClub, sentenceFor, MIN_SHOTS_FOR_PATTERN } from '../../src/intent-analysis.js';
+import server from '../../functions/lib/intent.js';
 
 // Curves are already frame metres — no geo needed (spec note).
 
@@ -71,6 +72,7 @@ describe('summariseClub', () => {
     it('skips an empty first record just as it skips an empty last record', () => {
         const valid = shot({ club: '7i', bend: 6 });
         expect(summariseClub([null, valid])).toEqual(summariseClub([valid, null]));
+        expect(server.summariseClub([null, valid])).toMatchObject(summariseClub([valid]));
     });
 
     it('returns an empty summary when the shot list is unavailable', () => {
