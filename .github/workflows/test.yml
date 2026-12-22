@@ -25,6 +25,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
+  dependency-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      id: checkout
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      id: node
+      with:
+        node-version: '24'
+        package-manager-cache: false
+
+    - name: Audit app dependencies
+      run: npm audit --omit=dev --audit-level=high
+
+    # Run each check even if an earlier audit failed.
+    - name: Audit Cloud Functions dependencies
+      if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+      working-directory: functions
+      run: npm audit --omit=dev --audit-level=high
+
+    - name: Scan both lockfiles with OSV-Scanner
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+      with:
+        scan-args: |-
+          scan
+          source
+          --lockfile=package-lock.json
+          --lockfile=functions/package-lock.json
+
   test:
     runs-on: ubuntu-latest
 
