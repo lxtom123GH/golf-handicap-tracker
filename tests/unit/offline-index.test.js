@@ -1,0 +1,146 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { auth } from '../../src/firebase-config.js';
+import { AppState, mutateList } from '../../src/state.js';
+import { UI } from '../../src/ui.js';
+import { listenToWHSRounds } from '../../src/whs.js';
+import { getPlayerHandicap } from '../../src/oncourse.js';
+import { bindCourseSelect, bindStartRound, updateDhPreview } from '../../src/modules/event-binders.js';
+import { setPlayerHandicapCategory } from '../../src/handicap-category.js';
+
+vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: {}, functions: {} }));
+vi.mock('firebase/firestore', () => ({
+    collection: vi.fn(), query: vi.fn(), where: vi.fn(), orderBy: vi.fn(), onSnapshot: vi.fn(),
+    serverTimestamp: vi.fn(), doc: (_db, ...path) => path.join('/'), getDoc: vi.fn(), updateDoc: vi.fn(), setDoc: vi.fn(async () => {}),
+}));
+vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
+vi.mock('../../src/ui.js', () => ({ UI: {} }));
+vi.mock('../../src/oncourse.js', async importOriginal => ({
+    ...await importOriginal(), loadHole: vi.fn(), startGpsForRound: vi.fn(),
+}));
+
+const baseline = [90, 91, 92]; // best differential 18 minus 2 = 16.0
+const offline = [80, ...baseline]; // best differential 8 minus 1 = 7.0
+
+function snapshot(scores, pending = false) {
+    const callback = onSnapshot.mock.lastCall[2];
+    return callback({
+        metadata: { hasPendingWrites: pending, fromCache: pending },
+        docChanges: () => [{ type: 'modified' }],
+        forEach: visit => scores.forEach(adjustedGross => visit({
+            id: String(adjustedGross),
+            data: () => ({ uid: AppState.viewingPlayerId, rating: 72, slope: 113, holesPlayed: 18, adjustedGross }),
+        })),
+    });
+}
+
+function signIn(uid) {
+    auth.currentUser = uid ? { uid } : null;
+    AppState.currentUser = auth.currentUser;
+    AppState.viewingPlayerId = uid;
+    listenToWHSRounds();
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    getDoc.mockImplementation(async path => {
+        if (path === 'users/me/private/handicap') {
+            return { exists: () => true, data: () => ({ indexHistory: [{ index: '16.0', date: '2026-12-01' }] }) };
+        }
+        const index = { 'profiles/me': '16.0', 'profiles/partner': '24.0' }[path];
+        return { exists: () => !!index, data: () => ({ handicapIndex: index }) };
+    });
+    document.body.innerHTML = `
+        <input id="oc-course-select" value="Keperra – Old Course (9 holes)">
+        <input id="oc-tee-select" value="White (Men)">
+        <input id="oc-handicap-category" value="men">
+        <span id="oc-dh-value"></span><input id="oc-dh-override">
+        <div id="oncourse-setup"></div><div id="oncourse-hub"></div>
+        <button id="btn-oc-save-whs"></button><div id="oc-locker-room"></div>`;
+    UI.ocCourseSelect = document.getElementById('oc-course-select');
+    UI.ocTeeSelect = document.getElementById('oc-tee-select');
+    UI.btnOcStart = document.createElement('button');
+    document.body.className = '';
+    AppState.liveRoundGroups = [];
+    AppState.currentTrackingMode = 'simple';
+    AppState.activeRoundId = null;
+    signIn('me');
+});
+
+it('uses the offline header index for my preview and start, and the published profile for my partner', async () => {
+    const partner = { uid: 'partner', name: 'Partner', scores: {} };
+    setPlayerHandicapCategory(partner, 'men');
+    AppState.liveRoundGroups = [partner];
+    await snapshot(offline, true);
+    expect(AppState.handicapIndex).toBe('7.0');
+    await updateDhPreview();
+    expect.soft(document.getElementById('oc-dh-value').textContent).toBe('2');
+    await bindStartRound()();
+    expect(AppState.liveRoundGroups).toMatchObject([
+        { uid: 'me', handicapIndex: 7, dailyHandicap: 2 },
+        { uid: 'partner', handicapIndex: 24, dailyHandicap: 10 },
+    ]);
+});
+
+it('gives a new player their first Daily Handicap offline without publishing it', async () => {
+    signIn('new');
+    await snapshot(baseline, true);
+    expect(AppState.handicapIndex).toBe('16.0');
+    await bindStartRound()();
+    expect(AppState.liveRoundGroups[0].dailyHandicap).toBe(6);
+    expect(setDoc).not.toHaveBeenCalled();
+    expect(updateDoc).not.toHaveBeenCalled();
+});
+
+it('restores the next setup after refusal while the started card saves its original scoring', async () => {
+    await snapshot(offline, true);
+    await bindStartRound()();
+    await snapshot(baseline);
+    expect(AppState.handicapIndex).toBe('16.0');
+    await updateDhPreview();
+    expect(document.getElementById('oc-dh-value').textContent).toBe('6');
+    expect(updateDoc).not.toHaveBeenCalled();
+    expect(setDoc).not.toHaveBeenCalled();
+
+    // Four over on SI 4, par elsewhere. DH 2 caps hole one at 7, DH 6 at 8.
+    const scores = { 1: 9, 2: 4, 3: 4, 4: 3, 5: 5, 6: 3, 7: 4, 8: 3, 9: 5 };
+    mutateList('liveRoundGroups', list => { list[0] = { ...list[0], scores }; });
+    document.getElementById('btn-oc-save-whs').click();
+    expect(setDoc).toHaveBeenCalledWith(expect.stringMatching(/^whs_rounds\//), expect.objectContaining({
+        dailyHandicap: 2, totalStableford: 18, adjustedGross: 38,
+    }));
+});
+
+it('does not reuse the local result after sign-out or an account switch', async () => {
+    await snapshot(offline, true);
+    signIn(null);
+    expect(await getPlayerHandicap('me')).toBe(16);
+    signIn('partner');
+    expect(await getPlayerHandicap('partner')).toBe(24);
+    expect(await getPlayerHandicap('me')).toBe(16);
+    signIn('me');
+    expect(await getPlayerHandicap('me')).toBe(16);
+});
+
+it('never takes a viewed partner’s local calculation for either card', async () => {
+    AppState.viewingPlayerId = 'partner';
+    listenToWHSRounds();
+    await snapshot(offline, true);
+    expect(await getPlayerHandicap('partner')).toBe(24);
+    expect(await getPlayerHandicap('me')).toBe(16);
+    // The new account is still looking at the previous session's snapshot.
+    auth.currentUser = AppState.currentUser = { uid: 'partner' };
+    expect(await getPlayerHandicap('partner')).toBe(24);
+});
+
+it('refreshes an open setup on an offline addition and its refusal', async () => {
+    bindCourseSelect();
+    await snapshot(baseline);
+    await updateDhPreview();
+    const preview = document.getElementById('oc-dh-override');
+    expect(preview.value).toBe('6');
+    await snapshot(offline, true);
+    await vi.waitFor(() => expect(preview.value).toBe('2'));
+    await snapshot(baseline);
+    await vi.waitFor(() => expect(preview.value).toBe('6'));
+});
