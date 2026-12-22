@@ -33,8 +33,10 @@ function makeCaches() {
         delete: async (name) => stores.delete(name),
     };
 }
-const response = (body, { ok = true, status = 200, type = 'basic' } = {}) => ({
-    ok, status, type, body, clone() { return { ...this, clone: this.clone }; },
+const response = (body, { ok = true, status = 200, type = 'basic', mime = 'application/json' } = {}) => ({
+    ok, status, type, body,
+    headers: new Headers({ 'content-type': mime }),
+    clone() { return { ...this, clone: this.clone }; },
 });
 function loadWorker(fetchImpl, store = makeCaches()) {
     const listeners = {};
@@ -93,8 +95,8 @@ describe('course files are stale-while-revalidate', () => {
     it('applies to course imagery too', async () => {
         const store = makeCaches();
         const img = 'https://golf.example/courses/imagery/keperra-context.jpg';
-        await get(loadWorker(vi.fn(async () => response('jpg1')), store), img);
-        await get(loadWorker(vi.fn(async () => response('jpg2')), store), img);
+        await get(loadWorker(vi.fn(async () => response('jpg1', { mime: 'image/jpeg' })), store), img);
+        await get(loadWorker(vi.fn(async () => response('jpg2', { mime: 'image/jpeg' })), store), img);
         const res = await get(loadWorker(vi.fn(async () => { throw new TypeError('offline'); }), store), img);
         expect(res.body).toBe('jpg2');
     });

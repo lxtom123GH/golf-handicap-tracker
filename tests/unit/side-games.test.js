@@ -1,9 +1,41 @@
 import { describe, it, expect } from 'vitest';
-import { strokesOnHole, computeSkins, computeMatchPlay, computeNassau } from '../../src/side-games.js';
+import { strokesOnHole, computeSkins, computeMatchPlay, computeNassau, computeBingoBangoBongo } from '../../src/side-games.js';
 
 const SI9 = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 const player = (uid, name, dh, scores) => ({ uid, name, dailyHandicap: dh, scores });
+
+describe('computeBingoBangoBongo (gross)', () => {
+    const group = [player('a', 'Alex', null, {}), player('b', 'Bob', 30, {})];
+
+    it('counts multiple awards before scores are entered and honours tied leaders', () => {
+        const result = computeBingoBangoBongo(group, 3, {
+            1: { bingo: 'a', bango: 'b', bongo: 'a' },
+            3: { bingo: 'b' },
+        }, [3, 1, 2]);
+        expect(result.perPlayer).toEqual({ a: 2, b: 2 });
+        expect(result.leaderUids).toEqual(['a', 'b']);
+        expect(result.log.map(r => r.hole)).toEqual([3, 1, 2]);
+        expect(result.log[1]).toEqual({ hole: 1, bingo: 'a', bango: 'b', bongo: 'a' });
+    });
+
+    it('leaves missing, cleared and unknown awards unclaimed, with no leader at zero', () => {
+        const result = computeBingoBangoBongo(group, 2, { 2: { bingo: null, bongo: 'absent' } });
+        expect(result.perPlayer).toEqual({ a: 0, b: 0 });
+        expect(result.leaderUids).toEqual([]);
+        expect(result.log[1]).toEqual({ hole: 2, bingo: null, bango: null, bongo: null });
+    });
+
+    it.each([9, 18])('counts a sweep of all %i holes in a five-player group', holes => {
+        const players = [...group, { uid: 'c' }, { uid: 'd' }, { uid: 'e' }];
+        const awards = Object.fromEntries(Array.from({ length: 18 }, (_, i) =>
+            [i + 1, { bingo: 'e', bango: 'e', bongo: 'e' }]));
+        const result = computeBingoBangoBongo(players, holes, awards);
+        expect(result.perPlayer).toEqual({ a: 0, b: 0, c: 0, d: 0, e: 3 * holes });
+        expect(result.leaderUids).toEqual(['e']);
+        expect(result.log).toHaveLength(holes);
+    });
+});
 
 describe('strokesOnHole', () => {
     it('allocates like stableford: floor(DH/18) + 1 where SI <= DH%18', () => {

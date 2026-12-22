@@ -15,11 +15,15 @@ import {
     verifyEmulatorEmail,
     writeDocFields,
 } from './helpers/emulator.js';
+import { COURSE_DATA } from '../../src/course-data.js';
 
 const PASSWORD = 'e2e-password-1';
 const INDEX = 18;
 const WEST_COURSE = 'Keperra – West Course (9 holes)';
 const WEST_SCORES = [11, 5, 5, 6, 6, 5, 4, 5, 4];
+
+// #203: the strip shows the tee-sign number of round hole i (0-based).
+const signHole = (course, i) => COURSE_DATA[course]['Blue (Men)'].physicalHoles?.[i] ?? i + 1;
 
 async function register(page, { email, name }) {
     await page.goto('/');
@@ -41,7 +45,7 @@ async function registerApprovedGolfer(page, prefix) {
     return email;
 }
 
-async function startSimpleNine(page, course) {
+async function startSimpleNine(page, course, cupId) {
     await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
     await page.locator('#btn-mode-simple').click();
     await page.locator('#btn-round-9').click();
@@ -49,9 +53,10 @@ async function startSimpleNine(page, course) {
     await page.locator('#oc-tee-select').selectOption('Blue (Men)');
     // PR #17: an automatic Daily Handicap needs an explicit category (GA Jan 2026 §3H p11).
     await page.locator('#oc-handicap-category').selectOption('men');
+    if (cupId) await page.locator('#oc-link-comp').selectOption(cupId);
     await page.locator('#btn-oc-start').click();
     await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('#oc-hole-display')).toHaveText('Hole 1');
+    await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${signHole(course, 0)}`);
 }
 
 async function scoreHole(page, strokes) {
@@ -92,7 +97,7 @@ test('Simple nine-hole round is saved once and its differential appears in histo
     await startSimpleNine(page, WEST_COURSE);
 
     for (let i = 0; i < WEST_SCORES.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${signHole(WEST_COURSE, i)}`);
         await scoreHole(page, WEST_SCORES[i]);
         if (i < WEST_SCORES.length - 1) await page.locator('#btn-oc-next-hole').click();
     }
@@ -117,6 +122,42 @@ test('Simple nine-hole round is saved once and its differential appears in histo
     await expect(row.locator('td').nth(3)).toContainText('10.4');
 });
 
+test('a missing Finish backup and a repeat tap leave one confirmed competition result', async ({ page }) => {
+    test.setTimeout(180_000);
+    const email = await registerApprovedGolfer(page, 'finish-backup');
+    const [golfer] = await findDocs('users', 'email', email);
+    const cupId = 'finish-backup-' + golfer._id;
+    await writeDocFields(`competitions/${cupId}`, {
+        name: 'Finish test cup', ownerId: golfer._id, invitedUIDs: [], visibility: 'public',
+        createdAt: new Date(), rules: [],
+    });
+    await seedHandicapByEmail(email, INDEX);
+    await startSimpleNine(page, WEST_COURSE, cupId);
+    for (let hole = 1; hole <= 9; hole++) {
+        await scoreHole(page, 4);
+        if (hole < 9) await page.locator('#btn-oc-next-hole').click();
+    }
+    await page.locator('#btn-oc-more').click();
+    await page.locator('#btn-oc-finish').click();
+    const save = page.locator('#btn-oc-save-whs');
+    await expect(save).toBeVisible();
+    await save.evaluate(button => {
+        const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
+        Object.defineProperty(window, 'localStorage', { configurable: true, get() {
+            throw new DOMException('Storage unavailable', 'SecurityError');
+        } });
+        try { button.click(); } finally { Object.defineProperty(window, 'localStorage', original); }
+    });
+    const results = () => findDocs('comp_rounds', 'compId', cupId);
+    await expect.poll(async () => (await results()).length).toBe(1);
+    await save.evaluate(button => button.click());
+    await expect.poll(async () => ({
+        results: (await results()).map(row => [row.uid, row.netScore]),
+        message: await page.locator('#locker-room-msg').textContent(),
+    })).toEqual({ results: [[golfer._id, 36]], message: expect.stringMatching(/saved to the cloud/i) });
+    await expect(page.locator('#locker-room-err')).toContainText(/local backup.*unavailable/i);
+});
+
 test('Simple nine-hole round keeps offline strokes and syncs one complete round after reconnect', async ({ page, context }) => {
     test.setTimeout(240_000);
     const email = await registerApprovedGolfer(page, 'golden-offline');
@@ -126,7 +167,7 @@ test('Simple nine-hole round keeps offline strokes and syncs one complete round 
     await startSimpleNine(page, course);
 
     for (let i = 0; i < scores.length; i++) {
-        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${i + 1}`);
+        await expect(page.locator('#oc-hole-display')).toHaveText(`Hole ${signHole(course, i)}`);
         if (i === 3) await context.setOffline(true);
         await scoreHole(page, scores[i]);
         if (i === 3) {

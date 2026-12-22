@@ -156,6 +156,24 @@ describe('Play again card', () => {
         expect(h.UI.ocLinkComp.value).toBe('');
     });
 
+    it('keeps each replayed player’s scores and stats independent', async () => {
+        remember({ players: [
+            { uid: 'friend1', name: 'Jo' },
+            { uid: 'guest_sam', name: 'Sam', isGuest: true },
+        ] });
+        h.UI.ocPlayerSelect.dataset.ready = '1';
+        const m = await freshModule();
+        m.initQuickStart();
+        document.getElementById('btn-oc-play-again').click();
+        await settle();
+
+        const players = h.AppState.liveRoundGroups;
+        expect(players.map(p => p.uid)).toEqual(['me', 'friend1', 'guest_sam']);
+        for (const field of ['scores', 'simpleStats', 'compStats']) {
+            expect(new Set(players.map(p => p[field])).size).toBe(players.length);
+        }
+    });
+
     it('drops a guest who has since been deleted', async () => {
         remember();
         document.querySelector('option[value="guest_sam"]').remove();
