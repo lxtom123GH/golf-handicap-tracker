@@ -70,9 +70,9 @@ The compact scorer, stepper controls, FW/GIR toggles, More menu and full-screen 
 
 ### Navigation, visibility and layering
 
-Visibility belongs to `AppState`, `body[data-active-tab]` and the existing `hidden` class. Do not introduce `.style.display` for screen navigation or new `!important` declarations. Keep the sanctioned role/pressed-state exceptions in `AGENTS.md` separate from navigation.
+Visibility belongs to `AppState`, `body[data-active-tab]` and the existing `hidden` class. Do not introduce `.style.display` for screen navigation or new `!important` declarations. Keep the sanctioned role/pressed-state exceptions in [AGENTS.md](../AGENTS.md) separate from navigation.
 
-The layer-map comment at the start of `style.css` documents the existing hierarchy: ordinary content 10–50, progress/subnav 99, active round 500, floating actions 1001, wizard layers 2000–2001, modal overlays 9999, initialisation cloak 10001 and main navigation 99999. Treat these as current implementation facts; check actual overlap before adding another layer.
+The layer-map comment at the start of [the stylesheet](../src/style.css) documents the existing hierarchy: ordinary content 10–50, progress/subnav 99, active round 500, floating actions 1001, wizard layers 2000–2001, modal overlays 9999, initialisation cloak 10001 and main navigation 99999. Treat these as current implementation facts; check actual overlap before adding another layer.
 
 ## Inventory and scope
 
@@ -89,7 +89,7 @@ Do not claim that moving only the common CSS values removes all inline styling o
 
 Screenshots are generated from the production-mode local build with demo emulators, invented users/rounds and a test-only synthetic course catalogue. No real account, GPS position, live site or preview is used. Both 412×839 and 375×667 Chromium phone profiles are covered; the latter is not Safari/iOS validation. The test build uses a fixed synthetic build label. The local emulator warning remains visible; no screenshot region is masked. No app layout is changed to make the screenshots look better.
 
-The [100-capture screen census](style-screen-census.json) records each path, dimensions and SHA-256. Both complete persona journeys passed in 5.4 minutes. The full unit suite passed 139 files / 1,343 tests; these checks do not constitute an accessibility pass. Four admitted roles cover every visible top-level tab; a fifth account covers pending/approval recovery. Login/register, history actions, past-round entry, nine-hole setup/scoring, More, finish/save and post-round states are included. This is not every possible dialog/data permutation.
+The [100-capture screen census](style-screen-census.json) records paths relative to the generated `style-evidence/` directory, dimensions and SHA-256. Only the twelve selected images below are committed in [the screenshot directory](screenshots/style-guide/). Both complete persona journeys passed in 5.4 minutes. The full unit suite passed 139 files / 1,343 tests; these checks do not constitute an accessibility pass. Four admitted roles cover every visible top-level tab; a fifth account covers pending/approval recovery. Login/register, history actions, past-round entry, nine-hole setup/scoring, More, finish/save and post-round states are included. This is not every possible dialog/data permutation.
 
 The twelve selected screenshots below were visually inspected; full-page captures retain fixed navigation at its viewport position. All course names, rounds and mapped geometry in these fixtures are invented. The safety assertion rejects real-club names before every capture.
 
@@ -102,7 +102,7 @@ The twelve selected screenshots below were visually inspected; full-page capture
 | Scoring | ![Scoring, 412 px](screenshots/style-guide/phone/new-player-hole-one-scored.png) | ![Scoring, 375 px](screenshots/style-guide/iphone-se/new-player-hole-one-scored.png) |
 | Settings | ![Settings, 412 px](screenshots/style-guide/phone/player-b-tab-settings.png) | ![Settings, 375 px](screenshots/style-guide/iphone-se/player-b-tab-settings.png) |
 
-Reproduce through these commands (Node and Java supported by the locked Firebase tools must be installed):
+Run these commands from the repository root with Node and Java versions supported by the locked Firebase tools.
 
 ```sh
 npm ci
@@ -110,14 +110,12 @@ npx playwright install chromium
 node scripts/run-e2e-isolated.mjs --config playwright.visual.config.js
 ```
 
-The harness resolves `axe-core/axe.min.js` from locked `axe-core` 4.13.0; no `AXE_CORE_PATH` or private script is needed. Playwright installs its locked Chromium revision. `GOLDEN_CHROME_EXECUTABLE` optionally selects a local browser, changing the rendering environment. Output is written to `style-evidence/phone` and `style-evidence/iphone-se`; use a fresh output directory for each run.
+The harness resolves `axe-core/axe.min.js` from locked `axe-core` 4.13.0; no `AXE_CORE_PATH` or private script is needed. Playwright installs its locked Chromium revision. `GOLDEN_CHROME_EXECUTABLE` optionally selects a local browser, changing the rendering environment. Each run clears and recreates `style-evidence/phone` and `style-evidence/iphone-se`. Move the entire `style-evidence/` directory to a separate location before starting a second run.
 
-Compare two complete runs with `node tests/visual/compare-results.mjs BEFORE AFTER OUTPUT.json`. Both roots must contain the 100 PNG paths defined in `tests/visual/capture-contract.mjs`, each with its matching `-styles.json`, plus each profile's `capture-complete.json` marker listing the full journey. Every style capture on both sides must parse as a nonempty array. Empty, invalid, missing, extra, unpaired and unfinished captures fail. The contract's paths match the historical ledger, but completion markers are produced by the current harness; older runs without them must be recaptured. Run `node tests/visual/compare-selfcheck.mjs` to check equality and rejection behavior through the same subprocess probes used by the unit suite.
+Compare two complete runs with `node tests/visual/compare-results.mjs BEFORE AFTER OUTPUT.json`. Replace `BEFORE` and `AFTER` with the two capture roots and `OUTPUT.json` with a file path in an existing directory. Both roots must contain the 100 PNG paths defined in `tests/visual/capture-contract.mjs`, each with its matching `-styles.json`, plus each profile's `capture-complete.json` marker listing the full journey. Every style capture on both sides must parse as a nonempty array. Empty, invalid, missing, extra, unpaired and unfinished captures fail. The contract's paths match the historical ledger, but completion markers are produced by the current harness; older runs without them must be recaptured. Run `node tests/visual/compare-selfcheck.mjs` to check equality and rejection behavior through the same subprocess probes used by the unit suite.
 
 The configuration retains the demo-only network guards. The test-only Vite config replaces the course catalogue, mapped-course labels and overlay geometry, never the normal production configuration. Historic cards are 26 invented eighteen-hole records, seeded while the app is unloaded; the journey separately saves a nine-hole round. Fixed demo-only Auth IDs keep admin row ordering reproducible. That identity bootstrap intercepts signup to seed a fixture and return an emulator sign-in response, so this is not an Auth signup-conformance test. Verification and admission UI still run. Captures bring the page to the foreground and start at scroll origin, with no masks or changed application styles. For a populated visible handicap chart, the harness waits for plotted blue pixels and consecutive equal canvas images; it reads rather than replaces or redraws the chart.
 
 ## Follow-on token consolidation
 
-A separate independent branch proposes exact-value aliases for two gaps (8px/10px), two radii (8px/12px) and three recurring text sizes (0.85/0.9/1rem). Numeric names deliberately describe the existing values without inventing new semantic roles. No new palette, dimensions, selectors, layout rules, visibility rules or product behaviour are proposed.
-
-Acceptance must include: expanding the new aliases reproduces the original stylesheet byte for byte; before/after computed-style and screenshot comparisons over the same synthetic screen census; unit checks; and a clear account of any differences. Do not fold accessibility redesigns or other pending branch changes into a zero-visual-change claim.
+[The consolidation review](reviews/task017-token-consolidation.md) documents the seven exact-value aliases now in `src/style.css`. The [15 October comparison](reviews/task017-15oct.md) records the baseline and candidate runs, including the screenshot and computed-style checks.

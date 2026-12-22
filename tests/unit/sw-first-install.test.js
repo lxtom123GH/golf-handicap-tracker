@@ -12,6 +12,7 @@ function worker({ unavailable = null, manifest = assets, manifestType = 'basic',
         if (path === unavailable) throw new Error('offline asset');
         return { ok: true, type: path === '/offline-shell.json' ? manifestType : 'basic',
             headers: new Headers({ 'Content-Type': path === fallback || path === '/' ? 'text/html'
+                : path.endsWith('.json') ? 'application/json'
                 : path.endsWith('.css') ? 'text/css' : 'text/javascript; charset=utf-8' }),
             json: async () => manifest, clone() { return this; }, path };
     });
@@ -97,7 +98,8 @@ describe('first installation prepares the actual offline boot', () => {
     it.each(['/assets/index-test.js', '/assets/index-test.css'])(
         'serves public build asset %s despite the module request Origin variant', async path => {
             const w = worker();
-            const cached = { path, cached: true };
+            const cached = { path, ok: true, type: 'basic',
+                headers: new Headers({ 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }) };
             w.caches.match = vi.fn(async (_req, options) => options?.ignoreVary ? cached : undefined);
             expect(await w.request(path)).toBe(cached);
             expect(w.fetch).not.toHaveBeenCalled();

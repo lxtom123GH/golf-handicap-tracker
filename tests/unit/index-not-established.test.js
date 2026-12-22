@@ -288,7 +288,7 @@ describe('a declared starting index survives the next rounds snapshot', () => {
         vi.resetModules();
         const fsMod = await import('firebase/firestore');
         let cb = null;
-        fsMod.onSnapshot.mockImplementation((_q, onNext) => { cb = onNext; return () => { }; });
+        fsMod.onSnapshot.mockImplementation((_q, _options, onNext) => { cb = onNext; return () => { }; });
         fsMod.getDoc.mockImplementation(async () => ({ exists: () => !!profile, data: () => profile || {} }));
         const { AppState } = await import('../../src/state.js');
         AppState.currentUser = { uid: 'u1' };
@@ -296,7 +296,7 @@ describe('a declared starting index survives the next rounds snapshot', () => {
         await import('../../src/ui.js');
         const whs = await import('../../src/whs.js');
         whs.listenToWHSRounds();
-        await cb({ forEach: (fn) => rounds.forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
+        await cb({ metadata: { hasPendingWrites: false, fromCache: false }, forEach: (fn) => rounds.forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
         await new Promise(r => setTimeout(r, 10));
         return AppState;
     }
@@ -370,7 +370,7 @@ describe('a declared starting index survives the next rounds snapshot', () => {
         vi.resetModules();
         const fsMod = await import('firebase/firestore');
         let cb = null;
-        fsMod.onSnapshot.mockImplementation((_q, onNext) => { cb = onNext; return () => { }; });
+        fsMod.onSnapshot.mockImplementation((_q, _options, onNext) => { cb = onNext; return () => { }; });
         fsMod.getDoc.mockImplementation(async () => { throw new Error('unavailable'); });
         const { AppState } = await import('../../src/state.js');
         AppState.currentUser = { uid: 'u1' };
@@ -378,7 +378,7 @@ describe('a declared starting index survives the next rounds snapshot', () => {
         await import('../../src/ui.js');
         const whs = await import('../../src/whs.js');
         whs.listenToWHSRounds();
-        await cb({ forEach: (fn) => [r18(90), r18(91)].forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
+        await cb({ metadata: { hasPendingWrites: false, fromCache: false }, forEach: (fn) => [r18(90), r18(91)].forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
         await new Promise(r => setTimeout(r, 10));
         expect(document.getElementById('btn-set-start-index').classList.contains('hidden')).toBe(true);
         window.prompt = vi.fn(() => '25.0');
@@ -412,7 +412,7 @@ describe('a declared starting index survives the next rounds snapshot', () => {
         lastSetDoc = null;
         const fsMod = await import('firebase/firestore');
         let cb = null;
-        fsMod.onSnapshot.mockImplementation((_q, onNext) => { cb = onNext; return () => { }; });
+        fsMod.onSnapshot.mockImplementation((_q, _options, onNext) => { cb = onNext; return () => { }; });
         let release;
         const gate = new Promise(r => { release = r; });
         fsMod.getDoc.mockImplementation(async () => { await gate; return { exists: () => false, data: () => ({}) }; });
@@ -425,7 +425,7 @@ describe('a declared starting index survives the next rounds snapshot', () => {
         const whs = await import('../../src/whs.js');
         whs.listenToWHSRounds();
         const rounds = [r18(90), r18(91), r18(92)].map(r => ({ ...r, uid: 'u2' }));
-        const pending = cb({ forEach: (fn) => rounds.forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
+        const pending = cb({ metadata: { hasPendingWrites: false, fromCache: false }, forEach: (fn) => rounds.forEach((r, i) => fn({ id: `r${i}`, data: () => r })) });
         // The coach switches back to their own dashboard before the read lands.
         AppState.viewingPlayerId = 'u1';
         release();
