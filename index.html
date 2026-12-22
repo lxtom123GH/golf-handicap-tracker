@@ -67,9 +67,9 @@
     </div>
 
     <!-- Authentication Overlay -->
-    <div id="auth-overlay" class="auth-overlay">
+    <div id="auth-overlay" class="auth-overlay" role="main">
         <div class="auth-card card">
-            <h2>Welcome to Golf Tracker</h2>
+            <h1>Welcome to Golf Tracker</h1>
             <p>Log in to track your rounds, handicap and practice.</p>
             <div id="auth-error" class="error-text hidden" role="alert"></div>
 
@@ -181,7 +181,7 @@
     </div>
 
 
-    <div class="app-container hidden" id="main-app">
+    <main class="app-container hidden" id="main-app">
 
         <!-- Top Status Bar -->
         <div class="player-management-bar"
@@ -628,7 +628,7 @@
 
             <!-- Setup Screen -->
             <div id="oncourse-setup" class="card">
-                <h2 style="margin-bottom:20px;">⛳ Start New Round</h2>
+                <h1 style="margin-bottom:20px;">⛳ Start New Round</h1>
 
                 <!-- Quick start reuses a saved round setup when it remains available. -->
                 <div id="oc-quick-start" class="oc-quick-start hidden" aria-labelledby="oc-quick-start-title">
@@ -644,12 +644,12 @@
                 </div>
 
                 <!-- Tracking Mode Toggle -->
-                <div
+                <div role="group" aria-label="Tracking mode"
                     style="display:flex; gap:8px; margin-bottom:20px; background:#f1f5f9; border-radius:10px; padding:4px;">
-                    <button type="button" id="btn-mode-simple" class="oc-mode-btn active"
+                    <button type="button" id="btn-mode-simple" class="oc-mode-btn active" aria-pressed="true"
                         style="flex:1; padding:10px; border:none; border-radius:8px; background:white; font-weight:600; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,0.1);">📋
                         Simple</button>
-                    <button type="button" id="btn-mode-detailed" class="oc-mode-btn"
+                    <button type="button" id="btn-mode-detailed" class="oc-mode-btn" aria-pressed="false"
                         style="flex:1; padding:10px; border:none; border-radius:8px; background:transparent; font-weight:600; cursor:pointer; color:#475569;">🎯
                         Detailed</button>
                 </div>
@@ -662,11 +662,11 @@
                 </div>
 
                 <!-- Round Type (9h / 18h) -->
-                <div style="display:flex; gap:8px; margin-bottom:20px;">
-                    <button type="button" id="btn-round-9" class="oc-roundtype-btn active"
+                <div role="group" aria-label="Round length" style="display:flex; gap:8px; margin-bottom:20px;">
+                    <button type="button" id="btn-round-9" class="oc-roundtype-btn active" aria-pressed="true"
                         style="flex:1; padding:12px; border:2px solid var(--primary-color); border-radius:8px; background:var(--primary-color); color:white; font-weight:700; cursor:pointer;">9
                         Holes</button>
-                    <button type="button" id="btn-round-18" class="oc-roundtype-btn"
+                    <button type="button" id="btn-round-18" class="oc-roundtype-btn" aria-pressed="false"
                         style="flex:1; padding:12px; border:2px solid #cbd5e1; border-radius:8px; background:white; font-weight:700; cursor:pointer; color:#64748b;">18
                         Holes</button>
                 </div>
@@ -1540,14 +1540,14 @@
                 <div class="dashboard-grid"
                     style="gap:15px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                     <div>
-                        <h4 style="margin-bottom:10px;">Woods & Driver</h4>
+                        <h3>Woods & Driver</h3>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="driver" data-val="Driver" checked> Driver</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="woods" data-val="3 Wood" checked> 3&nbsp;Wood</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="woods" data-val="Short Woods"> Short&nbsp;Woods (7w, 9w)</label>
                     </div>
 
                     <div>
-                        <h4 style="margin-bottom:10px;">Irons</h4>
+                        <h3>Irons</h3>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="irons" data-val="Driving Iron"> Driving&nbsp;Iron</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="irons" data-val="Long Irons" checked> Long (5i, 6i)</label>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="irons" data-val="Mid Irons" checked> Mid (7i, 8i)</label>
@@ -1555,7 +1555,7 @@
                     </div>
 
                     <div>
-                        <h4 style="margin-bottom:10px;">Wedges</h4>
+                        <h3>Wedges</h3>
                         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
                             <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="wedges" data-val="45°"> 45°</label>
                             <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="wedges" data-val="50°"> 50°</label>
@@ -1568,7 +1568,7 @@
                     </div>
 
                     <div>
-                        <h4 style="margin-bottom:10px;">Putter</h4>
+                        <h3>Putter</h3>
                         <label class="bag-row"><input type="checkbox" class="bag-check" data-cat="putter" data-val="Standard" checked> Putter</label>
                     </div>
                 </div>
@@ -1808,10 +1808,10 @@
             <div class="dashboard-grid">
 
                 <!-- This modal is opened from On Course and portalled to body to avoid transformed-container positioning. -->
-                <div class="modal-overlay hidden" id="add-round-container" role="dialog" aria-modal="true" aria-labelledby="log-round-title">
+                <dialog class="modal-overlay hidden" id="add-round-container" aria-labelledby="log-round-title">
                   <div class="modal-content" style="max-width:640px; max-height:90vh; overflow-y:auto;">
                     <div class="modal-header">
-                      <h3 id="log-round-title" style="margin:0;">⛳ Log a past round</h3>
+                      <h2 id="log-round-title" style="margin:0;">⛳ Log a past round</h2>
                       <button type="button" id="btn-close-log-round" class="btn btn-secondary btn-sm" style="width:auto; margin:0;" aria-label="Close">✕</button>
                     </div>
                     <div class="modal-body">
@@ -1892,8 +1892,7 @@
                         <div id="mode-hole-by-hole" class="mode-container">
                             <p style="font-size: 0.85rem; color: #64748b; margin-bottom: 10px;">Enter your gross
                                 strokes. Daily Handicap and Stroke Index applies.</p>
-                            <div id="hole-grid-container"
-                                style="display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; margin-bottom: 15px;">
+                            <div id="hole-grid-container">
                                 <!-- Hole inputs injected by JS -->
                             </div>
                             <div
@@ -1957,7 +1956,7 @@
                     </form>
                     </div>
                   </div>
-                </div>
+                </dialog>
 
                 <!-- Read Only Warning -->
                 <section class="card add-round-section hidden" id="readonly-warning-container"
@@ -1985,7 +1984,7 @@
                                 <th>Course</th>
                                 <th>Score</th>
                                 <th>Diff</th>
-                                <th class="col-action" aria-label="Actions"></th>
+                                <th class="col-action"><span class="visually-hidden">Actions</span></th>
                             </tr>
                         </thead>
                         <tbody id="history-tbody">
@@ -2984,6 +2983,7 @@
             </div>
             <footer><span><span id="big-mode">fixed</span> · Tap anywhere to close</span><button type="button">Back</button></footer>
         </div>
+    </main>
         <script type="module" src="/src/app-v4.js"></script>
         <script type="module">
             if ('serviceWorker' in navigator) {

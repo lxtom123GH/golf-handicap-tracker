@@ -10,6 +10,7 @@
 // hidden — 10+ rounds is when the numbers start meaning something.
 
 import { db, auth } from './firebase-config.js';
+import { scrollBehavior } from './motion.js';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { AppState } from './state.js';
 import { escapeHtml } from './escape.js';
@@ -225,7 +226,7 @@ export function initStrategy() {
         manageBtn.addEventListener('click', () => {
             document.querySelector('.tab-btn[data-target="tab-insights"]')?.click();
             setTimeout(() => document.getElementById('strategy-section')
-                ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+                ?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }), 0);
         });
     }
 

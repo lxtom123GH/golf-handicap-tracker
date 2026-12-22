@@ -486,7 +486,8 @@ describe('F-10 strategy periods run on the player\'s day', () => {
         expect(lastUpdateDoc.data.strategyPeriods[0].end).toBe('2026-09-11');
     });
 
-    it('scrolls to Strategy Periods after the tab switch handler completes', async () => {
+    it.each([[false, 'smooth'], [true, 'instant']])('scrolls to Strategy Periods after the tab switch (reduced motion %s)', async (reduce, behavior) => {
+        vi.stubGlobal('matchMedia', query => ({ matches: reduce && query === '(prefers-reduced-motion: reduce)' }));
         const { initStrategy } = await import('../../src/strategy.js');
         const section = document.getElementById('strategy-section');
         const tab = document.querySelector('.tab-btn');
@@ -504,8 +505,9 @@ describe('F-10 strategy periods run on the player\'s day', () => {
         expect(section.scrollIntoView).not.toHaveBeenCalled();
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(order).toEqual(['tab']);
-        expect(section.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+        expect(section.scrollIntoView).toHaveBeenCalledWith({ behavior, block: 'start' });
     });
+    afterEach(() => vi.unstubAllGlobals());
 });
 
 // --------------------------------------------------------------------------
@@ -642,7 +644,7 @@ describe('F-8 the Log a past round form hands the Date Played to addRound', () =
         expect(firestore.onSnapshot).toHaveBeenCalledTimes(1);
     });
 
-    it('restores a coach viewing a student when the logger is cancelled', async () => {
+    it.each(['close', 'cancel'])('restores a coach viewing a student on logger %s', async (method) => {
         document.getElementById('add-round-container').classList.add('hidden');
         const onCourseButton = document.createElement('button');
         onCourseButton.id = 'btn-oc-log-past-round';
@@ -672,7 +674,8 @@ describe('F-8 the Log a past round form hands the Date Played to addRound', () =
 
         bindWHSForm();
         onCourseButton.click();
-        closeButton.click();
+        if (method === 'close') closeButton.click();
+        else UI.addRoundContainer.dispatchEvent(new Event('cancel', { cancelable: true }));
 
         expect(AppState.viewingPlayerId).toBe('student');
         expect(playerSelect.value).toBe('student');
