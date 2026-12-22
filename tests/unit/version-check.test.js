@@ -62,6 +62,14 @@ function blockStorage() {
 }
 
 describe('F-17 the version check does not reload while offline', () => {
+    it('records the first build without navigating away during service worker registration', async () => {
+        vi.resetModules();
+        await import('../../src/app-v4.js');
+
+        expect(localStorage.getItem('app_version')).toBeTruthy();
+        expect(reloadSpy).not.toHaveBeenCalled();
+    });
+
     it('reloads once at boot when the stored version is stale', async () => {
         localStorage.setItem('app_version', 'v0.0.0-old');
         vi.resetModules();
