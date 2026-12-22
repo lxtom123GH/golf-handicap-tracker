@@ -128,9 +128,23 @@ export function bindCoachDashboard() {
     const playerView = document.getElementById('coach-player-view');
     const rosterSection = rosterEl?.parentElement;
 
+    const noteInput = document.getElementById('coach-note-input');
+    const drillName = document.getElementById('coach-drill-assign-name');
+    const drillNotes = document.getElementById('coach-drill-assign-notes');
+    const drillMessage = document.getElementById('assign-drill-msg');
+    const draftFields = [noteInput, drillName, drillNotes].filter(Boolean);
+    const playerName = () => document.getElementById('coach-view-name').textContent || _coachViewUid;
+    let viewVersion = 0;
+
     const btnBack = document.getElementById('btn-coach-back');
     if (btnBack) {
         btnBack.addEventListener('click', () => {
+            if (draftFields.some(field => field.value.trim()) &&
+                !window.confirm('Leave this player and clear the form? Unsent changes will be lost. '
+                    + 'Leaving won’t cancel notes or drills already submitted.')) return;
+            for (const field of draftFields) field.value = '';
+            if (drillMessage) drillMessage.textContent = '';
+            viewVersion++;
             playerView?.classList.add('hidden');
             rosterSection?.classList.remove('hidden');
             _coachViewUid = null;
@@ -148,14 +162,24 @@ export function bindCoachDashboard() {
     if (btnSaveNote) {
         btnSaveNote.addEventListener('click', async () => {
             if (!_coachViewUid) return;
-            const text = document.getElementById('coach-note-input')?.value.trim();
+            const submittedView = viewVersion;
+            const text = noteInput?.value.trim();
             if (!text) return;
-            await addDoc(collection(db, 'users', _coachViewUid, 'coachNotes'), {
-                coachUid: AppState.currentUser.uid,
-                text,
-                createdAt: serverTimestamp()
-            });
-            document.getElementById('coach-note-input').value = '';
+            const player = playerName();
+            try {
+                await addDoc(collection(db, 'users', _coachViewUid, 'coachNotes'), {
+                    coachUid: AppState.currentUser.uid,
+                    text,
+                    createdAt: serverTimestamp()
+                });
+            } catch (e) {
+                const error = userErrorMessage(e);
+                const showText = viewVersion !== submittedView || noteInput.value.trim() !== text;
+                alert(`Could not save the note for ${player}. ${error}${showText ? '\n\n' + text : ''}`);
+                return;
+            }
+            if (viewVersion !== submittedView) return;
+            if (noteInput.value.trim() === text) noteInput.value = '';
             loadCoachNotes(_coachViewUid);
         });
     }
@@ -164,10 +188,11 @@ export function bindCoachDashboard() {
     if (btnAssign) {
         btnAssign.addEventListener('click', async () => {
             if (!_coachViewUid) return;
-            const name = document.getElementById('coach-drill-assign-name')?.value.trim();
-            const notes = document.getElementById('coach-drill-assign-notes')?.value.trim();
+            const submittedView = viewVersion;
+            const name = drillName?.value.trim();
+            const notes = drillNotes?.value.trim();
             if (!name) return;
-            const msgEl = document.getElementById('assign-drill-msg');
+            const player = playerName();
             try {
                 await addDoc(collection(db, 'users', _coachViewUid, 'assignedDrills'), {
                     drillName: name,
@@ -176,11 +201,18 @@ export function bindCoachDashboard() {
                     assignedAt: serverTimestamp(),
                     completed: false
                 });
-                if (msgEl) { msgEl.textContent = '📌 Drill assigned!'; msgEl.style.color = '#10b981'; }
-                document.getElementById('coach-drill-assign-name').value = '';
-                document.getElementById('coach-drill-assign-notes').value = '';
+                if (viewVersion !== submittedView) return;
+                if (drillMessage) { drillMessage.textContent = '📌 Drill assigned!'; drillMessage.style.color = '#10b981'; }
+                if (drillName.value.trim() === name && drillNotes?.value.trim() === notes) {
+                    drillName.value = '';
+                    if (drillNotes) drillNotes.value = '';
+                }
             } catch (e) {
-                if (msgEl) { msgEl.textContent = userErrorMessage(e, 'Could not assign the drill. Keep your notes here and try again.'); msgEl.style.color = '#ef4444'; }
+                if (viewVersion !== submittedView || drillName.value.trim() !== name || drillNotes?.value.trim() !== notes) {
+                    alert(`Could not assign the drill to ${player}. ${userErrorMessage(e)}\n\n${name}\n${notes || ''}`);
+                    return;
+                }
+                if (drillMessage) { drillMessage.textContent = userErrorMessage(e, 'Could not assign the drill. Keep your notes here and try again.'); drillMessage.style.color = '#ef4444'; }
             }
         });
     }
@@ -323,6 +355,7 @@ export function bindCoachDashboard() {
     }
 
     async function loadCoachPlayerView(athlete) {
+        viewVersion++;
         _coachViewUid = athlete.uid;
         rosterSection?.classList.add('hidden');
         playerView?.classList.remove('hidden');
@@ -439,6 +472,8 @@ async function loadDrillImpact(athleteUid) {
                 line.style.cssText = 'color:#475569; margin-top:4px;';
                 if (impact) {
                     const fmt = (b, a, lowerBetter) => {
+                        if (b == null && a == null) return 'Not recorded';
+                        if (b == null || a == null) return `${b ?? 'Not recorded'} → ${a ?? 'Not recorded'}`;
                         const better = lowerBetter ? a < b : a > b;
                         return `${safeNum(b)} → <strong style="color:${better ? '#10b981' : '#ef4444'}">${safeNum(a)}</strong>`;
                     };
