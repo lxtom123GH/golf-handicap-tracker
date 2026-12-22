@@ -215,6 +215,35 @@ describe('approving a card', () => {
     });
 });
 
+describe('after tapping Approve', () => {
+    const flush = () => new Promise(r => setTimeout(r, 0));
+    async function mountOneCard() {
+        document.body.innerHTML = '<section id="pending-cards" class="hidden"><div id="pending-cards-list"></div></section>';
+        getDocsMock.mockResolvedValueOnce({ docs: [{
+            id: 'pending-1',
+            data: () => ({ playerUid: ME, markerUid: MARKER, markerName: 'Alex', status: PENDING, ...round() }),
+        }] });
+        await renderPendingCards();
+        return document.querySelector('#pending-cards-list button');
+    }
+
+    it('clears the approved card even when the list cannot be read again', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        try {
+            const yes = await mountOneCard();
+            getDocsMock.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 'unavailable' }));
+            yes.click();
+            await vi.waitFor(() => expect(getDocsMock).toHaveBeenCalledTimes(2));
+            await flush();
+            const list = document.getElementById('pending-cards-list');
+            expect(list.textContent).not.toMatch(/waiting to sync/i);
+            expect(list.querySelectorAll('button')).toHaveLength(0);
+            expect(document.getElementById('pending-cards').classList.contains('hidden')).toBe(true);
+        } finally { warn.mockRestore(); }
+    });
+
+});
+
 describe('declining and clearing', () => {
     it('declining marks the card without writing a round', async () => {
         await decline('pending-1');

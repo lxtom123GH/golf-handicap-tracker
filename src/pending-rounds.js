@@ -188,7 +188,13 @@ export async function renderPendingCards() {
             // Firestore persists one batch locally before cloud confirmation; the
             // player can leave this screen without waiting for the server.
             yes.textContent = 'Waiting to sync…';
-            void approve(c).then(() => renderPendingCards()).catch(err => {
+            void approve(c).then(() => {
+                // The refresh keeps old rows if the list cannot be read, so
+                // clear the approved card first.
+                row.remove();
+                if (!list.children.length) panel.classList.add('hidden');
+                return renderPendingCards();
+            }).catch(err => {
                 console.error('[Pending] approve failed:', err);
                 yes.disabled = no.disabled = false;
                 yes.textContent = 'Approve';
