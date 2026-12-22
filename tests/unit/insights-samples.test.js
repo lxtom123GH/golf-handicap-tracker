@@ -37,14 +37,19 @@ describe('putts tagged for line, read or both', () => {
         [1, 5, null],
         [5, 1, null],
         [2, 4, null],
-        [3, 3, 'stroke'],
-    ])('shows percentages for %i line and %i read tags but needs three of each for advice', (lines, reads, verdict) => {
+        [3, 3, null],
+        [5, 5, null],
+        [6, 2, null],
+        [2, 6, null],
+        [6, 3, 'stroke'],
+        [3, 6, 'stroke'],
+    ])('shows percentages for %i line and %i read tags but needs three of each and six of one for advice', (lines, reads, verdict) => {
         const shots = [
             ...Array(lines).fill({ ...line, puttLine: 'Off Line' }),
             ...Array(reads).fill(read),
         ];
         expect(computePuttDiagnostics(shots)).toEqual({
-            taps: 6, onLinePct: 0, goodReadPct: 100, verdict,
+            taps: lines + reads, onLinePct: 0, goodReadPct: 100, verdict,
         });
     });
 

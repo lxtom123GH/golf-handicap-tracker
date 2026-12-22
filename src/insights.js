@@ -179,8 +179,8 @@ export function computeRoutineImpact(shots) {
  *   puttLine or puttRead tap participate.
  * @returns {null|{taps:number, onLinePct:number|null, goodReadPct:number|null,
  *   verdict:string|null}} null under 6 tagged putts (too noisy to speak).
- *   verdict names the weaker skill when each skill has at least 3 observations
- *   and the gap is ≥15 points.
+ *   verdict names the weaker skill when each skill has at least 3 observations,
+ *   at least one has 6 or more, and the gap is ≥15 points.
  */
 export function computePuttDiagnostics(shots) {
     let taps = 0, lineN = 0, lineOn = 0, readN = 0, readGood = 0;
@@ -194,7 +194,7 @@ export function computePuttDiagnostics(shots) {
     const onLinePct = lineN ? Math.round((lineOn / lineN) * 100) : null;
     const goodReadPct = readN ? Math.round((readGood / readN) * 100) : null;
     let verdict = null;
-    if (lineN >= 3 && readN >= 3) {
+    if (lineN >= 3 && readN >= 3 && Math.max(lineN, readN) >= 6) {
         if (goodReadPct - onLinePct >= 15) verdict = 'stroke';
         else if (onLinePct - goodReadPct >= 15) verdict = 'read';
     }
