@@ -428,7 +428,12 @@ export function listenToWHSRounds() {
 
     const viewer = AppState.currentUser;
     const viewed = AppState.viewingPlayerId;
-    if (_lastCalculated?.uid !== viewed || _lastCalculated?.viewer !== viewer) _lastCalculated = null;
+    if (_lastCalculated?.uid !== viewed) {
+        _lastCalculated = null;
+        // The next calculation can match the previous header but replace
+        // a profile-only preview after switching back to our own record.
+        AppState.handicapRoundsCacheOnly = null;
+    }
     if (viewed === null) {
         AppState.currentRounds = [];
         return;

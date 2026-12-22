@@ -41,7 +41,7 @@ function signIn(uid) {
     listenToWHSRounds();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     vi.clearAllMocks();
     getDoc.mockImplementation(async path => {
         if (path === 'users/me/private/handicap') {
@@ -65,6 +65,7 @@ beforeEach(() => {
     AppState.currentTrackingMode = 'simple';
     AppState.activeRoundId = null;
     signIn('me');
+    await vi.dynamicImportSettled();
 });
 
 it('uses the offline header index for my preview and start, and the published profile for my partner', async () => {
@@ -113,6 +114,8 @@ it('restores the next setup after refusal while the started card saves its origi
 
 it('does not reuse the local result after sign-out or an account switch', async () => {
     await snapshot(offline, true);
+    auth.currentUser = null; // Firebase signed out before the app's listener ran.
+    expect(await getPlayerHandicap('me')).toBe(16);
     signIn(null);
     expect(await getPlayerHandicap('me')).toBe(16);
     signIn('partner');
@@ -128,6 +131,11 @@ it('never takes a viewed partner’s local calculation for either card', async (
     await snapshot(offline, true);
     expect(await getPlayerHandicap('partner')).toBe(24);
     expect(await getPlayerHandicap('me')).toBe(16);
+    AppState.viewingPlayerId = 'me'; // before the listener rebinds
+    expect(await getPlayerHandicap('me')).toBe(16);
+    AppState.viewingPlayerId = 'partner';
+    auth.currentUser = { uid: 'partner' };
+    expect(await getPlayerHandicap('partner')).toBe(24);
     // The new account is still looking at the previous session's snapshot.
     auth.currentUser = AppState.currentUser = { uid: 'partner' };
     expect(await getPlayerHandicap('partner')).toBe(24);
@@ -196,11 +204,16 @@ it('prefers published 7.0 to cache-only 16.0 until metadata confirms the rounds 
     expect.soft(await getPlayerHandicap('me')).toBe(7);
     await updateDhPreview();
     const preview = document.getElementById('oc-dh-value');
-    expect.soft(preview.textContent).toBe('2');
+    expect(preview.textContent).toBe('2');
     expect(updateDoc).not.toHaveBeenCalled();
     expect(setDoc).not.toHaveBeenCalled();
 
+    const delayed = Promise.withResolvers();
+    getDoc.mockReturnValueOnce(delayed.promise);
+    const lookup = getPlayerHandicap('me');
     await snapshot(baseline, false, { change: null });
+    delayed.resolve(profile('7.0'));
+    expect(await lookup).toBe(16);
     expect(AppState.currentRounds).toBe(rounds);
     expect(await getPlayerHandicap('me')).toBe(16);
     await vi.waitFor(() => expect(preview.textContent).toBe('6'));
@@ -219,7 +232,10 @@ it('uses the latest profile at start if confirmed rounds revert to cache-only me
 it('uses a pending add, then the remaining rounds after an offline delete until a fresh profile is available', async () => {
     await snapshot(baseline, false, { cached: true });
     await snapshot(offline, true, { change: 'added' });
+    await vi.dynamicImportSettled();
+    getDoc.mockClear();
     expect(await getPlayerHandicap('me')).toBe(7);
+    expect(getDoc).not.toHaveBeenCalled();
 
     // A removed document is no longer in the query's set of pending writes.
     await snapshot(baseline, false, { cached: true, change: 'removed' });
@@ -228,8 +244,69 @@ it('uses a pending add, then the remaining rounds after an offline delete until 
     expect(await getPlayerHandicap('me')).toBe(16);
     getDoc.mockRejectedValueOnce(new Error('offline'));
     expect(await getPlayerHandicap('me')).toBe(16);
-    getDoc.mockResolvedValueOnce(profile('7.0'));
+    getDoc.mockResolvedValue(profile('7.0'));
     expect(await getPlayerHandicap('me')).toBe(7);
     expect(updateDoc).not.toHaveBeenCalled();
     expect(setDoc).not.toHaveBeenCalled();
+});
+
+it('refreshes my setup when viewing a partner and stops refreshing once my card starts', async () => {
+    bindCourseSelect();
+    await snapshot(offline, true);
+    await updateDhPreview();
+    const preview = document.getElementById('oc-dh-value');
+    expect(preview.textContent).toBe('2');
+    listenToWHSRounds(); // reselecting myself doesn't invalidate my pending calculation
+    expect(await getPlayerHandicap('me')).toBe(7);
+
+    AppState.viewingPlayerId = 'partner';
+    listenToWHSRounds();
+    await vi.dynamicImportSettled();
+    expect.soft(preview.textContent).toBe('6');
+    const delayed = Promise.withResolvers();
+    getDoc.mockReturnValueOnce(delayed.promise);
+    const oldSession = updateDhPreview();
+    await vi.dynamicImportSettled();
+    await bindStartRound()();
+    expect(AppState.liveRoundGroups[0]).toMatchObject({ handicapIndex: 16, dailyHandicap: 6 });
+
+    getDoc.mockClear();
+    AppState.viewingPlayerId = 'me';
+    await vi.dynamicImportSettled();
+    expect(getDoc).not.toHaveBeenCalled();
+    signIn('partner');
+    delayed.resolve(profile('7.0'));
+    await oldSession;
+    expect(preview.textContent).toBe('6');
+});
+
+it('uses my profile across a quick view switch until my own listener catches up', async () => {
+    const course = UI.ocCourseSelect.value;
+    UI.ocCourseSelect.value = '';
+    bindCourseSelect();
+    await snapshot(offline, true);
+    getDoc.mockClear();
+    AppState.viewingPlayerId = 'partner';
+    await vi.dynamicImportSettled();
+    expect(getDoc).not.toHaveBeenCalled();
+    // The old listener has not been replaced yet.
+    expect(await getPlayerHandicap('me')).toBe(16);
+    listenToWHSRounds();
+    UI.ocCourseSelect.value = course;
+    const delayed = Promise.withResolvers();
+    getDoc.mockReturnValueOnce(delayed.promise);
+    const earlier = updateDhPreview();
+    await vi.dynamicImportSettled();
+    AppState.viewingPlayerId = 'me';
+    listenToWHSRounds();
+    expect(await getPlayerHandicap('me')).toBe(16);
+    await vi.dynamicImportSettled();
+    const preview = document.getElementById('oc-dh-value');
+    delayed.resolve(profile('7.0'));
+    await earlier;
+    expect(preview.textContent).toBe('6');
+    // Same header number as before the switch, but the calculation is ours again.
+    await snapshot(offline, true);
+    await vi.dynamicImportSettled();
+    expect(preview.textContent).toBe('2');
 });
