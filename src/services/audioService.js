@@ -23,6 +23,13 @@ function getSupportedMimeType() {
     return types.find(t => t === '' || MediaRecorder.isTypeSupported(t)) ?? '';
 }
 
+function releaseRecording(service) {
+    service.stream?.getTracks().forEach(track => track.stop());
+    service.stream = null;
+    service.mediaRecorder = null;
+    service.audioChunks = [];
+}
+
 export const AudioService = {
     mediaRecorder: null,
     audioChunks: [],
@@ -58,18 +65,20 @@ export const AudioService = {
 
         this.audioChunks = [];
 
-        const mimeType = getSupportedMimeType();
-        const options = mimeType ? { mimeType } : {};
-
-        this.mediaRecorder = new MediaRecorder(this.stream, options);
-
-        this.mediaRecorder.ondataavailable = (event) => {
-            if (event.data.size > 0) {
-                this.audioChunks.push(event.data);
-            }
-        };
-
-        this.mediaRecorder.start();
+        try {
+            const mimeType = getSupportedMimeType();
+            const options = mimeType ? { mimeType } : {};
+            this.mediaRecorder = new MediaRecorder(this.stream, options);
+            this.mediaRecorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    this.audioChunks.push(event.data);
+                }
+            };
+            this.mediaRecorder.start();
+        } catch (error) {
+            releaseRecording(this);
+            throw error;
+        }
         console.log(`[AudioService] Recording started — MIME: ${this.mediaRecorder.mimeType || 'browser default'}`);
     },
 
@@ -85,13 +94,7 @@ export const AudioService = {
             this.mediaRecorder.onstop = () => {
                 const blob = new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
 
-                // CRITICAL: Stop tracks explicitly to kill the microphone hardware light
-                if (this.stream) {
-                    this.stream.getTracks().forEach(track => track.stop());
-                    this.stream = null;
-                }
-                this.mediaRecorder = null;
-                this.audioChunks = [];
+                releaseRecording(this);
                 resolve(blob);
             };
 
