@@ -15,6 +15,11 @@ describe('escapeHtml (BL-4.17)', () => {
         expect(escaped).toBe('&lt;img src=x onerror=alert(1)&gt;');
     });
 
+    it('escapes every tag in a single value', () => {
+        expect(escapeHtml('<b>Par</b> <i>Birdie</i>'))
+            .toBe('&lt;b&gt;Par&lt;/b&gt; &lt;i&gt;Birdie&lt;/i&gt;');
+    });
+
     it('escapes quotes and ampersands for safe attribute interpolation', () => {
         const payload = 'Tom & Jerry "The Mouse" \'007\'';
         const escaped = escapeHtml(payload);

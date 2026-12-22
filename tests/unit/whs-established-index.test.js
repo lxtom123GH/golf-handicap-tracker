@@ -30,7 +30,11 @@ vi.mock('firebase/firestore', () => ({
     updateDoc: vi.fn(async (ref, data) => { h.updates.push(data); }),
     getDocs: vi.fn(), increment: vi.fn(), arrayUnion: vi.fn(), arrayRemove: vi.fn(),
     collection: vi.fn(), query: vi.fn(), where: vi.fn(), orderBy: vi.fn(),
-    onSnapshot: vi.fn((q, cb) => { h.snapshotCb = cb; return () => {}; }),
+    onSnapshot: vi.fn((q, options, cb) => {
+        h.metadata = options.includeMetadataChanges;
+        h.snapshotCb = typeof options === 'function' ? options : cb;
+        return () => {};
+    }),
     addDoc: vi.fn(), serverTimestamp: vi.fn(), deleteDoc: vi.fn()
 }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
@@ -46,8 +50,13 @@ const sixNinesOneExcluded = () => [
     nine('d', 49), nine('e', 50), nine('f', 51)
 ];
 
-async function fireSnapshot(rounds) {
-    const snapshot = { forEach: (fn) => rounds.forEach(r => fn({ id: r.id, data: () => ({ ...r }) })) };
+async function fireSnapshot(rounds, { pending = false, cached = false, metadataOnly = false } = {}) {
+    if (metadataOnly && !h.metadata) return;
+    const snapshot = {
+        metadata: { hasPendingWrites: pending, fromCache: cached },
+        docChanges: () => metadataOnly ? [] : [{ type: 'modified' }],
+        forEach: (fn) => rounds.forEach(r => fn({ id: r.id, data: () => ({ ...r }) })),
+    };
     await h.snapshotCb(snapshot);
     await new Promise(r => setTimeout(r, 0)); // let the profile publish settle
 }
@@ -74,6 +83,85 @@ describe('listenToWHSRounds decides "established" from the stored profile', () =
         AppState.viewingPlayerId = 'u1';
         AppState.handicapIndex = null;
         listenToWHSRounds();
+    });
+
+    const rounds = [90, 91, 92].map((adjustedGross, i) => ({
+        id: `r${i}`, uid: 'u1', rating: 72, slope: 113, holesPlayed: 18, adjustedGross,
+    }));
+    const before = rounds.slice(1);
+    const approval = [{ ...rounds[0], id: 'attested_u1_A', approvedAt: null }, ...before];
+    function expectPublishedOnce() {
+        expect(h.updates).toEqual([{ handicapIndex: '16.0' }]);
+        expect(h.sets).toMatchObject([{ indexHistory: [{ index: '16.0' }] }]);
+    }
+
+    it('rolls back a refused offline approval on screen without publishing it', async () => {
+        h.profile = { handicapIndex: '18.0' };
+        await fireSnapshot(before);
+        await fireSnapshot(approval, { pending: true, cached: true });
+        expect(AppState.handicapIndex).toBe('16.0');
+        await fireSnapshot(before);
+        expect(AppState.handicapIndex).toBe('18.0');
+        expect([h.updates, h.sets]).toEqual([[], []]);
+    });
+
+    it('publishes an offline approval once when approvedAt resolves', async () => {
+        h.profile = {};
+        await fireSnapshot(approval, { pending: true, cached: true });
+        expect(AppState.handicapIndex).toBe('16.0');
+        expect.soft([h.updates, h.sets]).toEqual([[], []]);
+        await fireSnapshot([{ ...approval[0], approvedAt: new Date() }, ...before]);
+        expectPublishedOnce();
+    });
+
+    it('publishes a plain offline round on metadata-only confirmation without redrawing', async () => {
+        h.profile = {};
+        await fireSnapshot(rounds, { pending: true, cached: true });
+        const shown = AppState.currentRounds;
+        await fireSnapshot(rounds, { pending: true, metadataOnly: true });
+        expect(AppState.handicapIndex).toBe('16.0');
+        expect.soft([h.updates, h.sets]).toEqual([[], []]);
+        await fireSnapshot(rounds, { metadataOnly: true });
+        expect(AppState.currentRounds).toBe(shown);
+        expectPublishedOnce();
+    });
+
+    it('publishes a normal online result once after the initial cached view', async () => {
+        h.profile = {};
+        await fireSnapshot(rounds, { cached: true });
+        expect.soft([h.updates, h.sets]).toEqual([[], []]);
+        await fireSnapshot(rounds, { metadataOnly: true });
+        expectPublishedOnce();
+        const shown = AppState.currentRounds;
+        await fireSnapshot(rounds, { cached: true, metadataOnly: true });
+        await fireSnapshot(rounds, { metadataOnly: true });
+        expect(AppState.currentRounds).toBe(shown);
+        expectPublishedOnce();
+    });
+
+    it('withholds a pending edit even when the query is online', async () => {
+        h.profile = {};
+        await fireSnapshot([{ ...rounds[0], notCounting: true }, ...before]);
+        await fireSnapshot(rounds, { pending: true });
+        expect(AppState.handicapIndex).toBe('16.0');
+        expect([h.updates, h.sets]).toEqual([[], []]);
+    });
+
+    it.each(['calculation', 'publication'])('drops a snapshot overtaken during %s', async phase => {
+        h.profile = {};
+        const { getDoc } = await import('firebase/firestore');
+        const gate = Promise.withResolvers();
+        const read = { exists: () => true, data: () => ({}) };
+        if (phase === 'publication') getDoc.mockResolvedValueOnce(read).mockResolvedValueOnce(read);
+        getDoc.mockReturnValueOnce(gate.promise);
+        const older = fireSnapshot(rounds);
+        await new Promise(r => setTimeout(r, 0));
+        await fireSnapshot(before);
+        gate.resolve(read);
+        await older;
+        await new Promise(r => setTimeout(r, 0));
+        expect.soft(AppState.handicapIndex).toBeNull();
+        expect([h.updates, h.sets]).toEqual([[], []]);
     });
 
     it('a published indexHistory keeps the index after a nine is excluded', async () => {

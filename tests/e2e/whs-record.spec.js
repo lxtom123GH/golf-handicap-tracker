@@ -140,6 +140,30 @@ test('the scoring record shows Date, Course, Score and Diff, aligned, on a phone
     await page.locator('.whs-record-table').screenshot({ path: testInfo.outputPath('whs-record.png') });
 });
 
+// main 20af408 CI, phone: the snapshot confirming the round just logged landed
+// 17 ms after the ⋯ tap and rebuilt the record, closing the menu, so Exclude
+// was "hidden". Force that snapshot on purpose: an admin write to the round
+// while its ⋯ is open, then wait until the row really is a new node.
+test('an open ⋯ stays open when a sync re-renders the record', async ({ page }) => {
+    const email = await registerFreshUser(page);
+    await logManualRound(page, '88');
+    const [round] = await roundsOf(email, 1);
+    await page.locator('.tab-btn[data-target="tab-whs"]').click();
+    const row = page.locator('#history-tbody tr').first();
+    await expect(row.locator('.round-actions > summary')).toBeVisible({ timeout: 15_000 });
+
+    await row.locator('.round-actions > summary').click();
+    await expect(row.locator('.toggle-count-btn')).toBeVisible();
+    await row.evaluate(tr => { tr.dataset.e2ePreSync = '1'; });
+
+    await patchDocFields(`whs_rounds/${round._id}`, { e2eSyncTouch: Date.now() });
+    await expect(page.locator('#history-tbody tr[data-e2e-pre-sync]')).toHaveCount(0, { timeout: 15_000 });
+
+    await expect(row.locator('details.round-actions')).toHaveAttribute('open', '');
+    await expect(row.locator('.toggle-count-btn')).toBeVisible();
+    await row.locator('.toggle-count-btn').click({ trial: true });
+});
+
 test('an app-excluded round says why in a readable note, on screen, behind the ⋯', async ({ page }, testInfo) => {
     const email = await registerFreshUser(page);
     await logManualRound(page, '88');

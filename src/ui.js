@@ -8,6 +8,7 @@ import Chart from 'chart.js/auto';
 import { httpsCallable } from 'firebase/functions';
 import { doc, updateDoc, getDoc, setDoc, increment, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db, functions } from './firebase-config.js';
+import { saveRoundSummary } from './round-edits.js';
 import { escapeHtml } from './escape.js';
 import { aiErrorMessage } from './ai-errors.js';
 import { roundDifferential } from './differential.js';
@@ -310,6 +311,16 @@ export function setupTabs() {
  */
 export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = []) {
     if (!UI.historyTbody) return;
+    // Every snapshot rebuilds every row: the server confirming a round just
+    // logged, another device, a coach. Without this the ⋯ a player has just
+    // opened snaps shut under their finger (hiding Exclude/Delete) and keyboard
+    // focus falls to <body>. Reopen the same round's menu, refocus its control.
+    const openMenu = UI.historyTbody.querySelector('details.round-actions[open]');
+    const reopenId = openMenu ? openMenu.dataset.id : null;
+    const focused = openMenu && openMenu.contains(document.activeElement) ? document.activeElement : null;
+    const refocus = focused
+        ? ['summary', '.toggle-count-btn', '.del-round-btn', '.play-audio-btn', '.briefing-btn'].find(s => focused.matches(s))
+        : null;
     UI.historyTbody.innerHTML = '';
     const uidMatches = AppState.currentUser && AppState.viewingPlayerId === AppState.currentUser.uid;
     const isAdmin = window.currentUserIsAdmin || false;
@@ -335,7 +346,12 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
         UI.historyTbody.dataset.rowActionsBound = '1';
         UI.historyTbody.addEventListener('click', (e) => {
             const toggleBtn = e.target.closest('.toggle-count-btn');
-            if (toggleBtn) return window.toggleCountingRules(toggleBtn.dataset.id);
+            if (toggleBtn) {
+                // Close the ⋯ so it does not reopen over the result.
+                const menu = toggleBtn.closest('details.round-actions');
+                if (menu) menu.open = false;
+                return window.toggleCountingRules(toggleBtn.dataset.id);
+            }
             const delBtn = e.target.closest('.del-round-btn');
             if (delBtn) return window.deleteWhsRound(delBtn.dataset.id);
         });
@@ -402,28 +418,28 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                 <td><strong>${escapeHtml(round.adjustedGross)}</strong>${round.notCounting ? ' <span class="round-excluded-tag">excluded</span>' : ''}</td>
                 <td>${diffSpan}</td>
                 <td class="col-action">${hasActions ? `
-                  <details class="round-actions">
+                  <details class="round-actions" data-id="${escapeHtml(round.id)}">
                     <summary aria-label="Round actions">⋯</summary>
                     <div class="round-actions-menu">
                     ${round.audioUrl ? `
                         <button class="btn btn-secondary btn-sm play-audio-btn"
-                                data-url="${round.audioUrl}"
+                                data-url="${escapeHtml(round.audioUrl)}"
                                 title="Listen to Audio Diary">
                             🔊
                         </button>
                         <button class="btn btn-secondary btn-sm briefing-btn"
-                                data-id="${round.id}"
-                                data-url="${round.audioUrl}"
+                                data-id="${escapeHtml(round.id)}"
+                                data-url="${escapeHtml(round.audioUrl)}"
                                 title="AI Caddy Briefing">
                             💡
                         </button>
                     ` : ''}
                     ${(round.notCounting && excludedWhy)
                         ? `<span class="round-excluded-why">Can't count: ${escapeHtml(excludedWhy)}</span>`
-                        : !canEdit ? '' : `<button class="btn btn-secondary btn-sm toggle-count-btn" data-id="${round.id}" title="Toggle Counting Rules">
+                        : !canEdit ? '' : `<button class="btn btn-secondary btn-sm toggle-count-btn" data-id="${escapeHtml(round.id)}" title="Toggle Counting Rules">
                         ${round.notCounting ? 'Include' : 'Exclude'}
                     </button>`}
-                    ${canEdit ? `<button class="btn btn-danger btn-sm del-round-btn" aria-label="Delete Round" data-id="${round.id}">Delete</button>` : ''}
+                    ${canEdit ? `<button class="btn btn-danger btn-sm del-round-btn" aria-label="Delete Round" data-id="${escapeHtml(round.id)}">Delete</button>` : ''}
                     </div>
                   </details>` : ''}
                 </td>
@@ -449,6 +465,12 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
                 });
             }
             if (UI.historyTbody) UI.historyTbody.appendChild(tr);
+
+            const menu = reopenId && round.id === reopenId ? tr.querySelector('details.round-actions') : null;
+            if (menu) {
+                menu.open = true;
+                if (refocus) menu.querySelector(refocus)?.focus({ preventScroll: true });
+            }
         });
     }
 }
@@ -461,8 +483,23 @@ export function renderRoundsHistory(rounds = AppState.currentRounds, usedIds = [
  */
 export async function playHistoricalAudio(url) {
     if (!url) return;
+    // P3-3: audioUrl is attacker-writable Firestore data that coaches and
+    // admins render; only play files from this project's Firebase Storage.
+    // Check the resolved path because URL parsing collapses dot segments.
+    let diary;
     try {
-        const audio = new Audio(url);
+        if (typeof url === 'string') diary = new URL(url);
+    } catch {
+        // Malformed URLs follow the same rejection path as foreign origins.
+    }
+    if (diary?.origin !== 'https://firebasestorage.googleapis.com' ||
+        diary.protocol !== 'https:' || diary.username || diary.password ||
+        !diary.pathname.startsWith('/v0/b/golf-handicap-tracker-b677c.firebasestorage.app/o/')) {
+        console.error('[Audio] Blocked audio diary URL from an unrecognised origin');
+        throw new Error('audio diary origin blocked');
+    }
+    try {
+        const audio = new Audio(diary.href);
         // Returns a promise that resolves when the audio starts playing
         await audio.play();
     } catch (err) {
@@ -510,7 +547,7 @@ export async function showAiBriefing(round, btn, roundRow) {
             // Persist to Firestore
             if (round.id) {
                 const roundRef = doc(db, "whs_rounds", round.id);
-                await updateDoc(roundRef, { aiSummary: aiSummary });
+                await saveRoundSummary(roundRef, aiSummary);
             }
 
             // Mutate in-memory so repeat clicks skip the API entirely this session

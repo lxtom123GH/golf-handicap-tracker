@@ -26,8 +26,9 @@ import { InputMessage, userErrorMessage } from './user-messages.js';
 
 import { db, auth } from './firebase-config.js';
 import { escapeHtml } from './escape.js';
+import { cardSideGame } from './side-games.js';
 import {
-    collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
+    collection, doc, addDoc, updateDoc, deleteDoc, getDocs, writeBatch,
     query, where, serverTimestamp
 } from "firebase/firestore";
 
@@ -74,11 +75,19 @@ export async function listPendingForMe() {
         where('playerUid', '==', uid),
         where('status', '==', PENDING),
     ));
-    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    return snap.docs.map(d => ({ ...d.data(), id: d.id }));
 }
 
+// Scoring fields produced by the on-course card writer. Ownership, visibility
+// and document identity are decided here when the player signs.
+const scoringFields = [
+    'date', 'course', 'courseName', 'rating', 'slope', 'par', 'holesPlayed', 'holeScores',
+    'adjustedGross', 'notCounting', 'notCountingReason', 'totalGross', 'totalScore',
+    'totalStableford', 'dailyHandicap', 'isLiveTracked', 'liveRoundsMode', 'stats', 'totalPutts',
+];
+
 /**
- * Accept a card: write it to YOUR handicap record, then mark the proposal.
+ * Accept a card and mark the proposal in the same atomic commit.
  *
  * The uid on the written round is taken from the signed-in user and never from
  * the proposal, so a doctored pending document cannot place a round on somebody
@@ -91,19 +100,24 @@ export async function approve(pending) {
     if (!pending?.id) throw new InputMessage('No card is selected. Choose a card, then try again.');
     if (pending.playerUid !== uid) throw new InputMessage('That card belongs to another player. Choose a card addressed to you.');
 
-    const {
-        id, playerUid, playerName, markerUid, markerName, status, proposedAt,
-        ...roundFields
-    } = pending;
+    const { id, markerUid, markerName, sideGame, bbbAwards } = pending;
+    const roundFields = {};
+    for (const field of scoringFields) {
+        if (Object.hasOwn(pending, field)) roundFields[field] = pending[field];
+    }
 
-    await setDoc(doc(db, 'whs_rounds', `${roundFields.roundId || id}_${uid}`), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'whs_rounds', `attested_${uid}_${id}`), {
         ...roundFields,
+        ...cardSideGame(uid, { sideGame, bbbAwards }),
+        visibility: 'private',
         uid,                                   // ALWAYS the approver
         attestedBy: markerUid || null,         // provenance: who marked it
         attestedByName: markerName || null,
         approvedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'pending_rounds', id), { status: APPROVED });
+    batch.update(doc(db, 'pending_rounds', id), { status: APPROVED });
+    await batch.commit();
     return true;
 }
 
@@ -137,6 +151,12 @@ export async function renderPendingCards() {
     const list = document.getElementById('pending-cards-list');
     if (!panel || !list) return 0;
 
+    // A local batch already removes its proposal from the pending query.
+    // Keep the live buttons until that approval settles, even if another
+    // card finishes or an earlier refresh returns in the meantime.
+    const uid = auth.currentUser?.uid;
+    const approving = () => uid && [...list.children].some(row => row.dataset.approving === uid);
+    if (approving()) return list.childElementCount;
     let cards = [];
     try {
         cards = await listPendingForMe();
@@ -145,6 +165,7 @@ export async function renderPendingCards() {
         return 0;
     }
 
+    if (uid !== auth.currentUser?.uid || approving()) return list.childElementCount;
     if (!cards.length) {
         panel.classList.add('hidden');
         list.innerHTML = '';
@@ -157,10 +178,9 @@ export async function renderPendingCards() {
         row.style.cssText = 'display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #dbeafe;';
         const who = c.markerName ? `${c.markerName} marked` : 'Someone marked';
         const where = c.course ? ` at ${c.course}` : '';
-        const gross = Number.isFinite(c.totalGross) ? c.totalGross : c.adjustedGross;
         row.innerHTML = `<div style="flex:1;">
                 <strong>${escapeHtml(who)} your card${escapeHtml(where)}</strong>
-                <div style="color:#475569; font-size:0.9rem;">${escapeHtml(String(gross ?? '—'))} strokes${c.holesPlayed ? ` over ${escapeHtml(String(c.holesPlayed))} holes` : ''}</div>
+                <div style="color:#475569; font-size:0.9rem;">${escapeHtml(String(c.adjustedGross ?? '—'))} adjusted strokes${c.holesPlayed ? ` over ${escapeHtml(String(c.holesPlayed))} holes` : ''}</div>
             </div>`;
 
         const yes = document.createElement('button');
@@ -170,24 +190,32 @@ export async function renderPendingCards() {
         no.className = 'btn btn-secondary btn-sm';
         no.textContent = 'Decline';
 
-        yes.addEventListener('click', async () => {
+        function removeAndRefresh() {
+            // The refresh may be deferred or fail, so clear the settled row first.
+            row.remove();
+            if (!list.children.length) panel.classList.add('hidden');
+            return renderPendingCards();
+        }
+
+        yes.addEventListener('click', () => {
             yes.disabled = no.disabled = true;
-            yes.textContent = 'Saving...';
-            try {
-                await approve(c);
-                await renderPendingCards();
-            } catch (err) {
+            row.dataset.approving = c.playerUid;
+            // Firestore persists one batch locally before cloud confirmation; the
+            // player can leave this screen without waiting for the server.
+            yes.textContent = 'Waiting to sync…';
+            void approve(c).then(removeAndRefresh).catch(err => {
                 console.error('[Pending] approve failed:', err);
+                delete row.dataset.approving;
                 yes.disabled = no.disabled = false;
                 yes.textContent = 'Approve';
                 alert(userErrorMessage(err, 'Could not finish approving that card. Check your scoring record before trying Approve again.'));
-            }
+            });
         });
         no.addEventListener('click', async () => {
             yes.disabled = no.disabled = true;
             try {
                 await decline(c.id);
-                await renderPendingCards();
+                await removeAndRefresh();
             } catch (err) {
                 console.error('[Pending] decline failed:', err);
                 yes.disabled = no.disabled = false;
