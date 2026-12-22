@@ -10,7 +10,7 @@ import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
 import { UI } from './ui.js';
 import { COURSE_DATA, KEPERRA_GPS, isRatableTee, isPlausibleRating, getStrokeIndex, holesForPar } from './course-data.js';
 
-import { calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
+import { calculatedIndexFor, calculateDailyHandicap, calculateHoleStableford, convertStablefordToAGS, scoringUnavailableReason } from './whs.js';
 import { httpsCallable } from "firebase/functions";
 import { functions } from './firebase-config.js';
 import { AudioService } from './services/audioService.js';
@@ -257,18 +257,26 @@ export function endRoundCleanup() {
  * @returns {Promise<number|null>} The index, or null if none is established.
  */
 export async function getPlayerHandicap(uid) {
+    // A cache-only round list can predate a published index. If the
+    // profile is also cached or unavailable, keep the header calculation
+    // (a local delete can leave no pending documents in the query).
+    function ownIndex() {
+        if (uid !== auth.currentUser?.uid || uid !== AppState.currentUser?.uid || uid !== AppState.viewingPlayerId) return NaN;
+        return parseFloat(calculatedIndexFor(uid));
+    }
+    const local = ownIndex();
+    if (Number.isFinite(local) && !AppState.handicapRoundsCacheOnly) return local;
+
+    let profile;
     try {
-        const docRef = doc(db, "profiles", uid);
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-            const raw = docSnap.data().handicapIndex;
-            const parsed = parseFloat(raw);
-            // parseFloat('') and parseFloat(null) are NaN; parseFloat(0) is 0,
-            // and 0 must survive as a genuine scratch index.
-            if (Number.isFinite(parsed)) return parsed;
-        }
+        profile = await getDoc(doc(db, "profiles", uid));
     } catch (e) { }
-    return null;
+    // Recheck the player and calculation after the asynchronous read.
+    const current = ownIndex();
+    const published = profile?.exists() ? parseFloat(profile.data().handicapIndex) : NaN;
+    if (Number.isFinite(current) && (!AppState.handicapRoundsCacheOnly
+        || profile?.metadata?.fromCache || !Number.isFinite(published))) return current;
+    return Number.isFinite(published) ? published : null;
 }
 
 /**

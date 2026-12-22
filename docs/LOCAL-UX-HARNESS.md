@@ -14,7 +14,9 @@ required by the pinned Firebase tools. These setup steps need package-network
 access. Test execution itself only needs loopback access and the downloaded
 emulator/browser runtimes. No `firebase login` is needed.
 
-## One command
+## Interactive walkthrough
+
+Run from the repository root.
 
 ```
 npm run dev:emu
@@ -40,10 +42,10 @@ verified cloud runs used `--check` with installed Chrome Headless Shell; a heade
 interactive window was not verified in that environment. `iphone-se` is a
 Chromium layout profile, not an iOS/WebKit certification.
 
-Default private ports: Auth39099, Firestore38080, preview34300, hub34400 and
-logging34500. If another service is using one, stop that service yourself or set
-`E2E_PORT_BASE` before running; the existing runner refuses to reuse a listener.
-Its default base is30000; use an integer1024–55000. Do not open the normal app
+The default ports are 39099 for Auth, 38080 for Firestore, 34300 for preview,
+34400 for the hub and 34500 for logging. If a port is busy, set
+`E2E_PORT_BASE` before running. The [isolated runner](../scripts/run-e2e-isolated.mjs)
+accepts an integer from 1024 to 55000 and defaults to 30000. Do not open the normal app
 hosting URL or a PR preview for these checks.
 
 ## Fixtures and assertions
@@ -82,13 +84,11 @@ Chromium external-host denial. Each manually created persona context explicitly
 keeps the dead proxy. Existing safety tests plus new launcher/fixture tests pin
 those constraints.
 
-## Relationship to the open fleet harness port
+## Screenshot runs
 
-Fleet PR #4 (`port/ux-harness-safety`, inspected at `dd61a3ff`) separately proposes
-`ux:harness`, four role smoke fixtures and extra configuration guards. It is not
-on this branch's main base. This task adds the brief's missing distinct new
-player,26-round player history, verified pending account and actual coach link,
-plus a held walkthrough mode. It reuses the existing main safety harness rather
-than adding another application-side guard. The scripts can coexist; the fleet
-may consolidate their entrypoints during review. This branch does not edit the
-fleet branch or change `src/firebase-config.js`.
+Both harnesses are available. Use `npm run dev:emu` for the five-persona
+walkthrough above or add `-- --check` for a headless run on one layout.
+For signed-out, pending, player, coach and admin screenshots on both layouts,
+run `npm run ux:harness`. Its [Playwright configuration](../playwright.ux.config.js)
+selects [a separate spec](../tests/e2e/ux-harness.spec.js) that creates
+`docs/ux-harness-screenshots/` at run time. Git ignores that directory.
