@@ -1,3 +1,4 @@
+// @vitest-environment node
 // ==========================================
 // security-headers.test.js
 // firebase.json must ship the hosting security headers: clickjacking
@@ -10,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import viteConfig from '../../vite.config.js';
 
 const config = JSON.parse(readFileSync(resolve(process.cwd(), 'firebase.json'), 'utf8'));
 
@@ -24,6 +26,10 @@ describe('firebase.json hosting security headers', () => {
 
     it('block for ** exists alongside the /version.json cache block', () => {
         expect(config.hosting.headers.some(h => h.source === '/version.json')).toBe(true);
+    });
+
+    it('uses only the site-wide Hosting headers for Vite preview', () => {
+        expect(viteConfig.preview?.headers).toEqual(headers);
     });
 
     it('clickjacking: X-Frame-Options DENY and frame-ancestors none', () => {
@@ -73,6 +79,14 @@ describe('firebase.json hosting security headers', () => {
         expect(ro).toContain('https://www.gstatic.com/recaptcha/');
         expect(ro).not.toContain("'unsafe-inline'");
         expect(ro).toMatch(/(^|;)\s*script-src\s+'self'/);
+    });
+
+    it.each(['manifest-src', 'worker-src'])('stages %s for the PWA in Report-Only', directive => {
+        const directives = key => headers[key].split(';')
+            .map(part => part.trim().split(/\s+/))
+            .filter(([name]) => name.toLowerCase() === directive);
+        expect(directives('Content-Security-Policy-Report-Only')).toEqual([[directive, "'self'"]]);
+        expect(directives('Content-Security-Policy')).toEqual([]);
     });
 
     it('Permissions-Policy: geolocation and microphone self (GPS, voice diaries), camera off', () => {
