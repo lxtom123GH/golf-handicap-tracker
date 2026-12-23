@@ -6,6 +6,7 @@ import { UI } from '../ui.js';
 import { escapeHtml } from '../escape.js';
 import { calculateDailyHandicap } from '../whs.js';
 import { COURSE_DATA, holesForPar, holesForCourse } from '../course-data.js';
+import { startHoleOptions } from '../round-hole-order.js';
 import { localToday, isRoundDateInFuture } from '../dates.js';
 // S6 Part 2: the mapper opens course overlays by slug and resolves the
 // round's course name to one.
@@ -13,6 +14,8 @@ import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
 import { isGuestId } from '../guests.js';
 import { recordSetup } from '../last-setup.js';
 import { applyRememberedWakeLock } from '../wakelock.js';
+import { confirmRoundStart } from '../round-snapshot.js';
+import { claimRoundEditor, releaseRoundEditor } from '../round-editor.js';
 
 /**
  * "Add guest" — a golfer with no account, whose card still builds a handicap.
@@ -43,19 +46,33 @@ export function bindAddGuest() {
         btn.disabled = true;
         const previous = btn.textContent;
         btn.textContent = 'Adding...';
+        // Offline, the write is not acknowledged until the signal returns. A
+        // round may have started, ended or restarted by then, or the account
+        // may have changed: the guest belongs only to the setup it was typed in.
+        const ownerUid = AppState.currentUser?.uid;
+        let roundChanged = false;
+        const watchRound = e => { if (e.detail.property === 'activeRoundId') roundChanged = true; };
+        window.addEventListener('stateChange', watchRound);
         try {
             const { createGuest } = await import('../guests.js');
             const guest = await createGuest(name);
-            AppState.liveRoundGroups = [...AppState.liveRoundGroups, {
-                uid: guest.uid,
-                name: guest.name,
-                isGuest: true,
-                scores: {},
-                compStats: {},
-                simpleStats: {}
-            }];
+            if (AppState.currentUser?.uid !== ownerUid) {
+                alert("A guest was saved under the previous account and was not added to this round.");
+                return;
+            }
+            const late = roundChanged || Boolean(AppState.activeRoundId);
+            if (!late) {
+                AppState.liveRoundGroups = [...AppState.liveRoundGroups, {
+                    uid: guest.uid,
+                    name: guest.name,
+                    isGuest: true,
+                    scores: {},
+                    compStats: {},
+                    simpleStats: {}
+                }];
+            }
             input.value = '';
-            say(`${guest.name} added as a guest - their card will count toward a handicap you keep for them.`, true);
+            say(late ? '' : `${guest.name} added as a guest - their card will count toward a handicap you keep for them.`, true);
             // Owner 2026-09-20: the new guest is pickable from the list for
             // the rest of this session (next boot lists them from Firestore).
             if (UI.ocPlayerSelect) {
@@ -74,10 +91,13 @@ export function bindAddGuest() {
                 opt.textContent = `${guest.name} (guest)`;
                 group.appendChild(opt);
             }
+            // The setup note is hidden during a round, so use an alert.
+            if (late) alert(`${guest.name} was saved as a guest but not added to this round. You can pick them from the player list next time.`);
         } catch (err) {
             console.error('[Guests] could not add:', err);
             say(userErrorMessage(err, 'Could not add that guest. Check your connection, then try Add guest again.'));
         } finally {
+            window.removeEventListener('stateChange', watchRound);
             btn.disabled = false;
             btn.textContent = previous;
         }
@@ -403,21 +423,29 @@ export function bindShotWizard() {
     }
 }
 
-export function bindSetupToggles() {
+/**
+ * Fill "Start on hole…". Values stay the round hole (1..9 / 1..18) the round
+ * keys everything by; labels show the tee-sign number when the selected tee
+ * maps to physical holes (Keperra North: "Hole 10".."Hole 18").
+ */
+export function renderStartHoleOptions() {
     const startHole = document.getElementById('oc-start-hole');
-    const renderStartHoleOptions = () => {
-        if (!startHole) return;
-        const old = parseInt(startHole.value, 10) || 1;
-        const total = AppState.currentRoundHoles === 18 ? 18 : 9;
-        startHole.replaceChildren(...Array.from({ length: total }, (_, index) => {
-            const hole = index + 1;
-            const option = document.createElement('option');
-            option.value = String(hole);
-            option.textContent = `Hole ${hole}`;
-            return option;
-        }));
-        startHole.value = String(Math.min(old, total));
-    };
+    if (!startHole) return;
+    const old = parseInt(startHole.value, 10) || 1;
+    const total = AppState.currentRoundHoles === 18 ? 18 : 9;
+    const courseName = document.getElementById('oc-course-select')?.value;
+    const teeName = document.getElementById('oc-tee-select')?.value;
+    const physicalHoles = COURSE_DATA[courseName]?.[teeName]?.physicalHoles;
+    startHole.replaceChildren(...startHoleOptions(total, physicalHoles).map(({ value, label }) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        return option;
+    }));
+    startHole.value = String(Math.min(old, total));
+}
+
+export function bindSetupToggles() {
 
     if (UI.btnModeSimple && UI.btnModeDetailed) {
         UI.btnModeSimple.addEventListener('click', () => {
@@ -529,8 +557,11 @@ function manualDhValue(input) {
     return Number.isFinite(value) ? value : null;
 }
 
+let previewSequence = 0;
 export async function updateDhPreview() {
-    if (!AppState.currentUser) return;
+    const user = AppState.currentUser;
+    if (!user) return;
+    const sequence = ++previewSequence;
     const courseName = document.getElementById('oc-course-select')?.value;
     const teeName = document.getElementById('oc-tee-select')?.value;
     const category = document.getElementById('oc-handicap-category')?.value;
@@ -540,7 +571,9 @@ export async function updateDhPreview() {
         boundDhInputs.add(overrideInput);
     }
     const ocModule = await import('../oncourse.js');
-    const hi = await ocModule.getPlayerHandicap(AppState.currentUser.uid);
+    const hi = await ocModule.getPlayerHandicap(user.uid);
+    // A slow profile read can finish after a newer local calculation.
+    if (user !== AppState.currentUser || sequence !== previewSequence) return;
     // Codex P2 (quick start): a preview still waiting on the handicap lookup
     // when the course or tee changes (Play again sets both at once) must not
     // write the OLD course's daily handicap into the override box — Start
@@ -606,7 +639,13 @@ function renderSetupRatings(courseName, teeName) {
     });
 }
 
+function refreshSetupHandicap({ detail }) {
+    if (['viewingPlayerId', 'handicapIndex', 'handicapRoundsCacheOnly'].includes(detail.property)
+        && !AppState.activeRoundId && UI.ocCourseSelect?.value) updateDhPreview();
+}
+
 export function bindCourseSelect() {
+    window.addEventListener('stateChange', refreshSetupHandicap);
     if (UI.ocCourseSelect) {
         UI.ocCourseSelect.addEventListener('change', () => {
             const courseName = UI.ocCourseSelect.value;
@@ -648,6 +687,7 @@ export function bindCourseSelect() {
 
     if (UI.ocTeeSelect) {
         UI.ocTeeSelect.addEventListener('change', async () => {
+            renderStartHoleOptions();
             const courseName = UI.ocCourseSelect.value;
             if (courseName === 'Custom Course') return;
             const teeName = UI.ocTeeSelect.value;
@@ -721,6 +761,7 @@ export function runStartRound() {
 export function bindStartRound() {
     if (UI.btnOcStart) {
         const startRoundOnce = async () => {
+            const user = AppState.currentUser;
             // Owner decisions 2026-07-04 + 2026-09-20: you are always in your own
             // round unless you removed yourself, so a solo round needs no Add tap.
             // Simplify C19: the empty-group path used to take whoever the player
@@ -728,19 +769,26 @@ export function bindStartRound() {
             // a round without you. Both paths now use the same rule, with one
             // exception kept from before: a coach or admin who picked another
             // ACCOUNT (a student) and tapped Start records that player's round.
+            const ownerUid = user?.uid;
+            if (!ownerUid) return;
+            const initialGroups = AppState.liveRoundGroups;
             const sel = UI.ocPlayerSelect && UI.ocPlayerSelect.options[UI.ocPlayerSelect.selectedIndex];
-            const pickedAccount = AppState.liveRoundGroups.length === 0 && sel && sel.value
-                && sel.value !== AppState.currentUser?.uid && !isGuestId(sel.value);
-            AppState.liveRoundGroups = pickedAccount
+            const pickedAccount = initialGroups.length === 0 && sel && sel.value
+                && sel.value !== ownerUid && !isGuestId(sel.value);
+            const players = pickedAccount
                 ? [{ uid: sel.value, name: sel.text, scores: {}, compStats: {}, simpleStats: {} }]
-                : withSelfIncluded(AppState.liveRoundGroups);
-            if (AppState.liveRoundGroups.length === 0) {
+                : withSelfIncluded(initialGroups);
+            if (players.length === 0) {
                 alert("Please add at least one player to track.");
                 return;
             }
 
             const courseName = UI.ocCourseSelect.value;
             const teeName = UI.ocTeeSelect.value;
+
+            const roundCourseName = courseName === 'Custom Course'
+                ? document.getElementById('oc-custom-course-name')?.value || courseName
+                : courseName;
 
             // Single source of rating/slope/par — identical read+validation as the save (BL-4.01)
             const ocModule = await import('../oncourse.js');
@@ -766,12 +814,14 @@ export function bindStartRound() {
                 return;
             }
 
-            // Side game (derived view; persists with the round). The 2-player
-            // games are validated here so the round doesn't start with a game
-            // that can never resolve.
+            // Validate the group before starting a game it can't settle.
             const sideGameSel = document.getElementById('oc-side-game');
             const sideGame = sideGameSel ? sideGameSel.value : '';
-            if ((sideGame === 'matchplay' || sideGame === 'nassau') && AppState.liveRoundGroups.length !== 2) {
+            if (sideGame === 'bbb' && players.length < 2) {
+                alert("Bingo Bango Bongo needs at least 2 players in the group.");
+                return;
+            }
+            if ((sideGame === 'matchplay' || sideGame === 'nassau') && players.length !== 2) {
                 alert("Match Play and Nassau need exactly 2 players in the group.");
                 return;
             }
@@ -784,8 +834,9 @@ export function bindStartRound() {
 
             // Resolve every player before changing round state. A missing or
             // failed lookup remains null: unknown is gross-only, never scratch.
-            for (const p of AppState.liveRoundGroups) {
+            for (const p of players) {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
+                if (user !== AppState.currentUser) return;
                 let dailyHandicap = calculateDailyHandicap(
                     hi, slope || 113, rating || 72, totalPar, roundHoles,
                     categoryForRating(p.uid === AppState.currentUser?.uid
@@ -803,29 +854,52 @@ export function bindStartRound() {
                 resolvedPlayers.push({ uid: p.uid, handicapIndex: hi, dailyHandicap });
             }
 
+            // Re-read the slot after the last await. Another tab may have
+            // started a round while the handicap lookups were in flight.
+            if (!await claimRoundEditor() || user !== AppState.currentUser || user.uid !== ownerUid) return;
+            if (AppState.liveRoundGroups !== initialGroups) {
+                // Leave late additions ready for setup without applying the old group's lookups.
+                mutateList('liveRoundGroups', list => {
+                    for (const player of list) {
+                        if (initialGroups.includes(player)) continue;
+                        player.handicapIndex ??= null;
+                        player.dailyHandicap ??= Number.isFinite(player.dailyHandicapOverride) ? player.dailyHandicapOverride : null;
+                        player.dailyHandicapHoles ??= roundHoles;
+                    }
+                });
+                alert("The player list changed. Tap Start Round again.");
+                return;
+            }
+            const roundId = `round_${Date.now()}`;
+            if (!confirmRoundStart(roundId)) return;
+
+            AppState.liveRoundGroups = players;
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
             // must never depend on the tee <select>, which resets on reload.
+            AppState.currentRoundCourseName = roundCourseName;
+            AppState.currentCoursePars = [...(COURSE_DATA[courseName]?.[teeName]?.pars || [])];
             AppState.currentRoundTee = teeName;
             AppState.currentRoundRatings = { rating, slope, par: totalPar, counting };
             AppState.currentSideGame = sideGame || null;
+            AppState.bbbAwards = sideGame === 'bbb' ? {} : undefined;
 
-            const compId = UI.ocLinkComp ? UI.ocLinkComp.value : null;
+            const compId = UI.ocLinkComp?.value || null;
+            AppState.currentLiveCompId = compId;
+            let rules = [];
             if (compId) {
-                AppState.currentLiveCompId = compId;
-                const selectedOpt = UI.ocLinkComp.options[UI.ocLinkComp.selectedIndex];
                 try {
-                    AppState.currentLiveCompRules = JSON.parse(selectedOpt.getAttribute('data-rules') || "[]");
-                } catch (e) { }
-            } else {
-                AppState.currentLiveCompRules = [];
+                    const option = UI.ocLinkComp.selectedOptions[0];
+                    const parsed = JSON.parse(option.getAttribute('data-rules') || '[]');
+                    if (Array.isArray(parsed)) rules = parsed;
+                } catch { /* use an empty rules list */ }
             }
+            AppState.currentLiveCompRules = rules;
 
             AppState.currentRoundDate = (dateInput && dateInput.value) ? dateInput.value : localToday();
 
             AppState.currentRoundHoles = roundHoles;
             AppState.currentRoundStartHole = startHole;
             AppState.currentHole = startHole;
-            AppState.activeRoundId = `round_${Date.now()}`;
             AppState.currentHoleShots = [];
 
             // F-2: the holes the Daily Handicap is computed for ARE the round's
@@ -844,6 +918,9 @@ export function bindStartRound() {
                     };
                 }
             });
+
+            // Assign the ID last. The Proxy persists the complete first snapshot here.
+            AppState.activeRoundId = roundId;
 
             // Owner 2026-10-05 (quick start): remember this setup for the
             // Play again card and next round's defaults.
@@ -912,7 +989,10 @@ export function bindStartRound() {
             // Decision 12: re-apply a remembered keep-awake NOW, inside the
             // tap - after the awaits below the gesture has expired on iOS.
             wakeAtTap = applyRememberedWakeLock({ gesture: true }).catch(() => null);
-            inFlight = startRoundOnce().finally(() => { inFlight = null; });
+            inFlight = startRoundOnce().finally(() => {
+                if (!AppState.activeRoundId) releaseRoundEditor();
+                inFlight = null;
+            });
             return inFlight;
         };
         _startRound = startRound;
@@ -1024,8 +1104,15 @@ export function bindOcSubNav() {
             document.getElementById('oc-leaderboard').classList.toggle('hidden', target !== 'leaderboard');
 
             if (target === 'leaderboard') {
-                 import('./card-render.js').then(m => m.updateLiveLeaderboard());
+                import('./card-render.js').then(m => m.updateLiveLeaderboard());
             }
+            import('../oncourse.js').then(({ closeMoreSheet }) => {
+                closeMoreSheet();
+                // The four player cards can put the standings several screens below More.
+                if (target === 'leaderboard' && AppState.currentSideGame === 'bbb') {
+                    document.getElementById('oc-side-game-panel')?.scrollIntoView?.({ block: 'start' });
+                }
+            });
         });
     });
 }

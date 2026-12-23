@@ -21,9 +21,11 @@ All players, emails, course labels, ratings and scores are synthetic. GPS coordi
 
 ## Commands
 
-Baseline authoring: node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js --update-snapshots
-Acceptance: node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js --repeat-each=5
-Unit: npx vitest run tests/unit tests/oncourse.test.js
+Run from the repository root with `GOLDEN_CHROME_EXECUTABLE` set to the pinned executable described below.
+
+- Run the acceptance journeys with `node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js --repeat-each=5`.
+- Run the unit suite with `npm run test:unit`.
+- Only when intentionally updating the [committed baselines](../../tests/golden/baselines/), run `node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js --update-snapshots`.
 
 Commit reviewed baseline changes intentionally; CI never updates snapshots. CI downloads official Chrome Headless Shell155.0.8059.39 and checks SHA25639dcb8c46550632a3d911850ab3b8af840b4e3f6d8622faa2018eb8756278786. Local users set GOLDEN_CHROME_EXECUTABLE to that executable; the suite refuses a different version. Cloud runs use the same Chrome Headless Shell155, the repo lock's Playwright and Linux fonts. The SE project is375×667 Chromium, not WebKit/iOS. Screenshots are regression references, not proof of accessibility or real-device usability.
 

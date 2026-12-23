@@ -215,17 +215,17 @@ async function playAgain() {
         applyToForm(setup);
         const me = uid();
         const selfOpt = Array.from(UI.ocPlayerSelect?.options || []).find(o => o.value === me);
-        const fresh = { scores: {}, compStats: {}, simpleStats: {} };
+        const emptyCard = () => ({ scores: {}, compStats: {}, simpleStats: {} });
         const others = setup.players.map(p => ({
             uid: p.uid, name: p.name,
             ...(p.isGuest ? { isGuest: true } : {}),
             // A saved guest's remembered handicap, exactly as picking them does.
             ...(Number.isFinite(p.hc) ? { dailyHandicapOverride: p.hc } : {}),
-            ...fresh,
+            ...emptyCard(),
         }));
         AppState.roundSelfOptOut = !setup.selfIncluded;
         AppState.liveRoundGroups = setup.selfIncluded
-            ? [{ uid: me, name: selfOpt?.textContent || AppState.currentUser?.displayName || 'Me', ...fresh }, ...others]
+            ? [{ uid: me, name: selfOpt?.textContent || AppState.currentUser?.displayName || 'Me', ...emptyCard() }, ...others]
             : others;
         // Today's round: today's date, today's handicap, no leftover side
         // game or competition from whatever the form was showing.

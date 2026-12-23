@@ -40,6 +40,7 @@ vi.mock('../../src/ui.js', () => ({ UI: mocks.ui }));
 vi.mock('../../src/oncourse.js', () => mocks.oncourse);
 vi.mock('../../src/whs.js', () => ({ calculateDailyHandicap: mocks.calculateDailyHandicap }));
 vi.mock('../../src/course-data.js', () => ({
+    COURSE_DATA: {},
     holesForPar: vi.fn(() => 18),
     holesForCourse: vi.fn(() => 18),
 }));
@@ -211,6 +212,187 @@ describe('Start Round with nobody added yet', () => {
     });
 });
 
+// Round ownership on restore: Start Round records who is scoring, drops a
+// competition link left over from an earlier round, and never replaces a
+// different live round saved on this phone without asking.
+describe('Start Round and the round already saved on this phone', () => {
+    const KEY = 'golf_round_state';
+    const other = JSON.stringify({
+        activeRoundId: 'round_other', roundOwnerUid: 'someone-else',
+        currentRoundCourseName: 'Keperra', currentHole: 7, liveRoundGroups: [],
+    });
+
+    beforeEach(() => {
+        mocks.appState.activeRoundId = null;
+        mocks.appState.currentLiveCompId = null;
+        mocks.appState.currentLiveCompRules = [];
+        globalThis.confirm = vi.fn(() => true);
+    });
+
+    it('lets the scorer sit out when tracking another player', async () => {
+        mocks.appState.liveRoundGroups = [group('student-uid', 'Student')];
+        mocks.appState.roundSelfOptOut = true;
+        try {
+            await bindStartRound()();
+        } finally {
+            mocks.appState.roundSelfOptOut = false;
+        }
+        expect(mocks.appState.liveRoundGroups.map(p => p.uid)).toEqual(['student-uid']);
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+    });
+
+    it('rejects solo Bingo Bango Bongo before asking about a saved round', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<select id="oc-side-game"><option value="bbb">BBB</option></select>');
+        localStorage.setItem(KEY, other);
+        await bindStartRound()();
+        expect(globalThis.alert).toHaveBeenCalledWith('Bingo Bango Bongo needs at least 2 players in the group.');
+        expect(globalThis.confirm).not.toHaveBeenCalled();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(localStorage.getItem(KEY)).toBe(other);
+    });
+
+    it('counts the automatically included scorer for Bingo Bango Bongo', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<select id="oc-side-game"><option value="bbb">BBB</option></select>');
+        mocks.appState.liveRoundGroups = [group('partner')];
+        await bindStartRound()();
+        expect(mocks.appState.liveRoundGroups).toHaveLength(2);
+        expect(mocks.appState.currentSideGame).toBe('bbb');
+        expect(mocks.appState.bbbAwards).toEqual({});
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+    });
+
+    it('drops a stale competition link when no competition is selected', async () => {
+        mocks.appState.currentLiveCompId = 'comp-old';
+        mocks.appState.currentLiveCompRules = [{ name: 'Birdie', pts: 2 }];
+        mocks.ui.ocLinkComp = { value: '' }; // "No Competition Linked"
+        await bindStartRound()();
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+        expect(mocks.appState.currentLiveCompId).toBeNull();
+        expect(mocks.appState.currentLiveCompRules).toEqual([]);
+    });
+
+    it('links the selected competition and its rules', async () => {
+        const sel = document.createElement('select');
+        sel.innerHTML = `<option value="">No Competition Linked</option>
+            <option value="comp-1" data-rules='[{"name":"Birdie","pts":2}]'>Summer Cup</option>`;
+        sel.value = 'comp-1';
+        mocks.ui.ocLinkComp = sel;
+        await bindStartRound()();
+        expect(mocks.appState.currentLiveCompId).toBe('comp-1');
+        expect(mocks.appState.currentLiveCompRules).toEqual([{ name: 'Birdie', pts: 2 }]);
+    });
+
+    it('asks before replacing a different live round, and leaves it alone on No', async () => {
+        localStorage.setItem(KEY, other);
+        globalThis.confirm = vi.fn(() => false);
+        await bindStartRound()();
+        expect(globalThis.confirm).toHaveBeenCalledTimes(1);
+        expect(globalThis.confirm.mock.calls[0][0]).toMatch(/replace/i);
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(document.body.classList.contains('round-active')).toBe(false);
+        expect(localStorage.getItem(KEY)).toBe(other);
+    });
+
+    it('checks the disk after asynchronous handicap lookups, before committing the new round', async () => {
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(async () => {
+            localStorage.setItem(KEY, other);
+            return 10;
+        });
+        globalThis.confirm = vi.fn(() => false);
+        await bindStartRound()();
+        expect(globalThis.confirm).toHaveBeenCalledOnce();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(localStorage.getItem(KEY)).toBe(other);
+    });
+
+    it('leaves the live round alone when another tab holds the scoring lock', async () => {
+        localStorage.setItem(KEY, other);
+        const locks = vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+            locks: { request: async (_name, _options, useLock) => useLock(null) },
+        });
+        try {
+            await bindStartRound()();
+            expect(globalThis.confirm).not.toHaveBeenCalled();
+            expect(mocks.appState.activeRoundId).toBeNull();
+            expect(localStorage.getItem(KEY)).toBe(other);
+        } finally {
+            locks.mockRestore();
+        }
+    });
+
+    it('keeps the saved card and explains when the browser denies lock access', async () => {
+        localStorage.setItem(KEY, other);
+        document.body.insertAdjacentHTML('beforeend',
+            '<div id="oc-round-in-use" class="hidden"><p role="status"></p><button></button></div>');
+        const locks = vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+            locks: { request: async () => { throw new DOMException('Access denied', 'SecurityError'); } },
+        });
+        try {
+            await bindStartRound()();
+            expect(document.querySelector('#oc-round-in-use.hidden')).toBeNull();
+            expect(document.querySelector('#oc-round-in-use p').textContent).toMatch(/browser/i);
+            expect(mocks.appState.activeRoundId).toBeNull();
+            expect(localStorage.getItem(KEY)).toBe(other);
+        } finally {
+            locks.mockRestore();
+        }
+    });
+
+    it('cannot start an ownerless round when the signed-in account changes during setup', async () => {
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(async () => {
+            mocks.appState.currentUser = null;
+            return 10;
+        });
+        await bindStartRound()();
+        expect(mocks.appState.activeRoundId).toBeNull();
+    });
+
+    it('asks even when the round being replaced was restored in memory', async () => {
+        mocks.appState.activeRoundId = 'round_other';
+        localStorage.setItem(KEY, other);
+        globalThis.confirm = vi.fn(() => false);
+        await bindStartRound()();
+        expect(globalThis.confirm).toHaveBeenCalledOnce();
+        expect(mocks.appState.activeRoundId).toBe('round_other');
+        expect(localStorage.getItem(KEY)).toBe(other);
+    });
+
+    it('starts the round once the golfer says Yes', async () => {
+        localStorage.setItem(KEY, other);
+        await bindStartRound()();
+        expect(globalThis.confirm).toHaveBeenCalledTimes(1);
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+    });
+
+    it('preserves an unreadable snapshot when replacement is declined', async () => {
+        localStorage.setItem(KEY, '{broken');
+        globalThis.confirm = vi.fn(() => false);
+        await bindStartRound()();
+        expect(globalThis.confirm).toHaveBeenCalledOnce();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(localStorage.getItem(KEY)).toBe('{broken');
+    });
+
+    it('does not ask when no other round is saved', async () => {
+        await bindStartRound()();
+        expect(globalThis.confirm).not.toHaveBeenCalled();
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+    });
+
+    it('does not ask about a refused start (the saved round is not being replaced)', async () => {
+        localStorage.setItem(KEY, other);
+        mocks.appState.liveRoundGroups = [];
+        mocks.appState.roundSelfOptOut = true;
+        try {
+            await bindStartRound()();
+        } finally {
+            mocks.appState.roundSelfOptOut = false;
+        }
+        expect(globalThis.alert).toHaveBeenCalledWith('Please add at least one player to track.');
+        expect(globalThis.confirm).not.toHaveBeenCalled();
+    });
+});
+
 describe('rememberRoundSetup', () => {
     it('stores course, tee, length, mode and the other players — never a handicap', () => {
         mocks.appState.liveRoundGroups = [
@@ -299,5 +481,71 @@ describe('category refresh while starting a round', () => {
         expect(mocks.appState.liveRoundGroups[0].dailyHandicap).toBe(0);
         release(40); await pending;
         expect(input.value).toBe('0');
+    });
+});
+
+describe('Player list changes while Start Round is loading', () => {
+    const guest = () => group('guest_sam', 'Sam', { isGuest: true, dailyHandicapOverride: 18 });
+
+    beforeEach(() => {
+        mocks.appState.activeRoundId = null;
+        mocks.appState.roundSelfOptOut = false;
+        mocks.oncourse.getPlayerHandicap.mockResolvedValue(10);
+        globalThis.confirm = vi.fn(() => true);
+    });
+
+    it.each([
+        ['adding a guest to a solo round', [], [guest()]],
+        ['removing the only guest', [guest()], []],
+    ])('keeps setup open after %s and starts with the scorer on retry', async (_, initial, edited) => {
+        mocks.appState.liveRoundGroups = initial;
+        const lookup = Promise.withResolvers();
+        mocks.oncourse.getPlayerHandicap.mockReturnValueOnce(lookup.promise);
+        const start = bindStartRound();
+        const pending = start();
+        await vi.waitFor(() => expect(mocks.oncourse.getPlayerHandicap).toHaveBeenCalledWith('host-uid'));
+        mocks.appState.liveRoundGroups = structuredClone(edited);
+        lookup.resolve(10);
+        await pending;
+
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(document.getElementById('oncourse-setup').classList.contains('hidden')).toBe(false);
+        expect(mocks.appState.liveRoundGroups).toMatchObject(edited);
+        expect(globalThis.alert).toHaveBeenCalledWith(expect.stringMatching(/tap Start.*again/i));
+        expect(mocks.ui.btnOcStart.disabled).toBe(false);
+
+        await start();
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+        expect(mocks.appState.liveRoundGroups.map(p => p.uid)).toEqual(['host-uid', ...edited.map(p => p.uid)]);
+    });
+
+    it('checks the player count again on retry if a second guest joined Match Play', async () => {
+        localStorage.setItem('golf_round_state', JSON.stringify({ activeRoundId: 'saved' }));
+        document.body.insertAdjacentHTML('beforeend', '<select id="oc-side-game"><option value="matchplay">Match Play</option></select>');
+        mocks.appState.liveRoundGroups = [guest()];
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(async () => {
+            mocks.appState.liveRoundGroups = [...mocks.appState.liveRoundGroups, group('guest_jo', 'Jo', { isGuest: true })];
+            return 10;
+        });
+        const start = bindStartRound();
+        await start();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(globalThis.confirm).not.toHaveBeenCalled();
+        expect(mocks.appState.liveRoundGroups.map(p => p.uid)).toEqual(['guest_sam', 'guest_jo']);
+
+        await start();
+        expect(globalThis.alert).toHaveBeenLastCalledWith('Match Play and Nassau need exactly 2 players in the group.');
+        expect(mocks.appState.activeRoundId).toBeNull();
+    });
+
+    it('starts with the scorer and guest on the first tap when the list stays unchanged', async () => {
+        mocks.appState.liveRoundGroups = [guest()];
+        await bindStartRound()();
+        expect(globalThis.alert).not.toHaveBeenCalled();
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+        expect(mocks.appState.liveRoundGroups).toMatchObject([
+            { uid: 'host-uid', dailyHandicap: 11 },
+            { uid: 'guest_sam', dailyHandicap: 18 },
+        ]);
     });
 });

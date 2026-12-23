@@ -1,4 +1,6 @@
 import { AppState, mutateList } from '../state.js';
+import { liveHoleNumber } from '../live-hole-number.js';
+import { nextShotNumber } from '../round-shot-number.js';
 import { fairwayFromLie, derivedGir, readPlayMode, physicalHoleFor } from '../play-mode.js';
 import { quickLogWanted as quickLogWantedFor } from '../quick-log.js';
 import { UI } from '../ui.js';
@@ -432,7 +434,22 @@ async function syncShotLineOverlay() {
         delete d.planId;
     }
     const useBtn = document.getElementById('btn-line-use-plan');
-    if (useBtn) useBtn.classList.toggle('hidden', !planLine);
+    if (useBtn) {
+        useBtn.classList.toggle('hidden', !planLine);
+        // Bind the plan and its frame to this mount. A newer mount may still be loading.
+        useBtn.onclick = () => {
+            if (!planLine || seq !== _mountSeq || !_lineCtl) return;
+            const { origin, bearing } = _lineCtl.frame;
+            _lineCtl.setCurves({ intended: planLine });
+            AppState.currentShotData = {
+                ...AppState.currentShotData,
+                lineIntended: toObjs(planLine),
+                lineFrame: { origin: { lat: origin[0], lon: origin[1] }, bearing, courseSlug: slug, physicalHole: physical },
+            };
+            setLineMode('intended');
+            lineReadout();
+        };
+    }
     // S7: mount immediately with empty ghosts - the query is async and a
     // golfer can swipe the moment the canvas appears. loadGhosts applies via
     // setGhosts when it resolves (guarded against a re-mounted controller).
@@ -469,22 +486,6 @@ async function syncShotLineOverlay() {
                     controller.setGhosts({ ghosts: currentGhosts, ghostMode });
                 } else {
                     void syncShotLineOverlay();
-                }
-                return;
-            }
-            // S3: one tap for players who agree with the coach — the plan
-            // becomes the intended line (the same state a swipe would set).
-            if (e.target.closest('#btn-line-use-plan')) {
-                const planLine = planCache.get(planIdFor(slug, physical));
-                if (planLine && _lineCtl) {
-                    const d = { ...AppState.currentShotData };
-                    _lineCtl.setCurves({ intended: planLine });
-                    d.lineIntended = toObjs(planLine);
-                    const f = _lineCtl.frame;
-                    d.lineFrame = { origin: { lat: f.origin[0], lon: f.origin[1] }, bearing: f.bearing, courseSlug: slug, physicalHole: physical };
-                    AppState.currentShotData = d;
-                    setLineMode('intended');
-                    lineReadout();
                 }
             }
         });
@@ -921,7 +922,7 @@ function _beginCapture() {
 function flowState() {
     const d = AppState.currentShotData || {};
     return {
-        shotNumber: d.shotNumber || (AppState.currentHoleShots?.length || 0) + 1,
+        shotNumber: d.shotNumber || nextShotNumber(),
         hasIntended: !!(d.lineIntended && d.lineIntended.length >= 2),
         hasActual: !!(d.lineActual && d.lineActual.length >= 2),
         flightUnseen: !!d.flightUnseen,
@@ -1037,7 +1038,7 @@ export function startNewShotInput(forcedShotNum = null) {
         const pending = pendingPlannedShot();
         if (pending) { loadExistingShotData(pending.id, { mapFirst: mapFirstWanted(), playDefaults: true }); return; }
     }
-    const shotNum = forcedShotNum || (AppState.currentHoleShots?.length || 0) + 1;
+    const shotNum = forcedShotNum || nextShotNumber();
     AppState.currentShotData = newShotData(shotNum);
     resetCurveUndo(); // D29: a new shot starts with an empty line history
 
@@ -1197,7 +1198,7 @@ export function refreshShotWizard() {
     if (title) {
         const n = AppState.currentShotData.shotNumber;
         title.textContent = n
-            ? `🎯 Hole ${AppState.currentShotData.hole || AppState.currentHole} — Shot ${n}`
+            ? `🎯 Hole ${liveHoleNumber(AppState.currentShotData.hole || AppState.currentHole)} — Shot ${n}`
             : '🎯 Shot Command Center';
     }
 
@@ -1635,7 +1636,7 @@ export async function quickLogShot({ actual, intended = null, frame, slug, physi
     dismissUndoCard();
     // A plan saved from the wizard for this hole is the shot being logged.
     const pending = pendingPlannedShot();
-    const d = pending ? { ...pending } : newShotData((AppState.currentHoleShots?.length || 0) + 1);
+    const d = pending ? { ...pending } : newShotData(nextShotNumber());
     if (club) d.club = club;
     if (Array.isArray(intended) && intended.length >= 2) d.lineIntended = toObjs(intended);
     d.lineActual = toObjs(actual);

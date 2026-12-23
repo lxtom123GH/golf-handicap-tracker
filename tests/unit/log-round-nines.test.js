@@ -97,6 +97,26 @@ describe('Log a past round: nine-hole cards', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
+    it.each(['hole-by-hole', 'total-stableford'])('refuses an empty %s card', async (entryMode) => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode(entryMode);
+        $('date').value = '2026-09-01';
+        await submit();
+        expect(writes.last).toBeNull();
+        expect($('score').value).toBe('');
+    });
+
+    it('accepts an explicitly entered zero Stableford total', async () => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode('total-stableford');
+        $('total-stableford-pts').value = '0';
+        $('date').value = '2026-09-01';
+        await submit();
+        expect(writes.last?.adjustedGross).toBeGreaterThan(100);
+    });
+
     it('a rated Keperra nine passes the browser limits and saves as a counting nine', async () => {
         await boot();
         pick('Keperra – Old Course (9 holes)|Blue (Men)');
@@ -129,6 +149,32 @@ describe('Log a past round: nine-hole cards', () => {
         expect($('score').checkValidity()).toBe(true);
         expect($('stat-putts').checkValidity()).toBe(true);
     }, 60_000);
+
+    it('refreshes the date ceiling after midnight and keeps a valid chosen date', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(new Date(2026, 11, 2, 23, 59));
+            // The open button is in On Course, outside the WHS tab fixture.
+            vi.resetModules();
+            mountShippedMarkup();
+            $('player-select').innerHTML = '<option value="u1">Test player</option>';
+            document.body.insertAdjacentHTML('beforeend', '<button id="btn-oc-log-past-round"></button>');
+            const { AppState } = await import('../../src/state.js');
+            AppState.currentUser = { uid: 'u1' };
+            const { bindWHSForm } = await import('../../src/app-v4.js');
+            bindWHSForm();
+            const date = $('date');
+            expect(date.max).toBe('2026-12-02');
+            date.value = '2026-11-15';
+            vi.setSystemTime(new Date(2026, 11, 3, 0, 1));
+            $('btn-oc-log-past-round').click();
+            expect(date.value).toBe('2026-11-15');
+            date.value = '2026-12-03';
+            expect(date.checkValidity()).toBe(true);
+            date.value = '2026-12-04';
+            expect(date.validity.rangeOverflow).toBe(true);
+        } finally { vi.useRealTimers(); }
+    });
 
     it('ratings that fail the nine-aware check save as NOT counting, with a reason', async () => {
         await boot();
@@ -233,6 +279,18 @@ describe('Log a past round: nine-hole cards', () => {
         expect(Number($('stat-fwy').max)).toBeGreaterThan(9);
         expect(Number($('stat-fwy').max)).toBeLessThanOrEqual(14);
     }, 60_000);
+
+    it('distinguishes zero optional stats from unrecorded stats', async () => {
+        await boot();
+        pick('Keperra - Old (1-18)|Yellow (Men)');
+        mode('manual-ags');
+        $('date').value = '2026-09-01';
+        $('score').value = '95';
+        $('stat-fwy').value = '0';
+        $('stat-gir').value = '0';
+        await submit();
+        expect(writes.last?.stats).toEqual({ putts: null, fwy: 0, gir: 0 });
+    });
 
     it('a Custom nine with no hole pars: up to one fairway a hole is allowed', async () => {
         await boot();

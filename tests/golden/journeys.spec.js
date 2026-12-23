@@ -41,9 +41,14 @@ async function setup(page, holes) {
 test('synthetic nine: sign in, every hole, saved round and updated differential', async ({ page }, info) => {
     test.setTimeout(150_000);
     const email = await approved(page, info);
-    await seedHandicapByEmail(email, 18);
-    await page.locator('#btn-logout').click();
+    // Seed between sessions so the write cannot race the first profile read.
+    await Promise.all([
+        page.waitForEvent('load'),
+        page.locator('#btn-logout').click(),
+    ]);
+    await expect(page.locator('#btn-login')).toBeVisible();
     await expect(page.locator('#btn-login')).toHaveText('Login');
+    await seedHandicapByEmail(email, 18);
     await page.locator('#auth-email').fill(email);
     await page.locator('#auth-password').fill(password);
     await page.locator('#btn-login').click();
