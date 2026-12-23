@@ -160,6 +160,41 @@ test('a browser without Web Locks cannot open the scorecard, and the saved round
     expect(await saved()).toBe(before);
 });
 
+test('a guest still being saved when Match Play starts stays off the live card', async ({ page, context }) => {
+    await registerFreshUser(page);
+    await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
+    await page.locator('#btn-mode-simple').click();
+    await page.locator('#btn-round-18').click();
+    await page.locator('#oc-course-select').selectOption({ label: 'Ashgrove GC' });
+    await page.locator('#oc-guest-name').fill('Brother One');
+    await page.locator('#btn-oc-add-guest').click();
+    await expect(page.locator('#oc-players-list')).toContainText('Brother One');
+
+    // Offline, the guest write is not acknowledged until the signal returns.
+    await context.setOffline(true);
+    await page.locator('#oc-guest-name').fill('Late Guest');
+    await page.locator('#btn-oc-add-guest').click();
+    await expect(page.locator('#btn-oc-add-guest')).toBeDisabled();
+    await page.locator('#oc-side-game').selectOption('matchplay');
+    await page.locator('#btn-oc-start').click();
+    await expect(page.locator('#oncourse-hub')).toBeVisible({ timeout: 20_000 });
+
+    const cards = page.locator('#oc-group-scores .compact-score-card');
+    await expect(cards).toHaveCount(2);
+    const told = [];
+    page.on('dialog', d => { told.push(d.message()); d.accept(); });
+    await context.setOffline(false);
+    // The pick list gaining the guest shows the delayed write has landed.
+    await expect(page.locator('#oc-player-select option', { hasText: 'Late Guest (guest)' })).toHaveCount(1, { timeout: 30_000 });
+    // The next score tap saves the two-player round, not a third player.
+    await cards.first().locator('.btn-grid-plus').click();
+    const names = await page.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state')).liveRoundGroups.map(p => p.name));
+    expect(names).toHaveLength(2);
+    expect(names).not.toContain('Late Guest');
+    await expect(cards).toHaveCount(2);
+    expect(told).toEqual([expect.stringMatching(/Late Guest was saved as a guest but not added to this round/)]);
+});
+
 test('Simple mode: Finish opens the round summary with the shots counted', async ({ page }) => {
     await registerFreshUser(page);
     await page.locator('.tab-btn[data-target="tab-oncourse"]').click();

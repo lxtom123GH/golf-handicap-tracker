@@ -46,19 +46,33 @@ export function bindAddGuest() {
         btn.disabled = true;
         const previous = btn.textContent;
         btn.textContent = 'Adding...';
+        // Offline, the write is not acknowledged until the signal returns. A
+        // round may have started, ended or restarted by then, or the account
+        // may have changed: the guest belongs only to the setup it was typed in.
+        const ownerUid = AppState.currentUser?.uid;
+        let roundChanged = false;
+        const watchRound = e => { if (e.detail.property === 'activeRoundId') roundChanged = true; };
+        window.addEventListener('stateChange', watchRound);
         try {
             const { createGuest } = await import('../guests.js');
             const guest = await createGuest(name);
-            AppState.liveRoundGroups = [...AppState.liveRoundGroups, {
-                uid: guest.uid,
-                name: guest.name,
-                isGuest: true,
-                scores: {},
-                compStats: {},
-                simpleStats: {}
-            }];
+            if (AppState.currentUser?.uid !== ownerUid) {
+                alert("A guest was saved under the previous account and was not added to this round.");
+                return;
+            }
+            const late = roundChanged || Boolean(AppState.activeRoundId);
+            if (!late) {
+                AppState.liveRoundGroups = [...AppState.liveRoundGroups, {
+                    uid: guest.uid,
+                    name: guest.name,
+                    isGuest: true,
+                    scores: {},
+                    compStats: {},
+                    simpleStats: {}
+                }];
+            }
             input.value = '';
-            say(`${guest.name} added as a guest - their card will count toward a handicap you keep for them.`, true);
+            say(late ? '' : `${guest.name} added as a guest - their card will count toward a handicap you keep for them.`, true);
             // Owner 2026-09-20: the new guest is pickable from the list for
             // the rest of this session (next boot lists them from Firestore).
             if (UI.ocPlayerSelect) {
@@ -77,10 +91,13 @@ export function bindAddGuest() {
                 opt.textContent = `${guest.name} (guest)`;
                 group.appendChild(opt);
             }
+            // The setup note is hidden during a round, so use an alert.
+            if (late) alert(`${guest.name} was saved as a guest but not added to this round. You can pick them from the player list next time.`);
         } catch (err) {
             console.error('[Guests] could not add:', err);
             say(userErrorMessage(err, 'Could not add that guest. Check your connection, then try Add guest again.'));
         } finally {
+            window.removeEventListener('stateChange', watchRound);
             btn.disabled = false;
             btn.textContent = previous;
         }
