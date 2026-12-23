@@ -3,6 +3,7 @@
 // scripts/merge-traced-holes.mjs — the human merge step for traced holes
 // ==========================================
 //
+// After generating, validating and reviewing the trace file, for example:
 //   node scripts/merge-traced-holes.mjs public/courses/keperra.traced.json \
 //        --into public/courses/keperra.json --kinds green,bunker --holes 10,15,24
 //
@@ -14,7 +15,11 @@
 // per-feature provenance so the wizard's attribution line can say where a
 // polygon came from.
 
+import { cliUsage } from './lib/cli.js';
 import { readFileSync, writeFileSync } from 'node:fs';
+
+const usage = cliUsage(import.meta.url, '<traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]',
+    'Update the target in place. Defaults to green features on all existing holes.');
 
 const args = process.argv.slice(2);
 const src = args[0];
@@ -24,7 +29,7 @@ const kinds = new Set((opt('--kinds', 'green')).split(',').map(s => s.trim()).fi
 const holesArg = opt('--holes', '');
 const only = holesArg ? new Set(holesArg.split(',').map(Number)) : null;
 const allowNew = args.includes('--allow-new');
-if (!src || !into) { console.error('usage: merge-traced-holes.mjs <traced.json> --into <course.json> [--kinds green,bunker] [--holes 10,15] [--allow-new]'); process.exit(2); }
+if (!src || !into) { console.error(usage); process.exit(2); }
 
 const traced = JSON.parse(readFileSync(src, 'utf8'));
 const course = JSON.parse(readFileSync(into, 'utf8'));

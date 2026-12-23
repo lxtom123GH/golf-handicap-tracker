@@ -23,8 +23,10 @@ scratch/
 
 # P030 per-run generated emulator config (auto-deleted by the runner)
 .firebase.emu-run.json
+.firebase.emu-run.*.json
 # scripts/run-e2e-isolated.mjs per-run emulator config
 firebase.e2e-isolated.local.json
+firebase.e2e-isolated.*.local.json
 
 # Playwright churns this every run; its content is never meaningful (Claude, #178 aside)
 test-results/.last-run.json
