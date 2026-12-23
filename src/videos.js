@@ -377,17 +377,23 @@ function initCompare() {
         }
     });
 
+    let loadSequence = 0;
     loadBtn.addEventListener('click', async () => {
-        if (!selA.value || !selB.value) { showToast('Pick two videos first.'); return; }
+        const request = ++loadSequence;
+        const a = selA.value, b = selB.value;
+        if (!a || !b) { showToast('Pick two videos first.'); return; }
+        const current = () => request === loadSequence && a === selA.value && b === selB.value;
         try {
-            vidA.src = await getDownloadURL(storageRef(storage, selA.value));
-            vidB.src = await getDownloadURL(storageRef(storage, selB.value));
+            const urls = await Promise.all([a, b].map(path => getDownloadURL(storageRef(storage, path))));
+            if (!current()) return;
+            [vidA.src, vidB.src] = urls;
             impactA = impactB = null;
             document.getElementById('impact-a-label').textContent = '';
             document.getElementById('impact-b-label').textContent = '';
             status.textContent = 'Mark impact on both clips to lock the sync.';
             stage.classList.remove('hidden');
         } catch (e) {
+            if (!current()) return;
             console.error('[Compare] load failed:', e);
             showToast('Could not load one of the videos. Check your connection, then choose the videos again.');
         }
