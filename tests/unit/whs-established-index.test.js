@@ -274,6 +274,20 @@ describe('overlapping WHS snapshots', () => {
             expect(h.updates).toEqual([]);
         });
 
+    it('ignores a callback delivered after its listener stopped, before reading history', async () => {
+        const stopped = h.snapshotCb;
+        view('another-athlete');
+        await fireSnapshot(roundsAt(90));
+
+        getDoc.mockClear();
+        h.snapshotCb = stopped;
+        await fireSnapshot(roundsAt(82));
+
+        expect(getDoc).not.toHaveBeenCalled();
+        expect(AppState.handicapIndex).toBe('16.0');
+        expect([h.updates, h.sets]).toEqual([[], []]);
+    });
+
     it('drops my pending publication when a new listener has my corrected rounds', async () => {
         const resume = await pauseSnapshot(92, 'publication');
         view('another-athlete');
