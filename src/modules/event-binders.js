@@ -840,11 +840,23 @@ export function bindStartRound() {
             // Re-read the slot after the last await. Another tab may have
             // started a round while the handicap lookups were in flight.
             if (!await claimRoundEditor() || user !== AppState.currentUser || user.uid !== ownerUid) return;
+            if (AppState.liveRoundGroups !== initialGroups) {
+                // Leave late additions ready for setup without applying the old group's lookups.
+                mutateList('liveRoundGroups', list => {
+                    for (const player of list) {
+                        if (initialGroups.includes(player)) continue;
+                        player.handicapIndex ??= null;
+                        player.dailyHandicap ??= Number.isFinite(player.dailyHandicapOverride) ? player.dailyHandicapOverride : null;
+                        player.dailyHandicapHoles ??= roundHoles;
+                    }
+                });
+                alert("The player list changed. Tap Start Round again.");
+                return;
+            }
             const roundId = `round_${Date.now()}`;
             if (!confirmRoundStart(roundId)) return;
 
-            // Keep roster edits made while handicaps were being resolved.
-            if (AppState.liveRoundGroups === initialGroups) AppState.liveRoundGroups = players;
+            AppState.liveRoundGroups = players;
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
             // must never depend on the tee <select>, which resets on reload.
             AppState.currentRoundCourseName = roundCourseName;
