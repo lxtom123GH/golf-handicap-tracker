@@ -203,9 +203,14 @@ async function loadFollowing() {
                 button.disabled = true;
                 try {
                     await unfollowPlayer(uid);
-                } catch {
-                    button.textContent = 'Unfollow failed — retry';
-                    button.disabled = false;
+                } catch (err) {
+                    console.error('[Social] Unfollow failed:', err);
+                    if (AppState.currentUser?.uid !== myUid) return;
+                    for (const current of listEl.querySelectorAll('.unfollow-btn')) {
+                        if (current.dataset.uid !== uid) continue;
+                        current.textContent = 'Unfollow failed — retry';
+                        current.disabled = false;
+                    }
                 }
             });
             if (listEl) listEl.appendChild(li);
