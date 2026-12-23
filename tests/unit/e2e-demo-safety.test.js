@@ -95,6 +95,14 @@ describe('playwright.config.js', () => {
         for (const f of ['firebase.json', 'firebase.ci.json']) expect(() => assertEmulatorConfigIsLoopback(join(ROOT, f)), f).not.toThrow();
     });
 
+    // Without a rules file the emulator allows every read and write, so browser
+    // tests would pass on queries that production refuses (issue #71).
+    it('runs CI browser tests under the same Firestore rules as production', () => {
+        const read = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')).firestore;
+        expect(read('firebase.ci.json')).toEqual(read('firebase.json'));
+        expect(read('firebase.ci.json').rules).toBe('firestore.rules');
+    });
+
     it('sends every browser type\'s off-box traffic to a dead loopback proxy', async () => {
         const cfg = await load();
         for (const p of cfg.projects) {
