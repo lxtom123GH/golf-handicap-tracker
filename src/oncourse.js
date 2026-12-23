@@ -625,7 +625,13 @@ export function openFinishModal() {
 
     // v6.7.0 Locker Room Actions
     const btnPostHome = document.getElementById('btn-post-home');
-    if (btnPostHome) btnPostHome.onclick = () => endRoundCleanup();
+    if (btnPostHome) btnPostHome.onclick = () => {
+        // The blob stays in memory through upload and retry, until the diary is saved.
+        const unsaved = audioDiaryState === 'recording' || audioDiaryState === 'stopping' || audioBlob !== null;
+        if (unsaved && confirm("Discard your unsaved audio diary and return to Home? "
+            + "If an upload fails, you won't be able to retry it.") === false) return;
+        endRoundCleanup();
+    };
 
     const btnPostAnalyze = document.getElementById('btn-post-analyze');
     if (btnPostAnalyze) {

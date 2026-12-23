@@ -249,3 +249,60 @@ it('reports an upload failure after Home without offering a retry in the next ro
     expect(button.textContent).toContain('Record Audio Diary');
     expect(button.disabled).toBe(false);
 });
+
+const unsavedStages = ['recording', 'stopping', 'review', 'uploading'];
+
+async function prepareUnsavedDiary(stage) {
+    const home = await bindReturnHome();
+    const service = await startDiary();
+    const pending = Promise.withResolvers();
+    const upload = vi.spyOn(service, 'uploadDiary').mockReturnValue(pending.promise);
+    if (stage !== 'recording') button.click();
+    if (stage === 'review' || stage === 'uploading') await vi.advanceTimersByTimeAsync(10);
+    if (stage === 'uploading') button.querySelector('.btn-success').click();
+    return { home, service, pending, upload };
+}
+
+it.each(unsavedStages)('keeps the round and take when Home is cancelled during %s', async stage => {
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    const { home, pending, upload } = await prepareUnsavedDiary(stage);
+    home.click();
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/discard.*diary/i));
+    expect(document.getElementById('oncourse-setup').classList.contains('hidden')).toBe(true);
+    if (stage === 'recording') {
+        expect(track.readyState).toBe('live');
+        button.click();
+    }
+    await vi.advanceTimersByTimeAsync(10);
+    if (stage !== 'uploading') button.querySelector('.btn-success').click();
+    expect(upload).toHaveBeenCalledOnce();
+    expect(upload.mock.calls[0][0].size).toBe(5);
+    pending.resolve('diary-url');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.textContent).toContain('Saved');
+
+    home.click();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(document.getElementById('oncourse-setup').classList.contains('hidden')).toBe(false);
+});
+
+it.each(unsavedStages)('discards only after confirmation when leaving during %s', async stage => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    const { home, service, pending, upload } = await prepareUnsavedDiary(stage);
+    const previousUpload = button.querySelector('.btn-success');
+    home.click();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(track.readyState).toBe('ended');
+    expect(service.mediaRecorder).toBeNull();
+    expect(document.getElementById('oncourse-setup').classList.contains('hidden')).toBe(false);
+    const { AppState } = await import('../../src/state.js');
+    AppState.activeRoundId = 'next-round';
+    previousUpload?.click();
+    pending.resolve('diary-url');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(upload).toHaveBeenCalledTimes(stage === 'uploading' ? 1 : 0);
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+});
