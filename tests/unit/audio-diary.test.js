@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: {}, functions: {}, storage: {} }));
+vi.mock('../../src/modules/event-binders.js');
+
+let button, permission, getUserMedia, track, stream, start, stop;
+
+beforeEach(async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    document.body.innerHTML = '<button id="btn-post-audio">Record Audio Diary</button>';
+    button = document.getElementById('btn-post-audio');
+    const { initOnCourse } = await import('../../src/oncourse.js');
+    initOnCourse();
+    await vi.dynamicImportSettled();
+
+    permission = Promise.withResolvers();
+    getUserMedia = vi.fn(() => permission.promise);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('alert', vi.fn());
+    track = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+    stream = { getTracks: () => [track] };
+    start = vi.fn();
+    stop = vi.fn(function () { setTimeout(() => this.onstop(), 10); });
+    vi.stubGlobal('MediaRecorder', class {
+        static isTypeSupported() { return true; }
+        start = start;
+        stop = stop;
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+});
+
+it('shows Stop for a live microphone after a second tap and a late permission grant', async () => {
+    button.click();
+    button.click();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(track.readyState).toBe('live');
+    expect(button.textContent).toContain('Stop (00:01)');
+    expect(button.disabled).toBe(false);
+
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(track.readyState).toBe('ended');
+    expect(button.textContent).toContain('Play');
+});
+
+it('recovers from denial and ignores repeated taps while a normal stop finishes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    button.click();
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).not.toContain('Stop');
+    permission.reject(new DOMException('Denied', 'NotAllowedError'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(start).not.toHaveBeenCalled();
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+
+    getUserMedia.mockResolvedValueOnce(stream);
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.textContent).toContain('Stop (00:00)');
+    button.click();
+    button.click();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1010);
+    expect(track.readyState).toBe('ended');
+    expect(button.textContent).toContain('Upload Diary');
+});
+
+it.each(['start', 'stop'])('releases the microphone if recorder %s throws', async action => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const method = action === 'start' ? start : stop;
+    method.mockImplementationOnce(() => { throw new Error('Recorder failed'); });
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    if (action === 'stop') {
+        button.click();
+        await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(method).toHaveBeenCalledOnce();
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(track.readyState).toBe('ended');
+    expect(button.disabled).toBe(false);
+});

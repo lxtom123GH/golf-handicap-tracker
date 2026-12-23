@@ -56,21 +56,37 @@ export const AudioService = {
         const hasPermission = await this.requestPermissions();
         if (!hasPermission) throw new Error("Microphone permission required");
 
+        try {
+            this.audioChunks = [];
+            const mimeType = getSupportedMimeType();
+            const options = mimeType ? { mimeType } : {};
+
+            this.mediaRecorder = new MediaRecorder(this.stream, options);
+
+            this.mediaRecorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    this.audioChunks.push(event.data);
+                }
+            };
+
+            this.mediaRecorder.start();
+            console.log(`[AudioService] Recording started — MIME: ${this.mediaRecorder.mimeType || 'browser default'}`);
+        } catch (err) {
+            // Permission already opened the microphone, even if the recorder never started.
+            this.releaseRecording();
+            throw err;
+        }
+    },
+
+    releaseRecording() {
+        if (this.mediaRecorder) {
+            this.mediaRecorder.ondataavailable = null;
+            this.mediaRecorder.onstop = null;
+        }
+        this.stream?.getTracks().forEach(track => track.stop());
+        this.stream = null;
+        this.mediaRecorder = null;
         this.audioChunks = [];
-
-        const mimeType = getSupportedMimeType();
-        const options = mimeType ? { mimeType } : {};
-
-        this.mediaRecorder = new MediaRecorder(this.stream, options);
-
-        this.mediaRecorder.ondataavailable = (event) => {
-            if (event.data.size > 0) {
-                this.audioChunks.push(event.data);
-            }
-        };
-
-        this.mediaRecorder.start();
-        console.log(`[AudioService] Recording started — MIME: ${this.mediaRecorder.mimeType || 'browser default'}`);
     },
 
     /**
@@ -78,25 +94,17 @@ export const AudioService = {
      * Explicitly stops all MediaStream tracks to turn off the hardware microphone indicator.
      * @returns {Promise<Blob>}
      */
-    stopRecording() {
-        return new Promise((resolve, reject) => {
-            if (!this.mediaRecorder) return reject(new Error("No active recorder"));
-
-            this.mediaRecorder.onstop = () => {
-                const blob = new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
-
-                // CRITICAL: Stop tracks explicitly to kill the microphone hardware light
-                if (this.stream) {
-                    this.stream.getTracks().forEach(track => track.stop());
-                    this.stream = null;
-                }
-                this.mediaRecorder = null;
-                this.audioChunks = [];
-                resolve(blob);
-            };
-
-            this.mediaRecorder.stop();
-        });
+    async stopRecording() {
+        try {
+            if (!this.mediaRecorder) throw new Error("No active recorder");
+            await new Promise(resolve => {
+                this.mediaRecorder.onstop = resolve;
+                this.mediaRecorder.stop();
+            });
+            return new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
+        } finally {
+            this.releaseRecording();
+        }
     },
 
     /**
