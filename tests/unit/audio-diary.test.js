@@ -306,3 +306,40 @@ it.each(unsavedStages)('discards only after confirmation when leaving during %s'
     expect(button.textContent).toContain('Record Audio Diary');
     expect(button.disabled).toBe(false);
 });
+
+it('asks for another take when the recorder stopped itself without audio', async () => {
+    const { AudioService } = await import('../../src/services/audioService.js');
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    const recorder = AudioService.mediaRecorder;
+    recorder.state = 'inactive';
+    recorder.ondataavailable({ data: new Blob([]) });
+    recorder.onstop?.();
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(track.readyState).toBe('ended');
+    expect(button.querySelector('.btn-success')).toBeNull();
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+    expect(alert).toHaveBeenCalledWith(expect.stringMatching(/record.*again/i));
+});
+
+it('never uploads or reports Saved for a zero-byte take after Stop', async () => {
+    const { AudioService } = await import('../../src/services/audioService.js');
+    const upload = vi.spyOn(AudioService, 'uploadDiary').mockResolvedValue('empty-url');
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+    button.querySelector('.btn-success')?.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(upload).not.toHaveBeenCalled();
+    expect(button.textContent).not.toContain('Saved');
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+    expect(alert).toHaveBeenCalledWith(expect.stringMatching(/record.*again/i));
+});

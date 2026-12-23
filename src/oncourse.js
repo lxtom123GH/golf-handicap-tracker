@@ -1534,6 +1534,7 @@ async function handleAudioDiaryClick() {
             updateAudioUI();
             const blob = await AudioService.stopRecording();
             if (signal.aborted) return;
+            if (!blob) return resetEmptyDiary();
             audioBlob = blob;
             audioDiaryState = 'review';
             updateAudioUI();
@@ -1622,6 +1623,13 @@ function clearRecordedDiary() {
     audioBlob = null;
 }
 
+function resetEmptyDiary() {
+    clearRecordedDiary();
+    audioDiaryState = 'idle';
+    updateAudioUI();
+    alert("No audio was captured. Please record your diary again.");
+}
+
 function playRecordedAudio() {
     if (!audioBlob) return;
     // Revoke the previous object URL before creating a new one to prevent RAM leaks on mobile
@@ -1635,6 +1643,7 @@ function playRecordedAudio() {
 
 async function uploadRecordedDiary() {
     if (!audioBlob) return;
+    if (!audioBlob.size) return resetEmptyDiary();
 
     const { signal } = audioSession;
     const btnAudio = document.getElementById('btn-post-audio');

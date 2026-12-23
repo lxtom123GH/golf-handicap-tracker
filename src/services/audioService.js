@@ -99,7 +99,7 @@ export const AudioService = {
     /**
      * Stops recording and resolves with the final audio Blob.
      * Explicitly stops all MediaStream tracks to turn off the hardware microphone indicator.
-     * @returns {Promise<Blob>}
+     * @returns {Promise<Blob|null>} Null if the recorder finished without audio.
      */
     async stopRecording() {
         const { mediaRecorder: recorder, audioChunks } = this;
@@ -112,6 +112,7 @@ export const AudioService = {
                     recorder.stop();
                 });
             }
+            if (recorder.state === 'inactive' && !audioChunks.length) return null;
             return new Blob(audioChunks, { type: recorder.mimeType });
         } finally {
             if (recorder) recorder.onstop = null;
