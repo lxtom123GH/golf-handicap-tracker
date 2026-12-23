@@ -274,6 +274,46 @@ describe('overlapping WHS snapshots', () => {
             expect(h.updates).toEqual([]);
         });
 
+    it.each([0, 1, 2, 3])('publishes only my correction when switching players during read %i', async read => {
+        const finishOlder = await pauseSnapshot(92, 'publication');
+        view('another-athlete');
+        view('u1');
+
+        // Calculation and publication each read history first, then profile.
+        if (read % 2 === 1) getDoc.mockResolvedValueOnce(missing);
+        const finishCorrection = await pauseSnapshot(82, read < 2 ? 'calculation' : 'publication');
+        view('another-athlete');
+        await fireSnapshot(roundsAt(90), { cached: true });
+        const shown = AppState.currentRounds;
+        await finishCorrection();
+        await finishOlder();
+
+        expect(AppState.currentRounds).toBe(shown);
+        expect(AppState.handicapIndex).toBe('16.0');
+        expect(AppState.handicapRoundsCacheOnly).toBe(true);
+        expect(setDoc.mock.calls.map(([ref, data]) => [ref._path, data])).toMatchObject([
+            ['users/u1/private/handicap', { indexHistory: [{ index: '8.0' }] }],
+            ['profiles/u1', { handicapIndex: '8.0' }],
+        ]);
+        expect(h.updates).toEqual([]);
+    });
+
+    it('drops my pending calculation after switching players if the signed-in golfer changes', async () => {
+        const resume = await pauseSnapshot(82, 'calculation');
+        view('another-athlete');
+        AppState.currentUser = { uid: 'u2' };
+        await resume();
+        expect([h.updates, h.sets]).toEqual([[], []]);
+    });
+
+    it('does not publish a student’s pending calculation after switching players', async () => {
+        view('student');
+        const resume = await pauseSnapshot(82, 'calculation');
+        view('another-athlete');
+        await resume();
+        expect([h.updates, h.sets]).toEqual([[], []]);
+    });
+
     it('ignores a callback delivered after its listener stopped, before reading history', async () => {
         const stopped = h.snapshotCb;
         view('another-athlete');

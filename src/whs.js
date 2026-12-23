@@ -452,10 +452,13 @@ export function listenToWHSRounds() {
     // own button never shows over a student's header.
     document.getElementById('btn-set-start-index')?.classList.add('hidden');
 
-    function render(snapshot, { lowHI, priorHI, established }) {
+    function calculateSnapshot(snapshot, { lowHI, priorHI, established }) {
         const newRounds = [];
         snapshot.forEach(doc => newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() })));
-        const { index, usedIds, details } = calculateIndex(newRounds, lowHI, priorHI, established);
+        return { newRounds, ...calculateIndex(newRounds, lowHI, priorHI, established) };
+    }
+
+    function render({ newRounds, index, usedIds, details }, { priorHI, established }) {
         _lastCalculated = { viewer, uid: viewed, index };
         // Until the rounds establish one, the index on the profile (a declared
         // starting index) is the one in use: On Course reads it for Daily
@@ -469,7 +472,6 @@ export function listenToWHSRounds() {
         AppState.handicapIndex = shownIndex;
         AppState.currentRounds = newRounds;
         syncStartingIndexButton(index, shownIndex, established);
-        return { lowHI, priorHI, established, index };
     }
 
     // Switching the display stops rendering immediately. Only a new listener
@@ -497,22 +499,29 @@ export function listenToWHSRounds() {
 
         latest = snapshot;
         const isCurrent = () => active && latest === snapshot && AppState.viewingPlayerId === viewed;
+        // Optimistic rounds belong on screen only. A confirmed result can
+        // still be published after the golfer switches the displayed player.
+        const canPublish = () => confirmed(snapshot) && ownVersion === ownListenerVersion
+            && latest === snapshot && AppState.currentUser === viewer;
         // Recheck caps on confirmation in case history was unavailable offline.
         if (rendered && !confirmed(snapshot)) return;
         const inputs = await fetchLowHI(viewed);
-        if (!isCurrent()) return;
+        const show = isCurrent();
+        if (!show && !canPublish()) return;
+        let index = rendered?.index;
         if (!rendered || rendered.lowHI !== inputs.lowHI || rendered.priorHI !== inputs.priorHI
             || rendered.established !== inputs.established) {
-            rendered = render(snapshot, inputs);
-            AppState.handicapRoundsCacheOnly = cacheOnly;
+            const result = calculateSnapshot(snapshot, inputs);
+            index = result.index;
+            if (show) {
+                render(result, inputs);
+                rendered = { ...inputs, index };
+                AppState.handicapRoundsCacheOnly = cacheOnly;
+            }
         }
 
-        // Optimistic rounds belong on screen only. Their batch may roll back
-        // independently of the profile and index history writes.
-        const canPublish = () => ownVersion === ownListenerVersion
-            && latest === snapshot && AppState.currentUser === viewer;
-        if (confirmed(snapshot) && rendered.index != null && canPublish()) {
-            await updateUserHandicapIndexArray(rendered.index, canPublish);
+        if (index != null && canPublish()) {
+            await updateUserHandicapIndexArray(index, canPublish);
             if (isCurrent()) rendered.published = true;
         }
     }, (err) => {
