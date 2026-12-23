@@ -6,6 +6,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { localToday, toLocalDateString } from '../../src/dates.js';
 
 const h = vi.hoisted(() => ({
     setDoc: vi.fn(() => new Promise(() => {})), // offline: never settles
@@ -44,6 +45,28 @@ const pick = (id) => {
 };
 
 describe('Practice drill log', () => {
+    it.each([
+        ['the default date', null],
+        ['a date picked by the golfer', '2024-02-29'],
+    ])('keeps %s for two consecutive drill saves', (_, pickedDate) => {
+        const dateInput = document.getElementById('drill-date');
+        expect(dateInput.value).toBe(localToday());
+        if (pickedDate) dateInput.value = pickedDate;
+        const expectedDate = dateInput.value;
+
+        for (const drillId of ['bunker_game', 'up_down']) {
+            pick(drillId);
+            const count = document.querySelector('#form-log-practice .drill-outcome-field');
+            count.value = '2';
+            count.dispatchEvent(new Event('input'));
+            document.getElementById('btn-save-practice').click();
+        }
+
+        const savedDates = h.setDoc.mock.calls.map(([, drill]) => toLocalDateString(drill.date));
+        expect(savedDates).toEqual([expectedDate, expectedDate]);
+        expect(dateInput.value).toBe(expectedDate);
+    });
+
     it('every count starts at 0, including templates with no default', () => {
         for (const id of ['bunker_game', 'ladder_putt', 'gauntlet_putt']) {
             pick(id);
