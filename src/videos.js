@@ -16,10 +16,10 @@ import { aiErrorMessage } from './ai-errors.js';
 import { db, storage, auth, functions } from './firebase-config.js';
 import { httpsCallable } from 'firebase/functions';
 import {
-    collection, query, where, orderBy, getDocs, addDoc, deleteDoc, doc,
-    getDoc, serverTimestamp, runTransaction, increment, updateDoc
+    collection, query, where, orderBy, getDocs, deleteDoc, doc, documentId, getDocsFromServer,
+    getDoc, serverTimestamp, writeBatch, increment, updateDoc
 } from 'firebase/firestore';
-import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
+import { ref as storageRef, uploadBytesResumable, getDownloadURL, getMetadata, deleteObject } from 'firebase/storage';
 import { AppState } from './state.js';
 import { escapeHtml } from './escape.js';
 import { showToast } from './modules/score-input.js';
@@ -46,6 +46,13 @@ async function bumpUsage(uid, deltaBytes) {
     await updateDoc(doc(db, 'users', uid), { videoBytesUsed: increment(deltaBytes) });
 }
 
+const pendingVideoIds = new Map();
+
+function forgetUpload(key) {
+    pendingVideoIds.delete(key);
+    try { sessionStorage.removeItem(key); } catch { /* storage disabled */ }
+}
+
 /** Upload one video for the signed-in user. Returns the new doc id. */
 async function uploadVideo(file, { angle, note }, onProgress) {
     const uid = auth.currentUser?.uid;
@@ -53,6 +60,16 @@ async function uploadVideo(file, { angle, note }, onProgress) {
     if (!file.type.startsWith('video/')) throw new InputMessage('That file is not a video. Choose a video file, then try again.');
     if (file.size >= MAX_FILE_BYTES) throw new InputMessage(`Videos are capped at ${formatBytes(MAX_FILE_BYTES)} each — trim the clip first.`);
 
+    const key = 'pending-video:' + JSON.stringify([uid, file.name, file.type, file.size, file.lastModified]);
+    let id = pendingVideoIds.get(key);
+    try { id ||= sessionStorage.getItem(key); } catch { /* retain in-memory retries */ }
+    const videos = collection(db, 'videos');
+    const docRef = id ? doc(db, 'videos', id) : doc(videos);
+    if (id) {
+        // A commit may already have charged this clip before the connection dropped.
+        const saved = await getDocsFromServer(query(videos, where('uid', '==', uid), where(documentId(), '==', id)));
+        if (!saved.empty) { forgetUpload(key); return id; }
+    }
     const { quota, used } = await quotaFor(uid);
     if (used + file.size > quota) {
         throw new InputMessage(`This would exceed your ${formatBytes(quota)} video allowance `
@@ -60,16 +77,27 @@ async function uploadVideo(file, { angle, note }, onProgress) {
     }
 
     const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
-    const path = `videos/${uid}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const task = uploadBytesResumable(storageRef(storage, path), file, { contentType: file.type });
+    const path = `videos/${uid}/${docRef.id}.${ext}`;
+    const object = storageRef(storage, path);
+    let uploaded = false;
+    if (id) {
+        try { await getMetadata(object); uploaded = true; }
+        catch (e) { if (e.code !== 'storage/object-not-found') throw e; }
+    } else {
+        pendingVideoIds.set(key, docRef.id);
+        try { sessionStorage.setItem(key, docRef.id); } catch { /* retain in-memory retries */ }
+    }
+    if (!uploaded) {
+        const task = uploadBytesResumable(object, file, { contentType: file.type });
+        await new Promise((resolve, reject) => {
+            task.on('state_changed',
+                s => onProgress && onProgress(Math.round((s.bytesTransferred / s.totalBytes) * 100)),
+                reject, resolve);
+        });
+    }
 
-    await new Promise((resolve, reject) => {
-        task.on('state_changed',
-            s => onProgress && onProgress(Math.round((s.bytesTransferred / s.totalBytes) * 100)),
-            reject, resolve);
-    });
-
-    const docRef = await addDoc(collection(db, 'videos'), {
+    const batch = writeBatch(db);
+    batch.set(docRef, {
         uid, path,
         bytes: file.size,
         contentType: file.type,
@@ -77,7 +105,9 @@ async function uploadVideo(file, { angle, note }, onProgress) {
         note: note || '',
         createdAt: serverTimestamp()
     });
-    await bumpUsage(uid, file.size);
+    batch.update(doc(db, 'users', uid), { videoBytesUsed: increment(file.size) });
+    await batch.commit();
+    forgetUpload(key);
     return docRef.id;
 }
 
@@ -440,6 +470,7 @@ export function initVideos() {
     initCompare();
 
     btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
         const file = input.files && input.files[0];
         if (!file) { showToast('Pick or record a video first.'); return; }
         const angle = document.getElementById('video-angle-select')?.value;
