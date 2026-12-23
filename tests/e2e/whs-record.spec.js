@@ -120,14 +120,16 @@ test('the scoring record shows Date, Course, Score and Diff, aligned, on a phone
     // Read both boxes in one browser task, from the live document. A row found
     // first and measured second can be replaced by a sync in between: the old
     // node is off the page, so its wrapper is null (CI run 51229243003).
+    // Only a missing element is retried; the first real reading is judged as is.
     const readMenuBounds = () => page.evaluate(() => {
-        const button = document.querySelector('#history-tbody tr .toggle-count-btn');
-        const wrapper = button?.closest('.table-responsive');
+        const firstRow = document.querySelector('#history-tbody tr');
+        const button = firstRow?.querySelector('.toggle-count-btn');
+        const wrapper = firstRow?.closest('.table-responsive');
         if (!button || !wrapper) return null;
         const b = button.getBoundingClientRect();
-        if (!b.width || !b.height) return null;
         const w = wrapper.getBoundingClientRect();
         return {
+            menuOpen: button.closest('details.round-actions')?.open === true,
             wrapperTop: w.top,
             wrapperBottom: w.bottom,
             button: { left: b.left, right: b.right, top: b.top, bottom: b.bottom, height: b.height },
@@ -138,6 +140,7 @@ test('the scoring record shows Date, Course, Score and Diff, aligned, on a phone
         bounds = await readMenuBounds();
         return bounds !== null;
     }, { timeout: 10_000 }).toBe(true);
+    expect(bounds.menuOpen).toBe(true);
     expect(bounds.button.top).toBeGreaterThanOrEqual(bounds.wrapperTop - 1);
     expect(bounds.button.bottom).toBeLessThanOrEqual(bounds.wrapperBottom + 1);
     expect(bounds.button.right).toBeLessThanOrEqual(vw);
