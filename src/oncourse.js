@@ -359,7 +359,7 @@ export function loadHole() {
         // every score tap, and clearing unconditionally wiped the hole's shot
         // list mid-hole — shot numbers restarted at 1 and the auto-GIR/putt
         // logic lost its inputs. Clear only when the hole actually changes.
-        if (AppState.currentUser && _lastLoadedHole !== AppState.currentHole) {
+        if (AppState.currentUser && _lastLoadedHole !== null && _lastLoadedHole !== AppState.currentHole) {
             AppState.currentHoleShots = [];
         }
         _lastLoadedHole = AppState.currentHole;

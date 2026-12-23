@@ -120,21 +120,21 @@ describe('F-13 score taps reach localStorage', () => {
 
     it('saves on pagehide — the event a backgrounded phone actually fires', () => {
         loadHole();
-        localStorage.removeItem(KEY);
+        localStorage.setItem(KEY, JSON.stringify({ activeRoundId: AppState.activeRoundId }));
 
         window.dispatchEvent(new Event('pagehide'));
 
-        expect(snapshot().activeRoundId).toBe('round_1000');
+        expect(snapshot().currentHole).toBe(1);
     });
 
     it('saves when the tab goes hidden', () => {
         loadHole();
-        localStorage.removeItem(KEY);
+        localStorage.setItem(KEY, JSON.stringify({ activeRoundId: AppState.activeRoundId }));
         vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
 
         document.dispatchEvent(new Event('visibilitychange'));
 
-        expect(snapshot().activeRoundId).toBe('round_1000');
+        expect(snapshot().currentHole).toBe(1);
         vi.restoreAllMocks();
     });
 });

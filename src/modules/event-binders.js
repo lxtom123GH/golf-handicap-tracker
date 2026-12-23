@@ -14,6 +14,8 @@ import { courseSlugFor, loadCourseOverlay } from '../hole-overlay.js';
 import { isGuestId } from '../guests.js';
 import { recordSetup } from '../last-setup.js';
 import { applyRememberedWakeLock } from '../wakelock.js';
+import { confirmRoundStart } from '../round-snapshot.js';
+import { claimRoundEditor, releaseRoundEditor } from '../round-editor.js';
 
 /**
  * "Add guest" — a golfer with no account, whose card still builds a handicap.
@@ -750,13 +752,16 @@ export function bindStartRound() {
             // a round without you. Both paths now use the same rule, with one
             // exception kept from before: a coach or admin who picked another
             // ACCOUNT (a student) and tapped Start records that player's round.
+            const ownerUid = user?.uid;
+            if (!ownerUid) return;
+            const initialGroups = AppState.liveRoundGroups;
             const sel = UI.ocPlayerSelect && UI.ocPlayerSelect.options[UI.ocPlayerSelect.selectedIndex];
-            const pickedAccount = AppState.liveRoundGroups.length === 0 && sel && sel.value
-                && sel.value !== AppState.currentUser?.uid && !isGuestId(sel.value);
-            AppState.liveRoundGroups = pickedAccount
+            const pickedAccount = initialGroups.length === 0 && sel && sel.value
+                && sel.value !== ownerUid && !isGuestId(sel.value);
+            const players = pickedAccount
                 ? [{ uid: sel.value, name: sel.text, scores: {}, compStats: {}, simpleStats: {} }]
-                : withSelfIncluded(AppState.liveRoundGroups);
-            if (AppState.liveRoundGroups.length === 0) {
+                : withSelfIncluded(initialGroups);
+            if (players.length === 0) {
                 alert("Please add at least one player to track.");
                 return;
             }
@@ -795,11 +800,11 @@ export function bindStartRound() {
             // Validate the group before starting a game it can't settle.
             const sideGameSel = document.getElementById('oc-side-game');
             const sideGame = sideGameSel ? sideGameSel.value : '';
-            if (sideGame === 'bbb' && AppState.liveRoundGroups.length < 2) {
+            if (sideGame === 'bbb' && players.length < 2) {
                 alert("Bingo Bango Bongo needs at least 2 players in the group.");
                 return;
             }
-            if ((sideGame === 'matchplay' || sideGame === 'nassau') && AppState.liveRoundGroups.length !== 2) {
+            if ((sideGame === 'matchplay' || sideGame === 'nassau') && players.length !== 2) {
                 alert("Match Play and Nassau need exactly 2 players in the group.");
                 return;
             }
@@ -812,7 +817,7 @@ export function bindStartRound() {
 
             // Resolve every player before changing round state. A missing or
             // failed lookup remains null: unknown is gross-only, never scratch.
-            for (const p of AppState.liveRoundGroups) {
+            for (const p of players) {
                 const hi = await ocModule.getPlayerHandicap(p.uid);
                 if (user !== AppState.currentUser) return;
                 let dailyHandicap = calculateDailyHandicap(
@@ -832,6 +837,14 @@ export function bindStartRound() {
                 resolvedPlayers.push({ uid: p.uid, handicapIndex: hi, dailyHandicap });
             }
 
+            // Re-read the slot after the last await. Another tab may have
+            // started a round while the handicap lookups were in flight.
+            if (!await claimRoundEditor() || user !== AppState.currentUser || user.uid !== ownerUid) return;
+            const roundId = `round_${Date.now()}`;
+            if (!confirmRoundStart(roundId)) return;
+
+            // Keep roster edits made while handicaps were being resolved.
+            if (AppState.liveRoundGroups === initialGroups) AppState.liveRoundGroups = players;
             // Resolve ONCE and persist with the round (BL-UX-08): the save path
             // must never depend on the tee <select>, which resets on reload.
             AppState.currentRoundCourseName = roundCourseName;
@@ -841,23 +854,23 @@ export function bindStartRound() {
             AppState.currentSideGame = sideGame || null;
             AppState.bbbAwards = sideGame === 'bbb' ? {} : undefined;
 
-            const compId = UI.ocLinkComp ? UI.ocLinkComp.value : null;
+            const compId = UI.ocLinkComp?.value || null;
+            AppState.currentLiveCompId = compId;
+            let rules = [];
             if (compId) {
-                AppState.currentLiveCompId = compId;
-                const selectedOpt = UI.ocLinkComp.options[UI.ocLinkComp.selectedIndex];
                 try {
-                    AppState.currentLiveCompRules = JSON.parse(selectedOpt.getAttribute('data-rules') || "[]");
-                } catch (e) { }
-            } else {
-                AppState.currentLiveCompRules = [];
+                    const option = UI.ocLinkComp.selectedOptions[0];
+                    const parsed = JSON.parse(option.getAttribute('data-rules') || '[]');
+                    if (Array.isArray(parsed)) rules = parsed;
+                } catch { /* use an empty rules list */ }
             }
+            AppState.currentLiveCompRules = rules;
 
             AppState.currentRoundDate = (dateInput && dateInput.value) ? dateInput.value : localToday();
 
             AppState.currentRoundHoles = roundHoles;
             AppState.currentRoundStartHole = startHole;
             AppState.currentHole = startHole;
-            AppState.activeRoundId = `round_${Date.now()}`;
             AppState.currentHoleShots = [];
 
             // F-2: the holes the Daily Handicap is computed for ARE the round's
@@ -876,6 +889,9 @@ export function bindStartRound() {
                     };
                 }
             });
+
+            // Assign the ID last. The Proxy persists the complete first snapshot here.
+            AppState.activeRoundId = roundId;
 
             // Owner 2026-10-05 (quick start): remember this setup for the
             // Play again card and next round's defaults.
@@ -944,7 +960,10 @@ export function bindStartRound() {
             // Decision 12: re-apply a remembered keep-awake NOW, inside the
             // tap - after the awaits below the gesture has expired on iOS.
             wakeAtTap = applyRememberedWakeLock({ gesture: true }).catch(() => null);
-            inFlight = startRoundOnce().finally(() => { inFlight = null; });
+            inFlight = startRoundOnce().finally(() => {
+                if (!AppState.activeRoundId) releaseRoundEditor();
+                inFlight = null;
+            });
             return inFlight;
         };
         _startRound = startRound;
