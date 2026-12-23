@@ -1670,7 +1670,10 @@ async function uploadRecordedDiary() {
         }
         clearRecordedDiary();
     } catch (err) {
-        if (signal.aborted) return;
+        if (signal.aborted) {
+            alert("Could not upload the audio diary from your previous round. The recording was discarded when you left.");
+            return;
+        }
         console.error("Upload failed:", err);
         alert("Could not upload the diary. Check your connection and retry before leaving this screen.");
         if (uploadBtn) {

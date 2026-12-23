@@ -219,3 +219,33 @@ it('does not replace the next record button with a late upload result', async ()
     expect(button.textContent).toContain('Record Audio Diary');
     expect(button.disabled).toBe(false);
 });
+
+async function startDiary() {
+    const { AudioService } = await import('../../src/services/audioService.js');
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    AudioService.mediaRecorder.ondataavailable({ data: new Blob(['diary']) });
+    return AudioService;
+}
+
+it('reports an upload failure after Home without offering a retry in the next round', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const home = await bindReturnHome();
+    const service = await startDiary();
+    const pending = Promise.withResolvers();
+    vi.spyOn(service, 'uploadDiary').mockReturnValue(pending.promise);
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+    button.querySelector('.btn-success').click();
+    home.click();
+
+    pending.reject(new Error('Offline'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert).toHaveBeenCalledWith(expect.stringMatching(/could not upload|upload failed/i));
+    expect(alert.mock.calls[0][0]).not.toMatch(/retry/i);
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+});
