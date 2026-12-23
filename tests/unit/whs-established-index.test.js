@@ -17,13 +17,13 @@
 // A declared starting index (handicapIndex alone) does not count.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { getDoc } from 'firebase/firestore';
+import { getDoc, setDoc } from 'firebase/firestore';
 
 const h = vi.hoisted(() => ({ profile: null, snapshotCb: null, updates: [], sets: [] }));
 
 vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
 vi.mock('firebase/firestore', () => ({
-    doc: vi.fn((_db, col, id) => ({ _path: `${col}/${id}` })),
+    doc: vi.fn((_db, ...path) => ({ _path: path.join('/') })),
     getDoc: vi.fn(async () => (h.profile
         ? { exists: () => true, data: () => h.profile }
         : { exists: () => false, data: () => ({}) })),
@@ -201,34 +201,27 @@ describe('overlapping WHS snapshots', () => {
         h.profile = null;
         h.sets = [];
         h.updates = [];
+        setDoc.mockClear();
         AppState.currentUser = { uid: 'u1' };
-        AppState.viewingPlayerId = 'u1';
+        view('u1');
+    });
+
+    function view(uid) {
+        AppState.viewingPlayerId = uid;
         listenToWHSRounds();
-    });
+    }
 
-    it('keeps the updated scores when an older calculation finishes last', async () => {
-        const read = Promise.withResolvers();
-        getDoc.mockReturnValueOnce(read.promise);
-        const older = fireSnapshot(roundsAt(92));
-        await fireSnapshot(roundsAt(82));
-        expect(AppState.handicapIndex).toBe('8.0');
-
-        read.resolve(missing);
-        await older;
-        expect(AppState.currentRounds.map(r => r.adjustedGross)).toEqual([82, 82, 82]);
-        expect(AppState.handicapIndex).toBe('8.0');
-        expect(h.sets.filter(write => write.handicapIndex)).toEqual([{ handicapIndex: '8.0' }]);
-    });
-
-    async function pausePublication(gross) {
+    async function pauseSnapshot(gross, phase) {
         const started = Promise.withResolvers();
         const read = Promise.withResolvers();
-        // Let the calculation finish, then pause the publisher's history read.
-        getDoc.mockResolvedValueOnce(missing).mockResolvedValueOnce(missing)
-            .mockImplementationOnce(() => {
-                started.resolve();
-                return read.promise;
-            });
+        if (phase === 'publication') {
+            // Let the calculation read history and profile before pausing the publisher.
+            getDoc.mockResolvedValueOnce(missing).mockResolvedValueOnce(missing);
+        }
+        getDoc.mockImplementationOnce(() => {
+            started.resolve();
+            return read.promise;
+        });
         const pending = fireSnapshot(roundsAt(gross));
         await started.promise;
         return () => {
@@ -237,8 +230,19 @@ describe('overlapping WHS snapshots', () => {
         };
     }
 
+    it('keeps the updated scores when an older calculation finishes last', async () => {
+        const resume = await pauseSnapshot(92, 'calculation');
+        await fireSnapshot(roundsAt(82));
+        expect(AppState.handicapIndex).toBe('8.0');
+
+        await resume();
+        expect(AppState.currentRounds.map(r => r.adjustedGross)).toEqual([82, 82, 82]);
+        expect(AppState.handicapIndex).toBe('8.0');
+        expect(h.sets.filter(write => write.handicapIndex)).toEqual([{ handicapIndex: '8.0' }]);
+    });
+
     it('drops an older publication still reading history when a correction arrives', async () => {
-        const resume = await pausePublication(92);
+        const resume = await pauseSnapshot(92, 'publication');
         expect(AppState.handicapIndex).toBe('18.0');
         await fireSnapshot(roundsAt(82));
 
@@ -247,17 +251,53 @@ describe('overlapping WHS snapshots', () => {
         expect(h.sets.flatMap(write => write.indexHistory || []).map(entry => entry.index)).toEqual(['8.0']);
     });
 
-    it('ignores an earlier listener after switching away and back to the same player', async () => {
-        const read = Promise.withResolvers();
-        getDoc.mockReturnValueOnce(read.promise);
-        const older = fireSnapshot(roundsAt(92));
-        AppState.viewingPlayerId = 'another-athlete';
-        listenToWHSRounds();
-        AppState.viewingPlayerId = 'u1';
-        listenToWHSRounds();
+    it.each(['calculation', 'publication', 'previous listener'])(
+        'publishes only my correction after switching players with a delayed %s', async phase => {
+            const finishOlder = await pauseSnapshot(92, phase);
+            if (phase === 'previous listener') {
+                view('another-athlete');
+                view('u1');
+            }
+            const finishCorrection = await pauseSnapshot(82, 'publication');
+            expect(AppState.handicapIndex).toBe('8.0');
+            view('another-athlete');
+            await fireSnapshot(roundsAt(90));
+            await finishCorrection();
+            await finishOlder();
+
+            expect(AppState.handicapIndex).toBe('16.0');
+            expect(AppState.currentRounds.map(r => r.adjustedGross)).toEqual([90, 90, 90]);
+            expect(setDoc.mock.calls.map(([ref, data]) => [ref._path, data])).toMatchObject([
+                ['users/u1/private/handicap', { indexHistory: [{ index: '8.0' }] }],
+                ['profiles/u1', { handicapIndex: '8.0' }],
+            ]);
+            expect(h.updates).toEqual([]);
+        });
+
+    it('drops my pending publication when a new listener has my corrected rounds', async () => {
+        const resume = await pauseSnapshot(92, 'publication');
+        view('another-athlete');
+        view('u1');
         await fireSnapshot(roundsAt(82));
-        read.resolve(missing);
-        await older;
+        await resume();
+
+        expect(h.sets.filter(write => write.handicapIndex)).toEqual([{ handicapIndex: '8.0' }]);
+        expect(h.sets.flatMap(write => write.indexHistory || []).map(entry => entry.index)).toEqual(['8.0']);
+    });
+
+    it('drops my pending publication when the signed-in golfer changes', async () => {
+        const resume = await pauseSnapshot(82, 'publication');
+        AppState.currentUser = { uid: 'u2' };
+        await resume();
+        expect([h.updates, h.sets]).toEqual([[], []]);
+    });
+
+    it('ignores an earlier listener after switching away and back to the same player', async () => {
+        const resume = await pauseSnapshot(92, 'calculation');
+        view('another-athlete');
+        view('u1');
+        await fireSnapshot(roundsAt(82));
+        await resume();
         expect(AppState.handicapIndex).toBe('8.0');
         expect(h.sets.filter(write => write.handicapIndex)).toEqual([{ handicapIndex: '8.0' }]);
     });

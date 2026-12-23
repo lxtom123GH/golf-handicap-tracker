@@ -25,6 +25,7 @@ import { isValidRound, isCountingRound, appExcludedReason } from './round-validi
 export { expectedNineDifferential, roundDifferential };
 
 let unsubscribeWHS = null;
+let ownListenerVersion = 0;
 
 // Core WHS Math
 /**
@@ -471,11 +472,17 @@ export function listenToWHSRounds() {
         return { lowHI, priorHI, established, index };
     }
 
+    // Switching the display stops rendering immediately. Only a new listener
+    // for the golfer's own rounds supersedes their pending publication.
+    let active = true;
+    const ownVersion = viewer?.uid === viewed ? ++ownListenerVersion : null;
+
     // Plain writes may sync without changing any fields. docChanges() excludes
     // metadata by default, so only the first confirmation needs another look.
     let latest, rendered, cacheOnly;
     const confirmed = snap => !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
     const stop = onSnapshot(q, { includeMetadataChanges: true }, async (snapshot) => {
+        if (!active) return;
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
 
         cacheOnly = snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
@@ -489,7 +496,7 @@ export function listenToWHSRounds() {
         }
 
         latest = snapshot;
-        const isCurrent = () => latest === snapshot && AppState.viewingPlayerId === viewed;
+        const isCurrent = () => active && latest === snapshot && AppState.viewingPlayerId === viewed;
         // Recheck caps on confirmation in case history was unavailable offline.
         if (rendered && !confirmed(snapshot)) return;
         const inputs = await fetchLowHI(viewed);
@@ -502,7 +509,8 @@ export function listenToWHSRounds() {
 
         // Optimistic rounds belong on screen only. Their batch may roll back
         // independently of the profile and index history writes.
-        const canPublish = () => isCurrent() && AppState.currentUser?.uid === viewed;
+        const canPublish = () => ownVersion === ownListenerVersion
+            && latest === snapshot && AppState.currentUser === viewer;
         if (confirmed(snapshot) && rendered.index != null && canPublish()) {
             await updateUserHandicapIndexArray(rendered.index, canPublish);
             if (isCurrent()) rendered.published = true;
@@ -513,7 +521,7 @@ export function listenToWHSRounds() {
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
     });
     unsubscribeWHS = () => {
-        latest = null; // invalidate outstanding reads, even on a same-player restart
+        active = false;
         stop?.();
     };
 }
