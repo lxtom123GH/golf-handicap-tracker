@@ -1868,6 +1868,11 @@ export function bindHoleNav() {
             const holeIdx = AppState.currentHole - 1;
             if (AppState.currentCoursePars) {
                 mutateList('currentCoursePars', pars => { pars[holeIdx] = val; });
+                mutateList('liveRoundGroups', players => {
+                    for (const p of players) {
+                        if (p.simpleStats?.[AppState.currentHole]?.girAuto) syncDerivedGir(p);
+                    }
+                });
                 loadHole();
             }
         });
