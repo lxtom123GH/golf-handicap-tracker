@@ -390,11 +390,16 @@ async function runAuthGate(user) {
                     let userData = userDoc.data();
                     if (userData.isApproved !== true && userData.isAdmin !== true
                         && user.emailVerified === true) {
+                        const staleInvite = () => superseded() || auth.currentUser?.uid !== user.uid
+                            || admittedUid === user.uid;
                         userData = await promoteVerifiedInvite(user, userData, {
                             refreshToken: (target, force) => target.getIdToken(force),
                             getInvite: async email => (await getDoc(doc(db, 'preapproved_emails', email))).exists(),
-                            approve: () => updateDoc(doc(db, 'users', user.uid), { isApproved: true }),
+                            approve: () => {
+                                if (!staleInvite()) return updateDoc(doc(db, 'users', user.uid), { isApproved: true });
+                            },
                         });
+                        if (staleInvite()) return;
                     }
                     // Password accounts must verify before entering, including
                     // accounts that an admin has approved while verification
