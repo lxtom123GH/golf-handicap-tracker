@@ -1,7 +1,7 @@
 // @vitest-environment node
 // These four reads are open to any signed-in player, so isAuthenticated() is
-// the only thing keeping signed-out visitors out. Every other read also
-// compares request.auth.uid and fails without it.
+// the only thing keeping signed-out visitors out. Every other read also needs
+// a value from request.auth and fails without it.
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'node:fs';
 
@@ -47,6 +47,7 @@ describe.each([
 it.each([
     ['global_drills', null],
     ['competitions', ['visibility', '==', 'public']],
+    ['comp_rounds', ['compId', '==', 'open']],
     ['whs_rounds', ['visibility', '==', 'public']],
 ])('refuses a signed-out list of %s', async (name, filter) => {
     const list = (context) => {

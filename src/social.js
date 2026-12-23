@@ -5,8 +5,8 @@ import { db } from './firebase-config.js';
 import { AppState, normalizeUserDoc } from './state.js';
 import { escapeHtml } from './escape.js';
 import {
-    collection, doc, setDoc, deleteDoc, getDocs,
-    query, where, orderBy, limit, getDoc, startAfter
+    collection, doc, setDoc, deleteDoc, getDocs, getDocsFromServer,
+    query, where, orderBy, limit, getDoc, getDocFromServer, startAfter
 } from "firebase/firestore";
 
 export function initSocialFeed() {
@@ -212,23 +212,26 @@ async function loadFollowing() {
 }
 
 const FEED_PAGE_SIZE = 20;
+let feedLoad = 0;
 
+// Reads come from the server, never the offline cache: a cached page can show a
+// player who has since revoked consent, and a partial one makes paging skip cards.
 async function readFeedPage(user, afterDoc) {
     const constraints = [where('recipientUid', '==', user.uid), orderBy('createdAt', 'desc')];
     if (afterDoc) constraints.push(startAfter(afterDoc));
     constraints.push(limit(FEED_PAGE_SIZE));
     const feed = collection(db, 'feed');
-    if (user.isAdmin) return (await getDocs(query(feed, ...constraints))).docs;
+    if (user.isAdmin) return (await getDocsFromServer(query(feed, ...constraints))).docs;
 
     // Each query names the actor so Firestore can check their current consent.
-    const following = await getDocs(collection(db, 'users', user.uid, 'following'));
+    const following = await getDocsFromServer(collection(db, 'users', user.uid, 'following'));
     const pages = await Promise.all(following.docs.map(async edge => {
         try {
-            return (await getDocs(query(feed, where('actorUid', '==', edge.id), ...constraints))).docs;
+            return (await getDocsFromServer(query(feed, where('actorUid', '==', edge.id), ...constraints))).docs;
         } catch (err) {
             // Revocation can precede deletion of the mirrored following edge.
             if (err.code !== 'permission-denied') throw err;
-            const consent = await getDoc(doc(db, 'users', edge.id, 'followers', user.uid));
+            const consent = await getDocFromServer(doc(db, 'users', edge.id, 'followers', user.uid));
             if (consent.exists()) throw err;
             return [];
         }
@@ -294,6 +297,8 @@ function buildFeedCard(entry) {
 }
 
 async function loadFeed(afterDoc = null) {
+    // A refresh or unfollow makes any page still loading out of date.
+    const load = ++feedLoad;
     try {
         const feedEl = document.getElementById('feed-activity-list');
         if (!feedEl) return;
@@ -305,7 +310,7 @@ async function loadFeed(afterDoc = null) {
         }
 
         const docs = await readFeedPage(user, afterDoc);
-        if (AppState.currentUser?.uid !== user.uid) return;
+        if (load !== feedLoad || AppState.currentUser?.uid !== user.uid) return;
         const existingLoadMore = feedEl.querySelector('.feed-load-more-btn');
         if (existingLoadMore) existingLoadMore.remove();
 
@@ -336,7 +341,14 @@ async function loadFeed(afterDoc = null) {
         }
     } catch (err) {
         console.error("[Social] Failed to load feed:", err);
+        if (load !== feedLoad) return;
         const feedEl = document.getElementById('feed-activity-list');
+        const loadMoreBtn = feedEl?.querySelector('.feed-load-more-btn');
+        if (afterDoc && loadMoreBtn) {
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = 'Could not load more. Tap to try again';
+            return;
+        }
         if (feedEl) feedEl.innerHTML = '<p style="color:var(--danger);">Could not load recent activity. Try again later; if it keeps happening, ask the app administrator for help.</p>';
     }
 }
