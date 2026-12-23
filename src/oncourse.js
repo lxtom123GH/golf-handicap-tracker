@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { batchRoundSaves, writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
@@ -1867,11 +1867,13 @@ export function bindHoleNav() {
             const val = parseInt(e.target.value) || 4;
             const holeIdx = AppState.currentHole - 1;
             if (AppState.currentCoursePars) {
-                mutateList('currentCoursePars', pars => { pars[holeIdx] = val; });
-                mutateList('liveRoundGroups', players => {
-                    for (const p of players) {
-                        if (p.simpleStats?.[AppState.currentHole]?.girAuto) syncDerivedGir(p);
-                    }
+                batchRoundSaves(() => {
+                    mutateList('currentCoursePars', pars => { pars[holeIdx] = val; });
+                    mutateList('liveRoundGroups', players => {
+                        for (const p of players) {
+                            if (p.simpleStats?.[AppState.currentHole]?.girAuto) syncDerivedGir(p);
+                        }
+                    });
                 });
                 loadHole();
             }
