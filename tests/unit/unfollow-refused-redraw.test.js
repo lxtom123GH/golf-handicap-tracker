@@ -11,6 +11,8 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const rows = () => [...document.querySelectorAll('.unfollow-btn')].map(b => b.dataset.uid);
 const noProfile = { exists: () => false };
 let docs, pendingDeletes, writes, logs, readList, readProfile;
+const readFeed = vi.fn(async () => ({ empty: true }));
+const unavailable = new Error('unavailable');
 
 // Firestore hides pending deletes locally and rolls them back before
 // rejecting commit(). Keep the committed documents separate from that view.
@@ -30,7 +32,8 @@ vi.mock('../../src/firebase-config.js', () => ({ db: {} }));
 vi.mock('firebase/firestore', () => ({
     doc: (...args) => path(...args),
     collection: (...args) => path(...args),
-    getDocs: ref => readList(ref),
+    where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), query: ref => ref,
+    getDocs: ref => ref === 'feed' ? readFeed() : readList(ref),
     getDoc: ref => readProfile(ref),
     deleteDoc: ref => submit([ref], false),
     writeBatch: () => {
@@ -42,6 +45,14 @@ vi.mock('firebase/firestore', () => ({
 function snapshot(prefix) {
     const visible = [...docs].filter(p => p.startsWith(prefix + '/') && !pendingDeletes.has(p));
     return { docs: visible.map(p => ({ id: p.split('/').pop() })), empty: !visible.length };
+}
+
+// Capture Firestore's local view now and control when it arrives.
+function delayList() {
+    const gate = Promise.withResolvers();
+    const view = snapshot('users/self/following');
+    readList.mockReturnValueOnce(gate.promise);
+    return () => gate.resolve(view);
 }
 
 beforeEach(async () => {
@@ -71,6 +82,7 @@ async function refuse(index = 0) {
     await flush();
     const counts = logs.map(spy => spy.mock.calls.length);
     expect(logs[0].mock.calls.flat(), `error/warn/info/log/debug calls = ${counts}`).toContain(denial);
+    expect(writes[index].paths.every(p => docs.has(p))).toBe(true);
 }
 
 function retry(uid = 'peer') {
@@ -142,10 +154,38 @@ it.each(['next', null])('does not label another session after switching to %s', 
     AppState.currentUser = uid ? { uid } : null;
     await window.refreshSocialFeed();
     const before = document.body.innerHTML;
+    readList.mockClear();
     await refuse();
+    expect(readList).not.toHaveBeenCalled();
     expect(document.body.innerHTML).toBe(before);
     expect(pair('peer', 'next').every(p => docs.has(p))).toBe(true);
     expect(pair('peer').every(p => docs.has(p))).toBe(true);
+});
+
+it('restores a clean action when the same account returns during a pending delete', async () => {
+    button().click();
+    AppState.currentUser = null;
+    AppState.currentUser = { uid: 'self' };
+    await window.refreshSocialFeed();
+    expect(rows()).toEqual(['other']);
+    await refuse();
+    expect(rows()).toEqual(['other', 'peer']);
+    expect(button().disabled).toBe(false);
+    expect(button().textContent).toBe('Unfollow');
+});
+
+it('prevents a duplicate commit if the returning account sees a still-pending row', async () => {
+    const before = snapshot('users/self/following');
+    button().click();
+    AppState.currentUser = null;
+    AppState.currentUser = { uid: 'self' };
+    readList.mockResolvedValueOnce(before);
+    await window.refreshSocialFeed();
+    button().dispatchEvent(new MouseEvent('click'));
+    expect(writes).toHaveLength(1);
+    await refuse();
+    expect(button().disabled).toBe(false);
+    expect(button().textContent).toBe('Unfollow');
 });
 
 it.each(['next', null])('successful pending delete stays scoped after switching to %s', async uid => {
@@ -187,6 +227,93 @@ it('shows an enabled retry on the right row after a redraw during commit', async
     retry();
 });
 
+it.each(['before', 'after'])('enables retry if a pre-click read finishes %s failed recovery', async when => {
+    const deliver = delayList();
+    const earlier = window.refreshSocialFeed();
+    await flush();
+    button().click();
+    if (when === 'before') {
+        deliver();
+        await earlier;
+    }
+    readList.mockRejectedValueOnce(unavailable);
+    await refuse();
+    expect(logs[0].mock.calls.flat()).toContain(unavailable);
+    if (when === 'after') {
+        deliver();
+        await earlier;
+    }
+    expect(rows()).toEqual(['other', 'peer']);
+    retry();
+});
+
+it.each([false, true])('restores a hidden retry if recovery fails (last row = %s)', async last => {
+    if (last) pair('other').forEach(p => docs.delete(p));
+    button().click();
+    await window.refreshSocialFeed();
+    expect(rows()).toEqual(last ? [] : ['other']);
+    readList.mockRejectedValueOnce(unavailable);
+    await refuse();
+    expect(logs[0].mock.calls.flat()).toContain(unavailable);
+    retry();
+    expect(document.body.textContent).not.toMatch(/not following anyone/i);
+});
+
+it.each(['other', 'peer'])('keeps the whole list and retry if profile %s fails', async uid => {
+    button().click();
+    await refuse();
+    readProfile.mockImplementation(async ref => {
+        if (ref === 'profiles/' + uid) throw unavailable;
+        return noProfile;
+    });
+    await window.refreshSocialFeed();
+    expect(rows()).toEqual(['other', 'peer']);
+    retry();
+});
+
+it('ignores detached and synthetic duplicate clicks', async () => {
+    const old = button();
+    await window.refreshSocialFeed();
+    old.click();
+    expect(writes).toHaveLength(0);
+    button().click();
+    button().dispatchEvent(new MouseEvent('click'));
+    expect(writes).toHaveLength(1);
+    await refuse();
+    retry();
+});
+
+it('ignores a reattached button from the previous session', () => {
+    const old = button();
+    AppState.currentUser = { uid: 'next' };
+    document.body.append(old);
+    old.click();
+    expect(writes).toHaveLength(0);
+});
+
+it('restores the last row twice and refreshes activity only on success', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="feed-activity-list"></div>');
+    pair('other').forEach(p => docs.delete(p));
+    await window.refreshSocialFeed();
+    readFeed.mockClear();
+    for (let i = 0; i < 2; i++) {
+        button().click();
+        await window.refreshSocialFeed();
+        expect(rows()).toEqual([]);
+        await refuse(i);
+        retry();
+    }
+    expect(readFeed).toHaveBeenCalledTimes(2);
+    readFeed.mockClear();
+    button().click();
+    expect(writes).toMatchObject(Array(3).fill({ batch: true, paths: pair('peer') }));
+    writes[2].resolve();
+    await flush();
+    expect([...docs]).toEqual(pair('peer', 'next'));
+    expect(rows()).toEqual([]);
+    expect(readFeed).toHaveBeenCalledOnce();
+});
+
 it.each(['list', 'profile'])('keeps retry if refusal arrives during the %s read', async phase => {
     button().click();
     const gate = Promise.withResolvers();
@@ -201,6 +328,79 @@ it.each(['list', 'profile'])('keeps retry if refusal arrives during the %s read'
     await redraw;
     expect(rows()).toEqual(['other', 'peer']);
     expect(button('other').textContent).toBe('Unfollow');
+    retry();
+});
+
+it('discards an empty list and a delayed profile across two refusals', async () => {
+    button('other').click();
+    button().click();
+    expect(snapshot('users/self/following').empty).toBe(true);
+    const deliver = delayList();
+    const stale = window.refreshSocialFeed();
+    await flush();
+    const slow = Promise.withResolvers();
+    readProfile.mockReturnValueOnce(slow.promise);
+    await refuse();
+    await refuse(1);
+    deliver();
+    await stale;
+    slow.resolve(noProfile);
+    await flush();
+    expect(rows()).toEqual(['other', 'peer']);
+    retry('other');
+    retry();
+});
+
+it('never appends an obsolete profile while a newer list is outstanding', async () => {
+    const slow = Promise.withResolvers();
+    readProfile.mockReturnValueOnce(slow.promise);
+    const stale = window.refreshSocialFeed();
+    await flush();
+    expect(rows()).toEqual([]);
+    pair('other').forEach(p => docs.delete(p));
+    const deliver = delayList();
+    const fresh = window.refreshSocialFeed();
+    await flush();
+    slow.resolve(noProfile);
+    await stale;
+    expect.soft(rows()).toEqual([]);
+    deliver();
+    await fresh;
+    expect(rows()).toEqual(['peer']);
+});
+
+it('discards a pre-click snapshot stalled on the removed player’s profile across success', async () => {
+    const deliver = delayList();
+    const stale = window.refreshSocialFeed();
+    await flush();
+    button('other').click();
+    expect(snapshot('users/self/following').docs).toEqual([{ id: 'peer' }]);
+    const slow = Promise.withResolvers();
+    readProfile.mockReturnValueOnce(slow.promise);
+    deliver();
+    await flush();
+    expect(readProfile).toHaveBeenLastCalledWith('profiles/other');
+    writes[0].resolve();
+    await flush();
+    expect(rows()).toEqual(['peer']);
+    slow.resolve(noProfile);
+    await stale;
+    expect(rows()).toEqual(['peer']);
+});
+
+it('ignores a late pending snapshot while rollback is still reading', async () => {
+    button().click();
+    const deliver = delayList();
+    const stale = window.refreshSocialFeed();
+    await flush();
+    const recovery = Promise.withResolvers();
+    readList.mockReturnValueOnce(recovery.promise);
+    await refuse();
+    deliver();
+    await stale;
+    expect.soft(rows()).toEqual(['other', 'peer']);
+    recovery.resolve(snapshot('users/self/following'));
+    await flush();
     retry();
 });
 

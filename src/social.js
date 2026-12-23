@@ -170,6 +170,8 @@ async function loadFollowRequests() {
 // account cannot let an old commit update the new session.
 let unfollows = new Map();
 let followingSequence = 0;
+// Firestore's pending writes outlive the UI session that submitted them.
+const pendingUnfollows = new Map();
 
 window.addEventListener('stateChange', ({ detail: { property, oldValue, newValue } }) => {
     if (property !== 'currentUser' || oldValue?.uid === newValue?.uid) return;
@@ -181,19 +183,49 @@ window.addEventListener('stateChange', ({ detail: { property, oldValue, newValue
 export async function unfollowPlayer(targetUid) {
     const myUid = AppState.currentUser.uid;
     const session = unfollows;
+    const key = `${myUid}/${targetUid}`;
+    if (pendingUnfollows.has(key)) return pendingUnfollows.get(key).commit;
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', targetUid, 'followers', myUid));
     batch.delete(doc(db, 'users', myUid, 'following', targetUid));
-    await batch.commit();
+    const commit = batch.commit().finally(() => pendingUnfollows.delete(key));
+    pendingUnfollows.set(key, { myUid, targetUid, commit });
+    await commit;
     if (session !== unfollows) return;
     session.delete(targetUid);
     loadFollowing();
     loadFeed();
 }
 
+// A returning account can read a local delete before Firestore rolls it back.
+// Recheck once in this session, without inheriting the old session's retry.
+function watchPendingUnfollows(myUid, session) {
+    for (const { myUid: owner, targetUid, commit } of pendingUnfollows.values()) {
+        if (owner !== myUid || session.has(targetUid)) continue;
+        session.set(targetUid, 'pending');
+        const refresh = () => {
+            if (session !== unfollows) return;
+            session.delete(targetUid);
+            loadFollowing();
+        };
+        commit.then(refresh, refresh);
+    }
+}
+
 function renderUnfollowButton(button, status) {
     button.disabled = status === 'pending';
     button.textContent = status === 'failed' ? 'Unfollow failed — retry' : 'Unfollow';
+}
+
+// A redraw may still be reading, have replaced the button, or have hidden
+// the row. Restore the action immediately even if the next query fails.
+function restoreRetry(listEl, li, button) {
+    const buttons = [...listEl.querySelectorAll('.unfollow-btn')];
+    const live = buttons.find(b => b.dataset.uid === button.dataset.uid);
+    renderUnfollowButton(live ?? button, 'failed');
+    if (live) return;
+    if (!buttons.length) listEl.replaceChildren(); // Remove the empty-list message.
+    listEl.appendChild(li);
 }
 
 async function loadFollowing() {
@@ -204,6 +236,7 @@ async function loadFollowing() {
         if (!listEl) return;
         const myUid = AppState.currentUser?.uid;
         if (!myUid) return;
+        watchPendingUnfollows(myUid, session);
         const snap = await getDocs(collection(db, 'users', myUid, 'following'));
         if (sequence !== followingSequence) return;
         listEl.replaceChildren();
@@ -215,9 +248,14 @@ async function loadFollowing() {
 
         for (const d of snap.docs) {
             const uid = d.id;
-            const userSnap = await getDoc(doc(db, 'profiles', uid)); // BL-DD-05: public projection
+            let name = uid;
+            try {
+                const userSnap = await getDoc(doc(db, 'profiles', uid)); // BL-DD-05: public projection
+                if (userSnap.exists()) name = userSnap.data().displayName || uid;
+            } catch (err) {
+                console.error('[Social] Failed to load following profile:', err);
+            }
             if (sequence !== followingSequence) return;
-            const name = userSnap.exists() ? (userSnap.data().displayName || uid) : uid;
             const li = document.createElement('li');
             li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;';
             li.innerHTML = `<span>${escapeHtml(name)}</span><button data-uid="${escapeHtml(uid)}" class="btn btn-secondary btn-sm unfollow-btn" style="width:auto;margin:0;font-size:0.78rem;"></button>`;
@@ -233,10 +271,8 @@ async function loadFollowing() {
                     console.error('[Social] Unfollow failed:', err);
                     if (session !== unfollows) return;
                     session.set(uid, 'failed');
-                    // A newer read may have seen Firestore's pending local delete.
-                    // Read again after rollback, or keep the original row in place.
+                    restoreRetry(listEl, li, button);
                     if (sequence !== followingSequence) loadFollowing();
-                    else renderUnfollowButton(button, session.get(uid));
                 }
             });
             listEl.appendChild(li);
