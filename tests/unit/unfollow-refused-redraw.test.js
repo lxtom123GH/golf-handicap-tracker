@@ -1,59 +1,321 @@
+import { readFileSync } from 'node:fs';
+import { deleteApp, initializeApp } from 'firebase/app';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppState } from '../../src/state.js';
 import '../../src/social.js';
 
-const commit = vi.hoisted(() => vi.fn());
+const path = (_, ...parts) => parts.join('/');
+const pair = (peer, me = 'self') => [`users/${peer}/followers/${me}`, `users/${me}/following/${peer}`];
+const button = (uid = 'peer') => document.querySelector(`#feed-following-list .unfollow-btn[data-uid="${uid}"]`);
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const rows = () => [...document.querySelectorAll('.unfollow-btn')].map(b => b.dataset.uid);
+const noProfile = { exists: () => false };
+let docs, pendingDeletes, writes, logs, readList, readProfile;
+
+// Firestore hides pending deletes locally and rolls them back before
+// rejecting commit(). Keep the committed documents separate from that view.
+async function submit(paths, batch) {
+    const gate = Promise.withResolvers();
+    writes.push({ paths, batch, ...gate });
+    paths.forEach(p => pendingDeletes.add(p));
+    try {
+        await gate.promise;
+        paths.forEach(p => docs.delete(p));
+    } finally {
+        paths.forEach(p => pendingDeletes.delete(p));
+    }
+}
+
 vi.mock('../../src/firebase-config.js', () => ({ db: {} }));
 vi.mock('firebase/firestore', () => ({
-    collection: (_db, ...parts) => parts.join('/'),
-    doc: (_db, ...parts) => parts.join('/'),
-    getDocs: async () => ({ empty: false, docs: [{ id: 'other' }, { id: 'peer' }] }),
-    getDoc: async () => ({ exists: () => false }),
-    writeBatch: () => ({ delete: vi.fn(), commit }),
+    doc: (...args) => path(...args),
+    collection: (...args) => path(...args),
+    getDocs: ref => readList(ref),
+    getDoc: ref => readProfile(ref),
+    deleteDoc: ref => submit([ref], false),
+    writeBatch: () => {
+        const paths = [];
+        return { delete: ref => paths.push(ref), commit: () => submit(paths, true) };
+    },
 }));
 
-const peer = () => document.querySelector('#feed-following-list .unfollow-btn[data-uid="peer"]');
-let pending, refusal;
+function snapshot(prefix) {
+    const visible = [...docs].filter(p => p.startsWith(prefix + '/') && !pendingDeletes.has(p));
+    return { docs: visible.map(p => ({ id: p.split('/').pop() })), empty: !visible.length };
+}
 
 beforeEach(async () => {
     document.body.innerHTML = '<ul id="feed-following-list"></ul>';
     AppState.currentUser = { uid: 'self' };
-    pending = Promise.withResolvers();
-    commit.mockReset().mockReturnValueOnce(pending.promise);
-    refusal = new Error('permission-denied');
+    docs = new Set([...pair('other'), ...pair('peer'), ...pair('peer', 'next')]);
+    pendingDeletes = new Set();
+    writes = [];
+    logs = ['error', 'warn', 'info', 'log', 'debug'].map(key =>
+        vi.spyOn(console, key).mockImplementation(() => {}));
+    readList = vi.fn(async prefix => snapshot(prefix));
+    readProfile = vi.fn(async () => noProfile);
     await window.refreshSocialFeed();
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(async () => {
+    writes.forEach(w => w.resolve());
+    await flush();
+    vi.restoreAllMocks();
+    AppState.currentUser = null;
+    document.body.replaceChildren();
+});
 
-async function refuse() {
-    pending.reject(refusal);
-    // Let the async click handler finish before inspecting either button.
-    await new Promise(resolve => setTimeout(resolve, 0));
+async function refuse(index = 0) {
+    const denial = new Error('permission-denied');
+    writes[index].reject(denial);
+    await flush();
+    const counts = logs.map(spy => spy.mock.calls.length);
+    expect(logs[0].mock.calls.flat(), `error/warn/info/log/debug calls = ${counts}`).toContain(denial);
 }
 
-it('logs the cause of a refused unfollow', async () => {
-    const logs = ['error', 'warn', 'info', 'log', 'debug'].map(key =>
-        vi.spyOn(console, key).mockImplementation(() => {}));
-    peer().click();
-    expect(commit).toHaveBeenCalledOnce();
+function retry(uid = 'peer') {
+    expect.soft(pair(uid).filter(p => docs.has(p)), 'stored pair').toEqual(pair(uid));
+    expect(button(uid)?.textContent ?? '(missing)', 'live row').toMatch(/failed.*retry/i);
+    expect(button(uid).disabled).toBe(false);
+    expect(rows().filter(id => id === uid)).toHaveLength(1);
+}
+
+it('commits exactly the two paths together and refreshes after success', async () => {
+    button().click();
+    expect(writes).toMatchObject([{ paths: pair('peer'), batch: true }]);
+    expect(readList).toHaveBeenCalledOnce();
+    writes[0].resolve();
+    await flush();
+    expect([...docs]).toEqual([...pair('other'), ...pair('peer', 'next')]);
+    expect(button()).toBeNull();
+    expect(button('other').textContent).toBe('Unfollow');
+});
+
+it('logs the cause of a refused unfollow and keeps retry on a later redraw', async () => {
+    button().click();
+    expect(writes).toHaveLength(1);
     await refuse();
-    expect(peer().textContent).toMatch(/retry/i);
-    const counts = logs.map(spy => spy.mock.calls.length);
-    expect(logs[0].mock.calls.flat(), `error/warn/info/log/debug calls = ${counts}`).toContain(refusal);
+    expect(button().textContent).toMatch(/retry/i);
+    await window.refreshSocialFeed();
+    retry();
+});
+
+it('restores the hidden row on refusal and retries the correct pair', async () => {
+    const old = button();
+    old.click();
+    expect(writes).toHaveLength(1);
+    expect(old.disabled).toBe(true);
+    await window.refreshSocialFeed();
+    expect(old.isConnected).toBe(false);
+    expect(button()).toBeNull();
+    await refuse();
+    expect(button('other').textContent).toBe('Unfollow');
+    retry();
+    button().click();
+    expect(writes[1]).toMatchObject({ paths: pair('peer'), batch: true });
+    writes[1].resolve();
+    await flush();
+    expect(button()).toBeNull();
+    expect([...docs]).toEqual([...pair('other'), ...pair('peer', 'next')]);
+    // A later follow of the same person starts clean.
+    pair('peer').forEach(p => docs.add(p));
+    await window.refreshSocialFeed();
+    expect(button().textContent).toBe('Unfollow');
+    expect(button().disabled).toBe(false);
+});
+
+it('clears a failed retry across sign-out but keeps it for the same account', async () => {
+    button().click();
+    await refuse();
+    AppState.currentUser = { uid: 'self' };
+    await window.refreshSocialFeed();
+    retry();
+    AppState.currentUser = null;
+    AppState.currentUser = { uid: 'self' };
+    await window.refreshSocialFeed();
+    expect(button().textContent).toBe('Unfollow');
+    expect(button().disabled).toBe(false);
+});
+
+it.each(['next', null])('does not label another session after switching to %s', async uid => {
+    button().click();
+    AppState.currentUser = uid ? { uid } : null;
+    await window.refreshSocialFeed();
+    const before = document.body.innerHTML;
+    await refuse();
+    expect(document.body.innerHTML).toBe(before);
+    expect(pair('peer', 'next').every(p => docs.has(p))).toBe(true);
+    expect(pair('peer').every(p => docs.has(p))).toBe(true);
+});
+
+it.each(['next', null])('successful pending delete stays scoped after switching to %s', async uid => {
+    button().click();
+    AppState.currentUser = uid ? { uid } : null;
+    if (uid) await window.refreshSocialFeed();
+    const reads = readList.mock.calls.length;
+    writes[0].resolve();
+    await flush();
+    expect(readList).toHaveBeenCalledTimes(reads);
+    expect([...docs]).toEqual([...pair('other'), ...pair('peer', 'next')]);
+    expect(button()?.textContent).toBe(uid ? 'Unfollow' : undefined);
+    if (uid) expect(button().disabled).toBe(false);
+    expect(button('other')).toBeNull();
 });
 
 it('shows an enabled retry on the right row after a redraw during commit', async () => {
-    const original = peer();
+    // A read started before commit can still deliver a row while pending.
+    const gate = Promise.withResolvers();
+    const before = snapshot('users/self/following');
+    readList.mockReturnValueOnce(gate.promise);
+    const redraw = window.refreshSocialFeed();
+    await flush();
+    const original = button();
     original.click();
-    expect(commit).toHaveBeenCalledOnce();
+    original.click();
+    expect(writes).toHaveLength(1);
     expect(original.disabled).toBe(true);
-    await window.refreshSocialFeed();
+    gate.resolve(before);
+    await redraw;
     expect(original.isConnected).toBe(false);
-    expect(peer().textContent).toBe('Unfollow');
+    expect(button().textContent).toBe('Unfollow');
+    expect.soft(button().disabled).toBe(true);
+    button().click();
+    expect(writes).toHaveLength(1);
 
     await refuse();
-    expect(document.querySelector('[data-uid="other"]').textContent).toBe('Unfollow');
-    expect(peer().disabled).toBe(false);
-    expect(peer().textContent, `Detached button: ${original.textContent}`).toMatch(/failed.*retry/i);
+    expect(button('other').textContent).toBe('Unfollow');
+    retry();
+});
+
+it.each(['list', 'profile'])('keeps retry if refusal arrives during the %s read', async phase => {
+    button().click();
+    const gate = Promise.withResolvers();
+    const hidden = snapshot('users/self/following');
+    if (phase === 'list') readList.mockReturnValueOnce(gate.promise);
+    else readProfile.mockReturnValueOnce(gate.promise);
+    const redraw = window.refreshSocialFeed();
+    await flush();
+    expect(!!button()).toBe(phase === 'list');
+    await refuse();
+    gate.resolve(phase === 'list' ? hidden : noProfile);
+    await redraw;
+    expect(rows()).toEqual(['other', 'peer']);
+    expect(button('other').textContent).toBe('Unfollow');
+    retry();
+});
+
+it.each(['success', 'account switch'])('discards stale profile reads after %s', async event => {
+    const before = snapshot('users/self/following');
+    button('other').click();
+    const gate = Promise.withResolvers();
+    readList.mockResolvedValueOnce(before);
+    readProfile.mockReturnValueOnce(gate.promise);
+    const stale = window.refreshSocialFeed();
+    await flush();
+    expect(button('other')).toBeNull();
+    if (event === 'success') {
+        writes[0].resolve();
+        await flush();
+    } else {
+        AppState.currentUser = { uid: 'next' };
+        await window.refreshSocialFeed();
+        await refuse();
+    }
+    expect(button()?.textContent).toBe('Unfollow');
+    gate.resolve(noProfile);
+    await stale;
+    expect(rows()).toEqual(['peer']);
+});
+
+it('discards a stale list snapshot after success', async () => {
+    const before = snapshot('users/self/following');
+    const gate = Promise.withResolvers();
+    readList.mockReturnValueOnce(gate.promise);
+    const stale = window.refreshSocialFeed();
+    await flush();
+    button().click();
+    writes[0].resolve();
+    await flush();
+    expect(rows()).toEqual(['other']);
+    gate.resolve(before);
+    await stale;
+    expect(rows()).toEqual(['other']);
+});
+
+it('discards a profile read across sign-out even without another refresh', async () => {
+    const gate = Promise.withResolvers();
+    readProfile.mockReturnValueOnce(gate.promise);
+    const stale = window.refreshSocialFeed();
+    await flush();
+    AppState.currentUser = null;
+    AppState.currentUser = { uid: 'self' };
+    gate.resolve(noProfile);
+    await stale;
+    expect(rows()).toEqual([]);
+});
+
+it('restores retry if a refresh already saw the pending local delete', async () => {
+    // Use real offline SDK reads for the redraw. Only the acknowledgement
+    // and rollback are simulated, by returning to the unchanged store.
+    const sdk = await vi.importActual('firebase/firestore');
+    const app = initializeApp({ projectId: 'demo-golf-tracker' }, 'unfollow-offline');
+    const db = sdk.getFirestore(app);
+    try {
+        await sdk.disableNetwork(db);
+        const local = prefix => sdk.getDocs(sdk.collection(db, prefix));
+        const seed = sdk.writeBatch(db);
+        for (const p of docs) seed.set(sdk.doc(db, p), { active: true });
+        void seed.commit(); // These promises cannot settle offline.
+        expect((await local('users/self/following')).size).toBe(2);
+        button().click();
+        const pending = sdk.writeBatch(db);
+        for (const p of writes[0].paths) pending.delete(sdk.doc(db, p));
+        void pending.commit();
+        const view = await local('users/self/following');
+        expect(view.docs.map(d => d.id)).toEqual(['other']);
+        readList.mockResolvedValueOnce(view);
+        await window.refreshSocialFeed();
+        await refuse();
+        retry();
+    } finally {
+        await sdk.terminate(db);
+        await deleteApp(app);
+    }
+});
+
+it('keeps both retries on reverse-order refusals', async () => {
+    button('other').click();
+    button().click();
+    await refuse(1);
+    await refuse(0);
+    retry('other');
+    retry();
+    await window.refreshSocialFeed();
+    retry('other');
+    retry();
+});
+
+it.each([true, false])('keeps retry when the other unfollow succeeds (refused first = %s)', async first => {
+    button().click();
+    button('other').click();
+    if (first) await refuse();
+    writes[1].resolve();
+    await flush();
+    if (!first) await refuse();
+    expect(button('other')).toBeNull();
+    retry();
+});
+
+// Static contract only. No Firestore emulator required.
+it('permits the authenticated follower to delete both paths in firestore.rules', () => {
+    const rules = readFileSync('firestore.rules', 'utf8');
+    expect(rules).toMatch(/function isAuthenticated\(\)\s*\{\s*return request.auth != null;/);
+    for (const [match, condition] of [
+        ['/users/{userId}/following/{followedId}', 'request.auth.uid == userId || isAdmin()'],
+        ['/users/{followedId}/followers/{followerId}',
+            'request.auth.uid == followedId || request.auth.uid == followerId || isAdmin()'],
+    ]) {
+        const block = rules.split('match ' + match + ' {')[1].split('\n    }')[0];
+        expect(block).toContain(`allow delete: if isAuthenticated() && (${condition});`);
+    }
 });
