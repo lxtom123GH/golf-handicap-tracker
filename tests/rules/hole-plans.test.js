@@ -44,7 +44,7 @@ function planPayload(authorUid, line = LINE, note = 'smooth draw') {
 
 beforeAll(async () => {
     testEnv = await initializeTestEnvironment({
-        projectId: 'golf-handicap-tracker-b677c',
+        projectId: 'demo-golf',
         firestore: {
             rules: readFileSync(resolve('firestore.rules'), 'utf8'),
             host: '127.0.0.1',

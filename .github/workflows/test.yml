@@ -232,6 +232,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Use Node.js
       uses: actions/setup-node@v4
@@ -260,7 +262,11 @@ jobs:
         key: firebase-emulators-${{ runner.os }}-v1
 
     - name: Run Firestore rules suite
-      run: npm run test:rules
+      run: npm run test:rules:firestore
+
+    # Storage rules also read Firestore, so this suite needs both emulators.
+    - name: Run Storage rules suite
+      run: npm run test:rules:storage
 
     # The offline write/readback suite (tests/offline): proves the platform
     # facts the app's offline saves rest on — an offline write promise never
