@@ -8,9 +8,9 @@ const callable = vi.fn(async () => ({ data: { answer: 'ok' } }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn(() => callable) }));
 vi.mock('firebase/firestore', async (orig) => ({
     ...(await orig()),
-    collection: vi.fn(() => ({})),
-    query: vi.fn(() => ({})),
-    where: vi.fn(() => ({})),
+    collection: vi.fn((_db, name) => name),
+    query: vi.fn((collection, ...filters) => ({ collection, filters })),
+    where: vi.fn((...args) => args),
     getDocs: vi.fn(async () => ({
         forEach: (fn) => [{ roundId: "r1", uid: "me", penalty: 0 }]
             .forEach(d => fn({ data: () => d })),
@@ -20,7 +20,9 @@ vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { 
 vi.mock('../../src/ui.js', () => ({ UI: {} }));
 
 import { AppState } from '../../src/state.js';
-import { runStatAnalysis } from '../../src/oncourse.js';
+import { initOnCourse, runStatAnalysis } from '../../src/oncourse.js';
+import { UI } from '../../src/ui.js';
+import { getDocs } from 'firebase/firestore';
 
 beforeEach(() => {
     document.body.innerHTML = `
@@ -30,6 +32,30 @@ beforeEach(() => {
     AppState.currentCoursePars = [4, 3, 5];
     AppState.liveRoundGroups = [{ uid: 'me', scores: { 1: 5, 2: 3, 3: 6 }, simpleStats: { 1: { putts: 2 } } }];
     callable.mockClear();
+    getDocs.mockClear();
+});
+
+describe('round shot access for a player', () => {
+    const expectOwnShotsQuery = () => expect(getDocs).toHaveBeenCalledWith({
+        collection: 'shots',
+        filters: expect.arrayContaining([['roundId', '==', 'r1'], ['uid', '==', 'me']]),
+    });
+
+    it('requests the signed-in player’s shots during analysis', async () => {
+        await runStatAnalysis();
+        expectOwnShotsQuery();
+    });
+
+    it('requests the signed-in player’s shots when opening Review Card', async () => {
+        AppState.currentRoundTee = 'Blue';
+        UI.btnOcReviewRound = document.createElement('button');
+        UI.reviewRoundModal = document.createElement('div');
+        UI.reviewContent = document.createElement('div');
+        initOnCourse();
+        UI.btnOcReviewRound.click();
+        await vi.waitFor(() => expect(UI.reviewContent.textContent).toContain('View Shot History (1)'));
+        expectOwnShotsQuery();
+    });
 });
 
 describe('Instant Analysis (decision 15)', () => {
