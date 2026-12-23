@@ -179,3 +179,47 @@ describe('late start (round started on the 9th): side games follow play order', 
         expect(computeMatchPlay(a, b, 18, SI18).thru).toBe(0);
     });
 });
+
+describe('net ties and last-hole decisions', () => {
+    const pars = Object.fromEntries(SI9.map(h => [h, 4]));
+    const scratch = player('a', 'Alice', 0, pars);
+
+    it('a plus player needs a gross birdie on SI 9 to halve the nine', () => {
+        const plus = player('b', 'Bob', -1, { ...pars, 9: 3 });
+        expect(computeMatchPlay(scratch, plus, 9, SI9)).toMatchObject({
+            leaderUid: null, up: 0, thru: 9, statusText: 'Match halved',
+        });
+        const skins = computeSkins([scratch, plus], 9, SI9);
+        expect(skins.perPlayer).toEqual({ a: 0, b: 0 });
+        expect(skins.carried).toBe(9);
+    });
+
+    it('a final gross tie can decide the match and all nine skins on net', () => {
+        const plus = player('b', 'Bob', -1, pars);
+        expect(computeSkins([scratch, plus], 9, SI9).perPlayer).toEqual({ a: 9, b: 0 });
+        expect(computeMatchPlay(plus, scratch, 9, SI9)).toMatchObject({
+            leaderUid: 'a', up: 1, thru: 9, closed: true, statusText: 'Alice wins 1 UP',
+        });
+    });
+
+    it('Nassau keeps the 18-hole scale for a plus player on both nines', () => {
+        const si = [...SI9, ...SI9.map(h => h + 9)];
+        const scores = Object.fromEntries(si.map(h => [h, 4]));
+        const result = computeNassau(player('a', 'Alice', 0, scores), player('b', 'Bob', -1, scores), 18, si);
+        expect(result.front.statusText).toBe('Match halved');
+        expect(result.back.statusText).toBe('Alice wins 1 UP');
+        expect(result.overall.statusText).toBe('Alice wins 1 UP');
+    });
+});
+
+describe('unfinished holes', () => {
+    it.each(['DNF', Infinity, true, 3.5, 0, -1])('stops at %s with the tied skin still carried', gross => {
+        const a = player('a', 'Alice', 0, { 1: 4, 2: gross, 3: 3 });
+        const b = player('b', 'Bob', 9, { 1: '5', 2: 5, 3: 5 });
+        const skins = computeSkins([a, b], 9, SI9);
+        expect(skins.log).toHaveLength(1);
+        expect(skins.carried).toBe(1);
+        expect(skins.perPlayer).toEqual({ a: 0, b: 0 });
+        expect(computeMatchPlay(a, b, 9, SI9).statusText).toBe('All square thru 1');
+    });
+});

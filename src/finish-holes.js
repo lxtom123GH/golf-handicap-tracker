@@ -7,13 +7,16 @@
 // editable (it is the WHS checkpoint); only its default changes, and a line
 // says so when the holes scored don't match the choice. Pure, unit-tested.
 
+import { isHoleScore } from './hole-score.js';
+
 /** Hole numbers with a recorded score (> 0), ascending. */
-export function scoredHoles(scores) {
-    return Object.entries(scores || {})
-        .filter(([, s]) => Number(s) > 0)
-        .map(([h]) => Number(h))
-        .filter(h => Number.isInteger(h) && h > 0)
-        .sort((a, b) => a - b);
+export function scoredHoles(scores, courseHoles = 18) {
+    const played = [];
+    const last = Number(courseHoles) === 9 ? 9 : 18;
+    for (let h = 1; h <= last; h++) {
+        if (isHoleScore(scores?.[h])) played.push(h);
+    }
+    return played;
 }
 
 /**
@@ -40,6 +43,14 @@ export function defaultHolesPlayed(groups, roundHoles) {
 export function nineOnEighteenReason(holesPlayed, teePar) {
     if (Number(holesPlayed) !== 9 || !(Number(teePar) > 40)) return null;
     return 'Nine holes off an 18-hole tee: there is no nine-hole Course Rating for it, so this round is saved but not counted in your index.';
+}
+
+// The app has no partial-nine conversion. Missing holes would otherwise
+// enter the nine-hole calculation as played holes worth zero points.
+export function incompleteNineReason(holesPlayed, scoredCount) {
+    const n = Number(scoredCount) || 0;
+    if (Number(holesPlayed) !== 9 || n === 9) return null;
+    return `${n} hole${n === 1 ? '' : 's'} scored. This app needs all 9 scores to count a nine, so this round is saved but not counted in your index.`;
 }
 
 /** WHS: an 18-hole score needs at least 14 holes played. */

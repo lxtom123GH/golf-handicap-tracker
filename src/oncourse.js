@@ -35,7 +35,7 @@ import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday } from './dates.js';
-import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
+import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, incompleteNineReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
 import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
@@ -612,10 +612,12 @@ export function openFinishModal() {
         const teePar = persisted && persisted.par > 0 ? persisted.par
             : resolveRoundRatings(AppState.currentRoundCourseName, AppState.currentRoundTee || UI.ocTeeSelect?.value).par;
         const nine = nineOnEighteenReason(holesSel.value, teePar);
-        const scoredCount = scoredHoles(me?.scores).length;
+        const scoredCount = scoredHoles(me?.scores, roundHoles).length;
+        const incompleteNine = incompleteNineReason(holesSel.value, scoredCount);
         const tooFew = tooFewForEighteenReason(holesSel.value, scoredCount);
         const text = [holesMismatchText(scoredCount, holesSel.value),
-            nine ? "Nine holes off an 18-hole tee won't count in your index." : '',
+            nine ? "Nine holes off an 18-hole tee won't count in your index." :
+                incompleteNine ? "Without all 9 scores, this nine won't count in your index." : '',
             tooFew ? "Fewer than 14 holes won't count as an 18." : ''].filter(Boolean).join(' ');
         warn.textContent = text;
         warn.classList.toggle('hidden', !text);
@@ -671,9 +673,8 @@ function recalculateReviewStats() {
     const maxHole = AppState.currentRoundHoles || 9;
     const si = getStrokeIndex(teeData, maxHole);
     const reviewSI = scoringUnavailableReason(si, p.dailyHandicap) ? null : si;
-    for (let h = 1; h <= maxHole; h++) {
-        const score = p.scores[h] || 0;
-        if (score === 0) continue;
+    for (const h of scoredHoles(p.scores, maxHole)) {
+        const score = Number(p.scores[h]);
 
         totalShots += score;
 
@@ -2080,7 +2081,7 @@ async function saveRoundToDatabase() {
             // is theirs. A round that cannot be scored is recorded as gross
             // and excluded from the index rather than given an AGS derived
             // from data nobody published (F-9/F-4).
-            const played = scoredHoles(p.scores);
+            const played = scoredHoles(p.scores, teeData.pars?.length || AppState.currentRoundHoles);
             // The Finish choice is confirmed against YOUR card (codex P2): a
             // partner who played on past the turn when you stopped at nine is
             // saved as the 18 they played (the 14-hole rule and net par for
@@ -2090,16 +2091,17 @@ async function saveRoundToDatabase() {
             const pStrokeIndex = pHoles === holesPlayed ? strokeIndex : getStrokeIndex(teeData, pHoles);
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
             const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
+                || incompleteNineReason(pHoles, played.length)
                 || tooFewForEighteenReason(pHoles, played.length);
             if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
             // The route can wrap at a late start, but score keys remain the
             // course-hole numbers used by this tee's par and stroke-index rows.
-            for (const h in p.scores) {
-                const gross = p.scores[h];
+            for (const h of played) {
+                const gross = Number(p.scores[h]);
                 totalGross += gross;
 
-                const holeIdx = parseInt(h) - 1;
+                const holeIdx = h - 1;
                 const hPar = AppState.currentCoursePars[holeIdx] || 4;
                 const hSI = pStrokeIndex ? pStrokeIndex[holeIdx] : null;
 
@@ -2108,7 +2110,7 @@ async function saveRoundToDatabase() {
                     // computed (the course record's holes), NOT at the value of
                     // the Finish dropdown — a player who walks in after nine of
                     // an eighteen still has an eighteen-hole Daily Handicap.
-                    totalStableford += calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, p.dailyHandicapHoles || pHoles);
+                    totalStableford += calculateHoleStableford(gross, hPar, hSI, p.dailyHandicap, p.dailyHandicapHoles || pStrokeIndex.length);
                 }
             }
 
@@ -2147,16 +2149,12 @@ async function saveRoundToDatabase() {
             // (doubles, par-5 bogeys, three-putts) and future hole analysis.
             // Named holeScores because CSV-imported rounds already use `holes`
             // as a NUMBER (holes played).
-            const holeScores = Object.keys(p.scores)
-                .map(h => parseInt(h, 10))
-                .filter(h => Number.isFinite(h) && p.scores[h] > 0)
-                .sort((a, b) => a - b)
-                .map(h => ({
-                    h,
-                    par: AppState.currentCoursePars[h - 1] || 4,
-                    gross: p.scores[h],
-                    putts: (p.simpleStats && p.simpleStats[h] && Number(p.simpleStats[h].putts)) || 0
-                }));
+            const holeScores = played.map(h => ({
+                h,
+                par: AppState.currentCoursePars[h - 1] || 4,
+                gross: Number(p.scores[h]),
+                putts: (p.simpleStats && p.simpleStats[h] && Number(p.simpleStats[h].putts)) || 0
+            }));
 
             const myUid = auth.currentUser?.uid || AppState.currentUser?.uid;
             const payload = buildOnCourseRound({

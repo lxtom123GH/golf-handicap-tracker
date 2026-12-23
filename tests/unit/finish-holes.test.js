@@ -19,6 +19,11 @@ describe('finish-holes helpers', () => {
         expect(scoredHoles(undefined)).toEqual([]);
     });
 
+    it('counts each course hole once, ignoring DNF, invalid scores and stray keys', () => {
+        expect(scoredHoles({ 1: '4', '01': 5, 2: 'DNF', 3: -1, 4: Infinity, 5: 3.5,
+            6: true, 18: 5, 19: 4 })).toEqual([1, 18]);
+    });
+
     it('an 18 where nobody scored more than nine holes defaults to 9; ten or more keeps 18', () => {
         expect(defaultHolesPlayed([card('a', [1, 2, 3, 4, 5, 6, 7, 8, 9])], 18)).toBe(9);
         expect(defaultHolesPlayed([card('a', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])], 18)).toBe(18);
@@ -71,8 +76,25 @@ describe('openFinishModal', () => {
         AppState.currentRoundCourseName = 'Custom Course';
         AppState.currentRoundTee = null;
         AppState.currentCoursePars = [];
+        AppState.currentRoundRatings = null;
         AppState.currentHoleShots = [];
         AppState.currentHole = 9;
+    });
+
+    it('sums only recorded strokes in the review, including numeric text', () => {
+        AppState.currentRoundHoles = 9;
+        UI.sumTotalShots = document.createElement('span');
+        AppState.liveRoundGroups = [{ ...card('me', []), scores: { 1: '4', 2: 'DNF', 3: -1, 4: 5 } }];
+        openFinishModal();
+        expect(UI.sumTotalShots.textContent).toBe('9');
+    });
+
+    it.each([0, 1, 8])('warns before saving %i scores on a rated nine', n => {
+        AppState.currentRoundHoles = 9;
+        AppState.currentRoundRatings = { rating: 35, slope: 115, par: 36, counting: true };
+        AppState.liveRoundGroups = [card('me', Array.from({ length: n }, (_, i) => i + 1))];
+        openFinishModal();
+        expect(document.getElementById('oc-finish-holes-warn').textContent).toMatch(/won't count/);
     });
 
     it('walked in after 9 of a planned 18: pre-selects 9, no warning', () => {
