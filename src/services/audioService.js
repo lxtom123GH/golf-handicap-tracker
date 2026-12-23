@@ -33,15 +33,22 @@ export const AudioService = {
      * Verifies track readyState to prevent reuse of stopped/ended streams.
      * @returns {Promise<boolean>}
      */
-    async requestPermissions() {
+    async requestPermissions(signal) {
         try {
             // Only reuse the stream if all tracks are still live
             const isLive = this.stream?.getTracks().some(t => t.readyState === 'live');
             if (!isLive) {
-                this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                // The permission prompt can outlive the round.
+                if (signal?.aborted) {
+                    stream.getTracks().forEach(track => track.stop());
+                    return false;
+                }
+                this.stream = stream;
             }
             return true;
         } catch (e) {
+            if (signal?.aborted) return false;
             console.error("Audio permissions denied:", e);
             this.stream = null;
             return false;
@@ -52,8 +59,9 @@ export const AudioService = {
      * Starts the audio recording process.
      * Uses a ranked MIME type check for maximum cross-browser/cross-device compatibility.
      */
-    async startRecording() {
-        const hasPermission = await this.requestPermissions();
+    async startRecording(signal) {
+        const hasPermission = await this.requestPermissions(signal);
+        if (signal?.aborted) return;
         if (!hasPermission) throw new Error("Microphone permission required");
 
         try {
@@ -81,7 +89,6 @@ export const AudioService = {
     releaseRecording() {
         if (this.mediaRecorder) {
             this.mediaRecorder.ondataavailable = null;
-            this.mediaRecorder.onstop = null;
         }
         this.stream?.getTracks().forEach(track => track.stop());
         this.stream = null;
@@ -95,18 +102,20 @@ export const AudioService = {
      * @returns {Promise<Blob>}
      */
     async stopRecording() {
+        const { mediaRecorder: recorder, audioChunks } = this;
         try {
-            if (!this.mediaRecorder) throw new Error("No active recorder");
+            if (!recorder) throw new Error("No active recorder");
             // An inactive recorder won't emit another stop event.
-            if (this.mediaRecorder.state !== 'inactive') {
+            if (recorder.state !== 'inactive') {
                 await new Promise(resolve => {
-                    this.mediaRecorder.onstop = resolve;
-                    this.mediaRecorder.stop();
+                    recorder.onstop = resolve;
+                    recorder.stop();
                 });
             }
-            return new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
+            return new Blob(audioChunks, { type: recorder.mimeType });
         } finally {
-            this.releaseRecording();
+            if (recorder) recorder.onstop = null;
+            if (this.mediaRecorder === recorder) this.releaseRecording();
         }
     },
 

@@ -149,3 +149,73 @@ it('finishes Stop with the captured audio when the recorder already stopped itse
     await vi.advanceTimersByTimeAsync(0);
     expect(upload.mock.calls[0][0].size).toBe(5);
 });
+
+async function bindReturnHome() {
+    document.body.insertAdjacentHTML('beforeend', `
+        <div id="oncourse-setup" class="hidden"></div>
+        <div id="oc-finish-modal"><select id="oc-finish-holes"></select></div>
+        <button id="btn-post-home">Return to Home</button>
+    `);
+    const { openFinishModal } = await import('../../src/oncourse.js');
+    openFinishModal();
+    return document.getElementById('btn-post-home');
+}
+
+it('releases the microphone and resets the diary on Return to Home', async () => {
+    const home = await bindReturnHome();
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(track.readyState).toBe('live');
+    expect(start).toHaveBeenCalledOnce();
+
+    home.click();
+    expect(track.readyState).toBe('ended');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+});
+
+it('releases a microphone granted after Return to Home without starting the recorder', async () => {
+    const home = await bindReturnHome();
+    button.click();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    home.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(track.readyState).toBe('ended');
+    expect(start).not.toHaveBeenCalled();
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+});
+
+it('keeps the diary reset when a pending stop finishes after Return to Home', async () => {
+    const home = await bindReturnHome();
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    button.click();
+    home.click();
+    expect(track.readyState).toBe('ended');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+});
+
+it('does not replace the next record button with a late upload result', async () => {
+    const home = await bindReturnHome();
+    const { AudioService } = await import('../../src/services/audioService.js');
+    const pending = Promise.withResolvers();
+    vi.spyOn(AudioService, 'uploadDiary').mockReturnValue(pending.promise);
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+    button.querySelector('.btn-success').click();
+    home.click();
+    pending.resolve('diary-url');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.textContent).toContain('Record Audio Diary');
+    expect(button.disabled).toBe(false);
+});

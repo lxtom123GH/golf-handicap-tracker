@@ -165,7 +165,13 @@ export function closeMoreSheet() {
 export function endRoundCleanup() {
     closeBigNumbersView();
     updateBigNumbersView({});
+    audioSession.abort();
+    audioSession = new AbortController();
     stopAudioTimer();
+    AudioService.releaseRecording();
+    clearRecordedDiary();
+    audioDiaryState = 'idle';
+    updateAudioUI();
     cancelVoiceSession();
     document.body.classList.remove('round-active');
     if (gpsWatchId) toggleGPS(); // the watcher belongs to the round; stop it and forget "on"
@@ -1392,6 +1398,8 @@ window.addEventListener('stateChange', ({ detail }) => {
     }
 });
 let audioBlob = null;
+let audioSession = new AbortController();
+let initialAudioStyle = '';
 let audioTimerInterval = null;
 let recordingSeconds = 0;
 let audioDiaryState = 'idle'; // 'idle', 'starting', 'recording', 'stopping', 'review'
@@ -1486,6 +1494,7 @@ function bindAudioDiaryUI() {
     const btnAudio = document.getElementById('btn-post-audio');
     if (!btnAudio) return;
 
+    initialAudioStyle = btnAudio.style.cssText;
     btnAudio.addEventListener('click', handleAudioDiaryClick);
 }
 
@@ -1493,17 +1502,20 @@ async function handleAudioDiaryClick() {
     const btnAudio = document.getElementById('btn-post-audio');
     if (!btnAudio) return;
 
+    const { signal } = audioSession;
     // Ignore further taps until permission or the recorder's stop event settles.
     if (audioDiaryState === 'idle') {
         try {
             audioDiaryState = 'starting';
             updateAudioUI();
-            await AudioService.startRecording();
+            await AudioService.startRecording(signal);
+            if (signal.aborted) return;
             audioDiaryState = 'recording';
             recordingSeconds = 0;
             updateAudioUI();
             startAudioTimer();
         } catch (err) {
+            if (signal.aborted) return;
             console.error("Recording start failed:", err);
             audioDiaryState = 'idle';
             updateAudioUI();
@@ -1514,10 +1526,13 @@ async function handleAudioDiaryClick() {
             audioDiaryState = 'stopping';
             stopAudioTimer();
             updateAudioUI();
-            audioBlob = await AudioService.stopRecording();
+            const blob = await AudioService.stopRecording();
+            if (signal.aborted) return;
+            audioBlob = blob;
             audioDiaryState = 'review';
             updateAudioUI();
         } catch (err) {
+            if (signal.aborted) return;
             console.error("Recording stop failed:", err);
             audioDiaryState = 'idle';
             updateAudioUI();
@@ -1548,7 +1563,7 @@ function updateAudioUI() {
         btnAudio.innerHTML = "🎙️ Record Audio Diary";
         btnAudio.className = "btn btn-secondary";
         btnAudio.disabled = false;
-        btnAudio.style.width = "100%";
+        btnAudio.style.cssText = initialAudioStyle;
     }
     else if (audioDiaryState === 'starting' || audioDiaryState === 'stopping') {
         btnAudio.disabled = true;
@@ -1615,6 +1630,7 @@ function playRecordedAudio() {
 async function uploadRecordedDiary() {
     if (!audioBlob) return;
 
+    const { signal } = audioSession;
     const btnAudio = document.getElementById('btn-post-audio');
     const uploadBtn = btnAudio?.querySelector('.btn-success');
     if (uploadBtn) {
@@ -1625,6 +1641,7 @@ async function uploadRecordedDiary() {
     try {
         const roundId = AppState.activeRoundId || `manual_${Date.now()}`;
         const url = await AudioService.uploadDiary(audioBlob, roundId);
+        if (signal.aborted) return;
         console.log("Diary uploaded successfully:", url);
 
         // v6.15.0: The Handshake — persist the audioUrl to the specific round document
@@ -1639,6 +1656,7 @@ async function uploadRecordedDiary() {
             }
         }
 
+        if (signal.aborted) return;
         // Final State: Success. Owner feedback 2026-07-05: "saved to cloud,
         // analyse later — no way to find it later." Say WHERE it lives.
         if (btnAudio) {
@@ -1652,6 +1670,7 @@ async function uploadRecordedDiary() {
         }
         clearRecordedDiary();
     } catch (err) {
+        if (signal.aborted) return;
         console.error("Upload failed:", err);
         alert("Could not upload the diary. Check your connection and retry before leaving this screen.");
         if (uploadBtn) {
