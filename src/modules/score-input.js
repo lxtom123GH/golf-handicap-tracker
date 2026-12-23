@@ -930,7 +930,7 @@ function flowState() {
 }
 
 /** Step line, save buttons and mode caption from the shot's state. */
-export function refreshWizardFlow() {
+function refreshWizardFlow() {
     const s = flowState();
     const step = document.getElementById('wizard-step');
     if (step) step.textContent = wizardStepText({ ...s,
@@ -1062,7 +1062,7 @@ export function startNewShotInput(forcedShotNum = null) {
  * 'play-shot-defaults' once it has; the open NEW shot takes the club and
  * Routine - only into fields the golfer hasn't filled.
  */
-export function applyLateShotDefaults() {
+function applyLateShotDefaults() {
     const d = AppState.currentShotData;
     const pre = AppState.nextShotDefaults;
     if (!d || d.id || !document.body.classList.contains('active-wizard-mode')) return false;
@@ -1573,7 +1573,7 @@ function removeShot(shot, exact = null) {
  * confirmation.
  * @param {{shotId:string, hole:number, putt:boolean, girSet:boolean, shotNumber:number}} u
  */
-export function undoLoggedShot(u) {
+function undoLoggedShot(u) {
     if (!AppState.currentUser || !u?.shotId) return;
     // The hole moved on (its shot list was cleared) or the shot is already
     // gone: say so rather than silently doing nothing.

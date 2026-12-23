@@ -182,7 +182,7 @@ export function computeShotView(startXY, greenC, greenDepthM = 30, reachM = 240)
 // projection), so a plain hypot is the distance. `anchorXY` is the ball (or
 // the tee [0,0] when there is no anchor); `greenXY` is the green centre.
 export const MEASURE_HOLD_MS = 350;
-export const MEASURE_SLOP_PX = 8;
+const MEASURE_SLOP_PX = 8;
 export function measureDistances(anchorXY, targetXY, greenXY) {
     const a = anchorXY || [0, 0];
     return {

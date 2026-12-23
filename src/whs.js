@@ -16,13 +16,13 @@ import { parseLocalDate } from './dates.js';
 import { privateHandicapPath, mergeIndexHistories } from './index-history.js';
 import { strokesReceived } from './stroke-allocation.js';
 import { gaScoreRecord } from './ga-score-record.js';
-import { expectedNineDifferential, roundDifferential } from './differential.js';
+import { expectedNineDifferential } from './differential.js';
 import { HandicapDecimal, formatHandicap, meanHandicap, roundHandicap } from './handicap-decimal.js';
 import { isValidRound, isCountingRound, appExcludedReason } from './round-validity.js';
 
 // Re-exported so `import { expectedNineDifferential } from './whs.js'` keeps
-// working; the definitions now live in differential.js (F-6).
-export { expectedNineDifferential, roundDifferential };
+// working; the definition now lives in differential.js (F-6).
+export { expectedNineDifferential };
 
 let unsubscribeWHS = null;
 let ownListenerVersion = 0;
