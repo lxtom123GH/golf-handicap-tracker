@@ -85,3 +85,29 @@ it('releases on a cancelled replacement so the original scorer can resume', asyn
     expect(AppState.activeRoundId).toBeNull();
     expect(localStorage.getItem(key)).toBe(saved);
 });
+
+it('refuses to edit in a browser without Web Locks and leaves the saved round alone', async () => {
+    vi.spyOn(window, 'navigator', 'get').mockReturnValue({});
+    await initializeAppRouting();
+    expect(AppState.activeRoundId).toBeNull();
+    expect(document.querySelector('#oc-round-in-use.hidden')).toBeNull();
+    expect(document.querySelector('[role=status]').textContent)
+        .toMatch(/can't safely open the scorecard.*update your browser/i);
+    // Reloading cannot help, so there is no Resume button to offer.
+    expect(document.querySelector('#oc-round-in-use button.hidden')).not.toBeNull();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it('refuses Start Round without Web Locks before asking to replace the saved round', async () => {
+    vi.spyOn(window, 'navigator', 'get').mockReturnValue({});
+    UI.btnOcStart = document.createElement('button');
+    UI.ocCourseSelect = { value: 'Custom Course' };
+    UI.ocTeeSelect = { value: '' };
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await bindStartRound()();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(AppState.activeRoundId).toBeNull();
+    expect(document.querySelector('[role=status]').textContent).toMatch(/update your browser/i);
+    expect(localStorage.getItem(key)).toBe(saved);
+});

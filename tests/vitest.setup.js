@@ -1,6 +1,11 @@
 // Node 26 exposes a global localStorage accessor that can be unavailable in a
 // jsdom test. Keep the fallback local to the unavailable storage object:
 // native jsdom Storage and Storage.prototype remain untouched.
+import { createWebLocks } from './helpers/web-locks.js';
+
+if (typeof window !== 'undefined' && !window.navigator.locks) {
+    Object.defineProperty(window.navigator, 'locks', { configurable: true, value: createWebLocks() });
+}
 
 const STORAGE_METHODS = new Set(['clear', 'getItem', 'key', 'removeItem', 'setItem', 'length']);
 

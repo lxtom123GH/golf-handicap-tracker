@@ -125,6 +125,41 @@ test('two tabs cannot silently lose a stroke from the same live round', async ({
     expect(await saved(other)).toEqual({ id, strokes: 2 });
 });
 
+test('a browser without Web Locks cannot open the scorecard, and the saved round is left alone', async ({ page }) => {
+    await registerFreshUser(page);
+    await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
+    await page.locator('#btn-mode-simple').click();
+    await page.locator('#btn-round-18').click();
+    await page.locator('#oc-course-select').selectOption({ label: 'Ashgrove GC' });
+    await page.locator('#btn-oc-start').click();
+    const scores = page.locator('#oc-group-scores .btn-grid-plus');
+    await scores.first().click();
+    const saved = () => page.evaluate(() => localStorage.getItem('golf_round_state'));
+    const before = await saved();
+    expect(JSON.parse(before).liveRoundGroups[0].scores[1]).toBe(1);
+
+    await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }));
+    await page.reload();
+    await expect(page.locator('#app-loading-cloak')).toHaveClass(/cloak-hidden/);
+    await expect(page.locator('body')).not.toHaveClass(/round-active/);
+    await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
+    const notice = page.getByRole('status').filter({ hasText: /can't safely open the scorecard/i });
+    await expect(notice).toBeVisible();
+    await expect(page.locator('#oncourse-hub')).toBeHidden();
+    await expect(scores).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Resume saved round' })).toBeHidden();
+
+    // Start Round is refused too, without offering to replace the saved card.
+    let prompts = 0;
+    page.on('dialog', d => { prompts++; d.accept(); });
+    await page.locator('#btn-oc-start').click();
+    await expect(page.locator('#btn-oc-start')).toBeEnabled();
+    await expect(notice).toBeVisible();
+    await expect(page.locator('#oncourse-hub')).toBeHidden();
+    expect(prompts).toBe(0);
+    expect(await saved()).toBe(before);
+});
+
 test('Simple mode: Finish opens the round summary with the shots counted', async ({ page }) => {
     await registerFreshUser(page);
     await page.locator('.tab-btn[data-target="tab-oncourse"]').click();
