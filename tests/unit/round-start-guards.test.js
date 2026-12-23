@@ -483,3 +483,69 @@ describe('category refresh while starting a round', () => {
         expect(input.value).toBe('0');
     });
 });
+
+describe('Player list changes while Start Round is loading', () => {
+    const guest = () => group('guest_sam', 'Sam', { isGuest: true, dailyHandicapOverride: 18 });
+
+    beforeEach(() => {
+        mocks.appState.activeRoundId = null;
+        mocks.appState.roundSelfOptOut = false;
+        mocks.oncourse.getPlayerHandicap.mockResolvedValue(10);
+        globalThis.confirm = vi.fn(() => true);
+    });
+
+    it.each([
+        ['adding a guest to a solo round', [], [guest()]],
+        ['removing the only guest', [guest()], []],
+    ])('keeps setup open after %s and starts with the scorer on retry', async (_, initial, edited) => {
+        mocks.appState.liveRoundGroups = initial;
+        const lookup = Promise.withResolvers();
+        mocks.oncourse.getPlayerHandicap.mockReturnValueOnce(lookup.promise);
+        const start = bindStartRound();
+        const pending = start();
+        await vi.waitFor(() => expect(mocks.oncourse.getPlayerHandicap).toHaveBeenCalledWith('host-uid'));
+        mocks.appState.liveRoundGroups = structuredClone(edited);
+        lookup.resolve(10);
+        await pending;
+
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(document.getElementById('oncourse-setup').classList.contains('hidden')).toBe(false);
+        expect(mocks.appState.liveRoundGroups).toMatchObject(edited);
+        expect(globalThis.alert).toHaveBeenCalledWith(expect.stringMatching(/tap Start.*again/i));
+        expect(mocks.ui.btnOcStart.disabled).toBe(false);
+
+        await start();
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+        expect(mocks.appState.liveRoundGroups.map(p => p.uid)).toEqual(['host-uid', ...edited.map(p => p.uid)]);
+    });
+
+    it('checks the player count again on retry if a second guest joined Match Play', async () => {
+        localStorage.setItem('golf_round_state', JSON.stringify({ activeRoundId: 'saved' }));
+        document.body.insertAdjacentHTML('beforeend', '<select id="oc-side-game"><option value="matchplay">Match Play</option></select>');
+        mocks.appState.liveRoundGroups = [guest()];
+        mocks.oncourse.getPlayerHandicap.mockImplementationOnce(async () => {
+            mocks.appState.liveRoundGroups = [...mocks.appState.liveRoundGroups, group('guest_jo', 'Jo', { isGuest: true })];
+            return 10;
+        });
+        const start = bindStartRound();
+        await start();
+        expect(mocks.appState.activeRoundId).toBeNull();
+        expect(globalThis.confirm).not.toHaveBeenCalled();
+        expect(mocks.appState.liveRoundGroups.map(p => p.uid)).toEqual(['guest_sam', 'guest_jo']);
+
+        await start();
+        expect(globalThis.alert).toHaveBeenLastCalledWith('Match Play and Nassau need exactly 2 players in the group.');
+        expect(mocks.appState.activeRoundId).toBeNull();
+    });
+
+    it('starts with the scorer and guest on the first tap when the list stays unchanged', async () => {
+        mocks.appState.liveRoundGroups = [guest()];
+        await bindStartRound()();
+        expect(globalThis.alert).not.toHaveBeenCalled();
+        expect(mocks.appState.activeRoundId).toMatch(/^round_\d+$/);
+        expect(mocks.appState.liveRoundGroups).toMatchObject([
+            { uid: 'host-uid', dailyHandicap: 11 },
+            { uid: 'guest_sam', dailyHandicap: 18 },
+        ]);
+    });
+});
