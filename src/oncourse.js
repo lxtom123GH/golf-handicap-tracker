@@ -1595,6 +1595,12 @@ function updateAudioUI() {
     }
 }
 
+function clearRecordedDiary() {
+    if (_audioObjectUrl) URL.revokeObjectURL(_audioObjectUrl);
+    _audioObjectUrl = null;
+    audioBlob = null;
+}
+
 function playRecordedAudio() {
     if (!audioBlob) return;
     // Revoke the previous object URL before creating a new one to prevent RAM leaks on mobile
@@ -1644,17 +1650,14 @@ async function uploadRecordedDiary() {
             btnAudio.style.background = "#10b981";
             btnAudio.style.whiteSpace = "normal";
         }
+        clearRecordedDiary();
     } catch (err) {
         console.error("Upload failed:", err);
-        alert("Could not upload the diary. Check your connection, then record it again before uploading.");
+        alert("Could not upload the diary. Check your connection and retry before leaving this screen.");
         if (uploadBtn) {
             uploadBtn.disabled = false;
-            uploadBtn.innerHTML = "📤 Upload Diary";
+            uploadBtn.textContent = "📤 Retry Upload";
         }
-    } finally {
-        // CRITICAL: Guaranteed revocation and memory release per Audit Specification
-        if (_audioObjectUrl) { URL.revokeObjectURL(_audioObjectUrl); _audioObjectUrl = null; }
-        audioBlob = null;
     }
 }
 

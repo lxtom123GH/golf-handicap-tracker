@@ -96,3 +96,33 @@ it.each(['start', 'stop'])('releases the microphone if recorder %s throws', asyn
     expect(track.readyState).toBe('ended');
     expect(button.disabled).toBe(false);
 });
+
+it('retries a failed upload with the same recording without reopening the microphone', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { AudioService } = await import('../../src/services/audioService.js');
+    const upload = vi.spyOn(AudioService, 'uploadDiary')
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValue('diary-url');
+
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+    AudioService.mediaRecorder.ondataavailable({ data: new Blob(['diary']) });
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+
+    const uploadButton = button.querySelector('.btn-success');
+    uploadButton.click();
+    await vi.advanceTimersByTimeAsync(0);
+    const recording = upload.mock.calls[0][0];
+    expect(recording.size).toBe(5);
+    expect(uploadButton.disabled).toBe(false);
+    expect.soft(uploadButton.textContent).toContain('Retry');
+
+    uploadButton.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload.mock.calls[1][0]).toBe(recording);
+    expect(start).toHaveBeenCalledOnce();
+    expect(button.textContent).toContain('Saved');
+});
