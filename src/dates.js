@@ -26,9 +26,10 @@
 export function toLocalDateString(date = new Date()) {
     const d = (date instanceof Date) ? date : new Date(date);
     if (Number.isNaN(d.getTime())) return null;
+    const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
-    return `${d.getFullYear()}-${month}-${day}`;
+    return `${year < 0 ? year : String(year).padStart(4, '0')}-${month}-${day}`;
 }
 
 /**
@@ -58,10 +59,10 @@ export function parseLocalDate(value) {
     if (!m) return null;
     const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    const d = new Date(year, month - 1, day);
-    // setFullYear keeps years 0-99 out of the 1900s, and the round-trip check
-    // rejects a day that rolled over (31 February and friends).
-    d.setFullYear(year);
+    // Set all three fields together. The constructor maps 0000 to 1900,
+    // which would roll 0000-02-29 into March before we could set the year.
+    const d = new Date(2000, 0, 1);
+    d.setFullYear(year, month - 1, day);
     if (d.getMonth() !== month - 1 || d.getDate() !== day) return null;
     return d;
 }
