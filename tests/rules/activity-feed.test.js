@@ -57,7 +57,9 @@ it('pages accepted players together in order and omits a revoked player', async 
         .filter(name => name.startsWith('Round'));
     const expected = Array.from({ length: 22 }, (_, i) => 'Round ' + String(21 - i).padStart(2, '0'));
     expect(names()).toEqual(expected.slice(0, 20));
-    list.querySelector('button').click();
+    const more = list.querySelector('button');
+    more.click();
+    more.click();
     await vi.waitFor(() => expect(names()).toEqual(expected));
     expect(list.textContent).not.toContain('Excluded');
     expect(list.querySelector('button')).toBeNull();

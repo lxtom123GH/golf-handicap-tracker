@@ -327,7 +327,11 @@ async function loadFeed(afterDoc = null) {
             loadMoreBtn.className = 'btn btn-secondary btn-sm feed-load-more-btn';
             loadMoreBtn.style.cssText = 'width:100%;margin-top:8px;';
             loadMoreBtn.textContent = 'Load more';
-            loadMoreBtn.addEventListener('click', () => loadFeed(lastFeedDoc));
+            loadMoreBtn.addEventListener('click', () => {
+                // A second tap before the page arrives would append it twice.
+                loadMoreBtn.disabled = true;
+                loadFeed(lastFeedDoc);
+            });
             feedEl.appendChild(loadMoreBtn);
         }
     } catch (err) {
