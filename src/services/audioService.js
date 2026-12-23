@@ -97,10 +97,13 @@ export const AudioService = {
     async stopRecording() {
         try {
             if (!this.mediaRecorder) throw new Error("No active recorder");
-            await new Promise(resolve => {
-                this.mediaRecorder.onstop = resolve;
-                this.mediaRecorder.stop();
-            });
+            // An inactive recorder won't emit another stop event.
+            if (this.mediaRecorder.state !== 'inactive') {
+                await new Promise(resolve => {
+                    this.mediaRecorder.onstop = resolve;
+                    this.mediaRecorder.stop();
+                });
+            }
             return new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
         } finally {
             this.releaseRecording();

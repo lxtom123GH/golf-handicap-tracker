@@ -126,3 +126,26 @@ it('retries a failed upload with the same recording without reopening the microp
     expect(start).toHaveBeenCalledOnce();
     expect(button.textContent).toContain('Saved');
 });
+
+it('finishes Stop with the captured audio when the recorder already stopped itself', async () => {
+    const { AudioService } = await import('../../src/services/audioService.js');
+    button.click();
+    permission.resolve(stream);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const recorder = AudioService.mediaRecorder;
+    recorder.state = 'inactive';
+    recorder.ondataavailable({ data: new Blob(['diary']) });
+    recorder.onstop?.();
+    stop.mockImplementationOnce(() => {}); // An inactive recorder emits no second stop event.
+    button.click();
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(button.textContent).toContain('Upload Diary');
+    expect(track.readyState).toBe('ended');
+    expect(stop).not.toHaveBeenCalled();
+    const upload = vi.spyOn(AudioService, 'uploadDiary').mockResolvedValue('diary-url');
+    button.querySelector('.btn-success').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(upload.mock.calls[0][0].size).toBe(5);
+});
