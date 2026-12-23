@@ -97,6 +97,8 @@ describe('F-15 a round belonging to another uid is hidden, never erased', () => 
     });
 
     it('leaves the snapshot on disk when the signed-in uid is not in the group', () => {
+        AppState.currentLiveCompId = 'prior-comp';
+        AppState.currentLiveCompRules = [{ name: 'Birdie', pts: 2 }];
         expect(snapshot().activeRoundId).toBe('round_1000');
 
         presentRestoredRound('someone-else');
@@ -104,6 +106,9 @@ describe('F-15 a round belonging to another uid is hidden, never erased', () => 
         expect(snapshot()).not.toBeNull();
         expect(snapshot().activeRoundId).toBe('round_1000');
         expect(snapshot().liveRoundGroups[0].uid).toBe('u1');
+        expect(snapshot().currentLiveCompId).toBe('prior-comp');
+        expect(AppState.currentLiveCompId).toBeNull();
+        expect(AppState.currentLiveCompRules).toEqual([]);
         expect(document.body.classList.contains('round-active')).toBe(false);
     });
 

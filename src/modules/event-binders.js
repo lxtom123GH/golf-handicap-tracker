@@ -841,13 +841,13 @@ export function bindStartRound() {
             AppState.currentSideGame = sideGame || null;
             AppState.bbbAwards = sideGame === 'bbb' ? {} : undefined;
 
-            const compId = UI.ocLinkComp ? UI.ocLinkComp.value : null;
+            const compId = UI.ocLinkComp?.value || null;
+            AppState.currentLiveCompId = compId;
             if (compId) {
-                AppState.currentLiveCompId = compId;
                 const selectedOpt = UI.ocLinkComp.options[UI.ocLinkComp.selectedIndex];
                 try {
                     AppState.currentLiveCompRules = JSON.parse(selectedOpt.getAttribute('data-rules') || "[]");
-                } catch (e) { }
+                } catch (e) { AppState.currentLiveCompRules = []; }
             } else {
                 AppState.currentLiveCompRules = [];
             }
