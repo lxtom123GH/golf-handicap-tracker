@@ -97,8 +97,8 @@ jobs:
       timeout-minutes: 15
       run: node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js
 
-    # firebase.ci.json omits Firestore rules. Run these specs once with the
-    # isolated runner's real rules so the rejected-write case is meaningful.
+    # Run these specs once, on the isolated runner's own ports. Both emulator
+    # configs load firestore.rules, so the rejected-write case is meaningful.
     - name: Run offline signup and readback with Firestore rules
       env:
         E2E_PORT_BASE: '17641'
