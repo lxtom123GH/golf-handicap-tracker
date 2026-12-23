@@ -61,7 +61,7 @@ Milliseconds below are robot timings. Tap counts are identical before/after. The
 - Identical expanded browser spec on original source: **2/4 pass**, with only the two delayed-toggle cases failing. Both baseline nine-hole interruption journeys pass.
 - Build passes inside the browser launcher; existing Vite chunk-size and static/dynamic import warnings remain.
 - First custom-course draft omitted mandatory Par and correctly could not start; filling synthetic Par36 fixed the test. First crash draft tried to reload the dead target and failed in Playwright; reopening a fresh page fixes that harness assumption. Neither is represented as an application regression.
-- Commands: `node scripts/run-e2e-isolated.mjs tests/e2e/oncourse-flow-014.spec.js --project=phone --project=iphone-se`; `vitest run --maxWorkers=1 tests/unit tests/oncourse.test.js`. Own-cloud runner supplies pinned demo-only browser/runtime configuration and no credentials.
+- To repeat the checks from the repository root with the local dependencies, run `node scripts/run-e2e-isolated.mjs tests/e2e/oncourse-flow-014.spec.js --project=phone --project=iphone-se` and `npm run test:unit -- --maxWorkers=1`. The original runner supplied pinned demo-only browser settings and no credentials.
 - The initial offline/cold case is independently covered by task098; this branch does not quietly include its service-worker change. No physical phone, OS process kill, real GPS, signed-in preview, live account or production acceptance is claimed.
 
 ## Synthetic evidence

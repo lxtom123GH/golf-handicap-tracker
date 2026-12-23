@@ -117,17 +117,30 @@ test('the scoring record shows Date, Course, Score and Diff, aligned, on a phone
     await row.locator('.round-actions > summary').click();
     await expect(row.locator('.toggle-count-btn')).toBeVisible();
     await row.locator('.toggle-count-btn').click({ trial: true });
-    // Read both boxes in one browser task so smooth page scrolling after the
-    // click cannot make the wrapper and menu coordinates come from different frames.
-    const bounds = await row.evaluate(el => {
-        const wrapper = el.closest('.table-responsive').getBoundingClientRect();
-        const button = el.querySelector('.toggle-count-btn').getBoundingClientRect();
+    // Read both boxes in one browser task, from the live document. A row found
+    // first and measured second can be replaced by a sync in between: the old
+    // node is off the page, so its wrapper is null (CI run 51229243003).
+    // Only a missing element is retried; the first real reading is judged as is.
+    const readMenuBounds = () => page.evaluate(() => {
+        const firstRow = document.querySelector('#history-tbody tr');
+        const button = firstRow?.querySelector('.toggle-count-btn');
+        const wrapper = firstRow?.closest('.table-responsive');
+        if (!button || !wrapper) return null;
+        const b = button.getBoundingClientRect();
+        const w = wrapper.getBoundingClientRect();
         return {
-            wrapperTop: wrapper.top,
-            wrapperBottom: wrapper.bottom,
-            button: { left: button.left, right: button.right, top: button.top, bottom: button.bottom, height: button.height },
+            menuOpen: button.closest('details.round-actions')?.open === true,
+            wrapperTop: w.top,
+            wrapperBottom: w.bottom,
+            button: { left: b.left, right: b.right, top: b.top, bottom: b.bottom, height: b.height },
         };
     });
+    let bounds = null;
+    await expect.poll(async () => {
+        bounds = await readMenuBounds();
+        return bounds !== null;
+    }, { timeout: 10_000 }).toBe(true);
+    expect(bounds.menuOpen).toBe(true);
     expect(bounds.button.top).toBeGreaterThanOrEqual(bounds.wrapperTop - 1);
     expect(bounds.button.bottom).toBeLessThanOrEqual(bounds.wrapperBottom + 1);
     expect(bounds.button.right).toBeLessThanOrEqual(vw);
@@ -138,6 +151,30 @@ test('the scoring record shows Date, Course, Score and Diff, aligned, on a phone
     const table = await page.locator('.whs-record-table').boundingBox();
     console.log(`[whs-record] ${testInfo.project.name} vw=${vw} table.right=${Math.round(table.x + table.width)}`);
     await page.locator('.whs-record-table').screenshot({ path: testInfo.outputPath('whs-record.png') });
+});
+
+// main 20af408 CI, phone: the snapshot confirming the round just logged landed
+// 17 ms after the ⋯ tap and rebuilt the record, closing the menu, so Exclude
+// was "hidden". Force that snapshot on purpose: an admin write to the round
+// while its ⋯ is open, then wait until the row really is a new node.
+test('an open ⋯ stays open when a sync re-renders the record', async ({ page }) => {
+    const email = await registerFreshUser(page);
+    await logManualRound(page, '88');
+    const [round] = await roundsOf(email, 1);
+    await page.locator('.tab-btn[data-target="tab-whs"]').click();
+    const row = page.locator('#history-tbody tr').first();
+    await expect(row.locator('.round-actions > summary')).toBeVisible({ timeout: 15_000 });
+
+    await row.locator('.round-actions > summary').click();
+    await expect(row.locator('.toggle-count-btn')).toBeVisible();
+    await row.evaluate(tr => { tr.dataset.e2ePreSync = '1'; });
+
+    await patchDocFields(`whs_rounds/${round._id}`, { e2eSyncTouch: Date.now() });
+    await expect(page.locator('#history-tbody tr[data-e2e-pre-sync]')).toHaveCount(0, { timeout: 15_000 });
+
+    await expect(row.locator('details.round-actions')).toHaveAttribute('open', '');
+    await expect(row.locator('.toggle-count-btn')).toBeVisible();
+    await row.locator('.toggle-count-btn').click({ trial: true });
 });
 
 test('an app-excluded round says why in a readable note, on screen, behind the ⋯', async ({ page }, testInfo) => {

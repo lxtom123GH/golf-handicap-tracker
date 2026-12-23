@@ -44,8 +44,10 @@ function makeCaches() {
     };
 }
 
-const response = (body, { ok = true, status = 200, type = 'basic' } = {}) => ({
-    ok, status, type, body, clone() { return { ...this, clone: this.clone }; }
+const response = (body, { ok = true, status = 200, type = 'basic', mime = 'text/html' } = {}) => ({
+    ok, status, type, body,
+    headers: new Headers({ 'content-type': mime }),
+    clone() { return { ...this, clone: this.clone }; },
 });
 
 /**
