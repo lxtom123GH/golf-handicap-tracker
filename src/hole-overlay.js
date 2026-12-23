@@ -244,7 +244,8 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
     // Fit: width comes from the element, height from the extent's aspect,
     // clamped so an SE still sees the club buttons below it. Re-run on a
     // view switch; the canvas height may change between modes.
-    const cssW = Math.max(200, Math.round(canvas.getBoundingClientRect().width || canvas.clientWidth || 320));
+    const measureWidth = () => Math.max(200, Math.round(canvas.getBoundingClientRect().width || canvas.clientWidth || 320));
+    let cssW = measureWidth();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     let minX, maxX, minY, maxY, cssH, s, ox, oy;
     let viewChip = null; // glass chips PR 5 — built below, once the view exists
@@ -518,6 +519,9 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
     // <img> loads async — the flat fill shows until it arrives, then a
     // redraw swaps it in. The URL is a static /courses/imagery/ file that
     // the build script ships (never a runtime ImageServer call).
+    // Optional course tour layers. Keep them separate from play imagery and
+    // geometry: changing layers never re-fits, remounts, or resets gestures.
+    let tour = null;
     let imageryImg = null;
     if (imagery && imagery.url && imagery.extent3857) {
         const img = new Image();
@@ -580,10 +584,11 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
-        ctx.fillStyle = '#d9f0d3';
+        ctx.fillStyle = tour?.relief ? '#164c40' : '#d9f0d3';
         ctx.fillRect(0, 0, cssW, cssH);
         if (contextImg) drawImagery(contextImg, contextImagery);
         if (imageryImg) drawImagery();
+        if (tour?.relief) drawImagery(tour.relief, tour.terrain);
         // Owner 2026-10-06 (play mode): featureStyle 'outline' draws the
         // fairway/green/bunkers as a thin white edge over a faint tint, so the
         // real grass, trees and bunkers show through; 'solid' is the classic
@@ -627,7 +632,14 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
             for (const f of feats) {
                 if (f.golf !== kind || f.line) continue;
                 ctx.fillStyle = _mono || FILL[kind] || '#cbd5e1';
-                poly(f.pts, true); ctx.fill();
+                poly(f.pts, true);
+                if (tour?.relief && kind === 'fairway') {
+                    ctx.save(); ctx.globalAlpha = 0.5; ctx.fill(); ctx.restore();
+                } else ctx.fill();
+                if (tour?.outline && kind === 'fairway') {
+                    ctx.strokeStyle = tour.relief ? '#ffffff' : '#176345';
+                    ctx.lineWidth = 1.8; ctx.stroke();
+                }
                 if (_grow) { ctx.strokeStyle = _mono; ctx.lineWidth = _grow; ctx.stroke(); }
                 if (kind === 'green' && !_mono) { ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 1; ctx.stroke(); }
             }
@@ -817,7 +829,8 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
         ctx.stroke();
         ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(tx, ty, 2, 0, Math.PI * 2); ctx.fill();
         // Label pill.
-        const text = measureLabel(measureDistances(a, measure.xy, greenM.c));
+        const d = measureDistances(a, measure.xy, greenM.c);
+        const text = tour ? `≈${Math.round(d.fromBallM)} m out · ${Math.round(d.toPinM)} to centre` : measureLabel(d);
         ctx.font = '700 15px Outfit, system-ui, sans-serif';
         const w = Math.ceil(ctx.measureText(text).width) + 18, h = 26;
         const lift = measure.live ? 64 : R + 12;
@@ -1182,6 +1195,8 @@ export function mountHoleOverlay(canvas, hole, { curves = {}, mode = 'intended',
             canvas.dataset.liveAnchor = liveXY ? liveXY.map(v => Math.round(v)).join(',') : '';
             if (!liveXY || !followLive(liveXY)) redraw();
         },
+        setTourLayers(layers) { tour = layers; redraw(); },
+        resize() { cssW = measureWidth(); applyView(); redraw(); },
         setMode(m) { state.mode = m; },
         /** One-tap logging: the play map draws only while a Plan/Actual chip
          * is armed; otherwise one finger pans (a stray touch never draws).
