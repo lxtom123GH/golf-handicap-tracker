@@ -145,10 +145,28 @@ describe('GPS capture role — start or finish of this shot', () => {
         AppState.currentHole = 2;
         startNewShotInput();
         await vi.waitFor(() => expect(h.mounts).toHaveLength(2));
+        expect(h.mounts[1].opts.plan).toEqual([[0, 0], [2, 222]]);
 
         document.getElementById('btn-line-use-plan').click();
         expect(AppState.currentShotData.lineFrame).toMatchObject({ courseSlug: 'keperra', physicalHole: 2 });
         expect(AppState.currentShotData.lineIntended).toEqual([{ x: 0, y: 0 }, { x: 2, y: 222 }]);
+    });
+
+    it('ignores a plan tap while Details remounts the map, then applies it once', async () => {
+        startNewShotInput();
+        await mounted();
+        const usePlan = document.getElementById('btn-line-use-plan');
+        const first = vi.spyOn(h.mounts[0], 'setCurves');
+        document.getElementById('btn-line-done').click();
+        usePlan.click();
+        expect(first).not.toHaveBeenCalled();
+        expect(AppState.currentShotData.lineIntended).toBeUndefined();
+
+        await vi.waitFor(() => expect(h.mounts).toHaveLength(2));
+        const second = vi.spyOn(h.mounts[1], 'setCurves');
+        usePlan.click();
+        expect(second).toHaveBeenCalledExactlyOnceWith({ intended: [[0, 0], [0, 120]] });
+        expect(AppState.currentShotData.lineIntended).toEqual([{ x: 0, y: 0 }, { x: 0, y: 120 }]);
     });
 
     it('keeps a plan selected after GPS replaces the shot record', async () => {
