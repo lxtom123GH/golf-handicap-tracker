@@ -1,15 +1,14 @@
 // ==========================================
-// side-games.js — pure side-game math (Skins, Match Play, Nassau)
+// side-games.js — pure side-game math
 // ==========================================
 //
 // Derived VIEWS over the live round's per-hole scores — no persistence, no
-// Firebase, no DOM (unit-testable). All games are played NET: each player
-// receives strokes per hole from their Daily Handicap against the tee's
-// stroke index, using the same allocation as stableford scoring.
+// Firebase, no DOM (unit-testable). Skins, Match Play and Nassau use the
+// same net stroke allocation as Stableford. Bingo Bango Bongo counts
+// manual awards independently of strokes and handicaps.
 //
 // Inputs use the liveRoundGroups shape: { uid, name, scores: {holeNum: gross},
-// dailyHandicap }. Holes without a recorded score (0/undefined) for EVERY
-// involved player are treated as not-yet-played and skipped.
+// dailyHandicap }. Net games require a score from every involved player.
 
 import { strokesReceived } from './stroke-allocation.js';
 
@@ -159,8 +158,8 @@ export function computeMatchPlay(p1, p2, totalHoles, strokeIndex, holes = totalH
     const up = Math.abs(diff);
     let statusText;
     if (thru === 0) statusText = 'No holes completed yet';
-    else if (closed) statusText = `${leader.name} wins ${up}&${totalHoles - thru}`;
     else if (thru === totalHoles) statusText = leader ? `${leader.name} wins ${up} UP` : 'Match halved';
+    else if (closed) statusText = `${leader.name} wins ${up}&${totalHoles - thru}`;
     else statusText = leader ? `${leader.name} ${up} UP thru ${thru}` : `All square thru ${thru}`;
 
     return { leaderUid: leader ? leader.uid : null, up, thru, closed, statusText, unavailable: null };
@@ -200,4 +199,49 @@ export function computeNassau(p1, p2, totalHoles, strokeIndex, holes = totalHole
     const back = computeMatchPlay(slice(p1, 10, 18), slice(p2, 10, 18), 9, sliceSI(10, 18), holes, window(10, 18));
     const overall = computeMatchPlay(p1, p2, 18, strokeIndex, holes, seq);
     return { front, back, overall };
+}
+
+export const BBB_AWARDS = ['bingo', 'bango', 'bongo'];
+
+// Updated clients save and approve only the card owner's BBB wins.
+// Normalising a read does not restrict access to previously stored group maps.
+export function cardSideGame(uid, { sideGame, bbbAwards }) {
+    if (sideGame !== 'bbb') {
+        return ['skins', 'matchplay', 'nassau'].includes(sideGame) ? { sideGame } : {};
+    }
+    const own = {};
+    if (typeof uid === 'string' && uid && bbbAwards && !Array.isArray(bbbAwards)) {
+        for (let h = 1; h <= 18; h++) {
+            const awards = bbbAwards[h];
+            for (const key of BBB_AWARDS) {
+                if (awards?.[key] === uid) (own[h] ??= {})[key] = uid;
+            }
+        }
+    }
+    return { sideGame, bbbAwards: own };
+}
+
+/**
+ * One gross point per recorded award. A missing or unknown winner leaves
+ * just that point unclaimed, even if later holes have already been marked.
+ * @param {Array<{uid: string}>} players
+ * @param {number} totalHoles
+ * @param {Object} awards - course hole → { bingo, bango, bongo } winner UIDs
+ * @param {number[]|null} order - course holes in play order
+ */
+export function computeBingoBangoBongo(players, totalHoles, awards, order = null) {
+    const perPlayer = Object.fromEntries(players.map(p => [p.uid, 0]));
+    const log = playSequence(totalHoles, order).map(hole => {
+        const entry = { hole };
+        for (const key of BBB_AWARDS) {
+            const uid = awards?.[hole]?.[key];
+            const winner = typeof uid === 'string' && Object.hasOwn(perPlayer, uid) ? uid : null;
+            entry[key] = winner;
+            if (winner !== null) perPlayer[winner]++;
+        }
+        return entry;
+    });
+    const high = Math.max(0, ...Object.values(perPlayer));
+    const leaderUids = high ? players.filter(p => perPlayer[p.uid] === high).map(p => p.uid) : [];
+    return { perPlayer, log, leaderUids };
 }

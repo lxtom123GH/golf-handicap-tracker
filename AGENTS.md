@@ -19,7 +19,7 @@ documented sanctioned exception.
 
 ## State layer
 - The `AppState` Proxy fires `stateChange` on **reference change only**. Never
-  mutate arrays/objects in place: use `mutateList(key, fn)` from `state.js`.
+  mutate arrays/objects in place: use `mutateList(key, fn)` from `src/state.js`.
   This includes the live-round scoring path, with no exceptions.
   - Why: a past "this is safe because something else triggers the save"
     exception broke silently when that trigger moved, and the final hole of a
@@ -27,40 +27,42 @@ documented sanctioned exception.
     ("persists the FINAL hole…"); it fails on any tree where scoring mutates in
     place.
 - Normalise before writing Firestore data to `AppState`: `normalizeRoundDoc`,
-  `normalizeUserDoc`, `normalizePracticePlan` in `state.js`. Add a normaliser
+  `normalizeUserDoc`, `normalizePracticePlan` in `src/state.js`. Add a normaliser
   for any new document type you consume.
 - Do not implement a filtered `onStateChange(keys, handler)` wrapper without
   explicit approval.
 - Persistence today: round state persists to **localStorage** via
-  `PERSIST_FIELDS` + `GOLF_APP_STATE_KEY` (`persistence.js`); `loadRoundState()`
+  `PERSIST_FIELDS` + `GOLF_APP_STATE_KEY` (`src/persistence.js`); `loadRoundState()`
   re-hydrates on boot before Firestore listeners attach. There is **no
   IndexedDB** and **no `activePracticeSession`**; do not assume they exist.
 
 ## Stack and tests
 - Vanilla JS, Vite, Firebase (Auth, Firestore, Cloud Functions, Hosting).
-- `npm run test:unit` — unit + static contract tests (`tests/unit`,
-  incl. `contracts.test.js`); jsdom only, no emulator needed.
-- `npm run test:rules`, `test:auth`, `test:offline` — start their own Firebase
-  emulator via `scripts/run-emulator-tests.mjs`.
+- `npm run test:unit` runs `tests/unit` (including `tests/unit/contracts.test.js`)
+  and `tests/oncourse.test.js`. Vitest defaults to jsdom and some files select
+  Node. No emulator is needed.
+- `npm run test:rules`, `npm run test:auth` and `npm run test:offline` start
+  their own Firebase emulators via `scripts/run-emulator-tests.mjs`.
 - `npm run test:e2e` — Playwright against the Firebase Local Emulator. Its
   webServer starts the auth+firestore emulators under the offline
   `demo-golf-tracker` project and a `vite preview` build itself, and refuses
   to reuse anything already on those ports; use
   `node scripts/run-e2e-isolated.mjs` for private ports. On `localhost` the app
   uses that demo project and the emulators (`src/emulator-project.js`,
-  `firebase-config.js`); `tests/unit/e2e-demo-safety.test.js` pins this.
-- No test reads back a Firestore document the app wrote, so a green suite does
-  not prove the stored schema. Check writes by hand when you change them.
+  `src/firebase-config.js`); `tests/unit/e2e-demo-safety.test.js` pins this.
+- Some browser journeys read back stored documents, including
+  `tests/e2e/round-journeys.spec.js`. Coverage is partial. Check writes by
+  hand when you change them.
 - Never truncate code output.
 
 ## Known false positives — do not re-investigate
 Before raising an architectural finding, check this list. If it matches, cite
 the FP-ID and stop.
 
-- **FP-01** "Only `playerClubs` survives a refresh" → FALSE. `persistence.js`
+- **FP-01** "Only `playerClubs` survives a refresh" → FALSE. `src/persistence.js`
   persists the round-state keys in `PERSIST_FIELDS`; mid-round state is the
   most thoroughly persisted state in the app.
-- **FP-02** "`whs.js`/`practice.js` keep no unsubscribe handle" → FALSE. Both
+- **FP-02** "`src/whs.js`/`src/practice.js` keep no unsubscribe handle" → FALSE. Both
   declare, guard and reassign `unsubscribeWHS`/`unsubscribePractice`.
 - **FP-03** "The `practice_plans` rules mismatch was a hallucination" → FALSE.
   It was real; the client query was repointed and the stopgap rule removed.
@@ -73,12 +75,12 @@ the FP-ID and stop.
 - **FP-07** "Future-date validation is failing" (an e2e failure) → FALSE. The
   old spec asserted nothing, and round entry now rejects future dates
   (`src/modules/event-binders.js`).
-- **FP-08** "Listener leaks in `card-render.js`/`coach.js`" → FALSE.
+- **FP-08** "Listener leaks in `src/modules/card-render.js`/`src/coach.js`" → FALSE.
   `innerHTML = ''` clears before re-binding; detached nodes are collected.
-- **FP-09** "`wakelock.js`, `score-input.js`, `ai.js` bypass
+- **FP-09** "`src/wakelock.js`, `src/modules/score-input.js`, `src/ai.js` bypass
   `body[data-active-tab]`" → FALSE. They are a pressed-state toggle, a
   pre-shot routine highlight and role-based feature gating, not tab navigation.
-- **FP-10** "`score-input.js` setTimeout races on a shared element" → FALSE.
+- **FP-10** "`src/modules/score-input.js` setTimeout races on a shared element" → FALSE.
   It is a function-local disposable toast.
 - **FP-11** "Practice-plan personalisation inputs are never sent" → FALSE.
   `generatePracticePlan` personalises server-side from the caller's rounds and

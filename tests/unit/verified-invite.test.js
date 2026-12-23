@@ -47,6 +47,12 @@ describe('verified invite approval policy', () => {
         expect(order).toEqual(['token:true', 'invite:player@example.org', 'approve']);
     });
 
+    it('leaves a revoked invitee pending without requesting another promotion', async () => {
+        const revoked = { isApproved: false, approvalRevoked: true };
+        const user = { email: 'player@example.org', emailVerified: true };
+        await expect(promoteVerifiedInvite(user, revoked, {})).resolves.toBe(revoked);
+    });
+
     it('does not query or promote an unverified invitee', async () => {
         const user = { email: 'player@example.org', emailVerified: false };
         const userData = { isApproved: false };

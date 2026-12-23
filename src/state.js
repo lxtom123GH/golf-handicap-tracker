@@ -4,6 +4,7 @@
 // ==========================================
 
 import { starterBag } from './bag.js';
+import { cardSideGame } from './side-games.js';
 
 const initialState = {
     currentUser: null,
@@ -12,6 +13,7 @@ const initialState = {
     viewingPlayerId: null,
     currentRounds: [], // Array of round objects for the currently viewed WHS player
     handicapIndex: 'N/A',
+    handicapRoundsCacheOnly: null, // null until this player's first calculation
     usedIds: [], // The IDs of the best 8 of 20 scores
 
     activeCompId: null,
@@ -31,7 +33,8 @@ const initialState = {
     currentRoundHoles: 9,
     currentRoundCourseName: '',
     currentRoundTee: null,
-    currentSideGame: null, // '' | 'skins' | 'matchplay' | 'nassau' — derived-view side game
+    currentSideGame: null, // null | 'skins' | 'matchplay' | 'nassau' | 'bbb'
+    bbbAwards: undefined, // BBB only: course hole → { bingo, bango, bongo } winner UIDs
     // {rating, slope, par, counting} resolved ONCE at Start Round and persisted
     // with the round — previously the save re-read the tee <select>, which
     // resets on reload, so resumed rounds saved with NaN ratings (BL-UX-08).
@@ -173,6 +176,7 @@ const objectOrEmpty = (value) =>
  * @returns {Object} Normalised WHS round object.
  */
 export function normalizeRoundDoc(raw = {}) {
+    const { sideGame, bbbAwards, ...fields } = raw;
     const uid = raw.uid ?? raw.userId ?? null;
     const course = raw.course ?? raw.courseName ?? '';
     const adjustedGross = finiteNumberOrNull(raw.adjustedGross);
@@ -181,7 +185,8 @@ export function normalizeRoundDoc(raw = {}) {
         : null;
 
     return {
-        ...raw,
+        ...fields,
+        ...cardSideGame(uid, { sideGame, bbbAwards }),
         uid,
         course,
         rating: finiteNumberOrNull(raw.rating),

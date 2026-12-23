@@ -3,8 +3,9 @@ name: Golf Tracker CI
 permissions:
   contents: read
 
-# The automatic test gate: runs on every PR and every push to main. Unit + e2e
-# run in the `test` job; the rules suite is its own `rules-emulator` job
+# The automatic test gate: runs on every PR and every push to main. Unit and
+# golden tests run in `test-core`, the browser suite in three `e2e` parts, and
+# `test` passes only if they all do; the rules suite is its own `rules-emulator` job
 # because GitHub's check rollup reports jobs, not steps, and a merge gate can
 # only require a check it can see by name.
 #
@@ -25,7 +26,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
-  test:
+  test-core:
     runs-on: ubuntu-latest
 
     # Use dedicated high ports for the emulator and preview services in CI.
@@ -78,13 +79,11 @@ jobs:
     - name: Run Auth Tests (Auth emulator)
       run: npm run test:auth
 
-    - name: Ensure Playwright browsers (Linux)
-      if: runner.os == 'Linux'
-      run: DEBIAN_FRONTEND=noninteractive npx playwright install --with-deps chromium
-
-    - name: Ensure Playwright browsers (Windows runner)
-      if: runner.os == 'Windows'
-      run: npx playwright install chromium
+    # WebKit is installed here so a slow download cannot use up a test step's
+    # time limit. The Playwright globalSetup hook then finds it in place.
+    - name: Install Playwright browsers
+      timeout-minutes: 12
+      run: DEBIAN_FRONTEND=noninteractive npx playwright install --with-deps chromium webkit
 
     - name: Install pinned golden screenshot browser
       run: |
@@ -98,19 +97,130 @@ jobs:
       timeout-minutes: 15
       run: node scripts/run-e2e-isolated.mjs --config playwright.golden.config.js
 
-    - name: Run E2E Tests
-      # A normal run is 12-35 min; fail loudly on a hung suite instead of
-      # holding the runner forever.
-      timeout-minutes: 60
-      run: npm run test:e2e
+    # firebase.ci.json omits Firestore rules. Run these specs once with the
+    # isolated runner's real rules so the rejected-write case is meaningful.
+    - name: Run offline signup and readback with Firestore rules
+      env:
+        E2E_PORT_BASE: '17641'
+      timeout-minutes: 10
+      run: node scripts/run-e2e-isolated.mjs tests/e2e/aa-warmup-offline.spec.js tests/e2e/whs-offline-readback.spec.js --workers=1 --retries=0
 
     - name: Preserve failed browser evidence
       if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: browser-failure-evidence
+        name: browser-failure-evidence-core
         path: test-results/
         retention-days: 7
+
+  # The shared browser suite, split across three runners. Each has its own
+  # emulators and preview server, and still runs one worker. These are three
+  # named jobs, not a matrix: GitHub reports one combined result for a matrix,
+  # and rerunning a single failed part can reportedly turn that result green
+  # while another part is still failing.
+  e2e-1:
+    runs-on: ubuntu-latest
+
+    # Use dedicated high ports for the emulator and preview services in CI.
+    env:
+      E2E_SHARD: 1/3
+      EMU_CONFIG: firebase.ci.json
+      EMU_FS_PORT: '18080'
+      EMU_AUTH_PORT: '19099'
+      VITE_EMU_FS_PORT: '18080'
+      VITE_EMU_AUTH_PORT: '19099'
+      VITE_PREVIEW_PORT: '14300'
+
+    steps: &e2e-steps
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js
+      uses: actions/setup-node@v4
+      with:
+        # One Node version everywhere: the deploy, the preview build and
+        # Cloud Functions run 24 too.
+        node-version: '24'
+        # Cache npm packages on Linux runners.
+        cache: ${{ runner.os == 'Linux' && 'npm' || '' }}
+
+    # The e2e suite's Playwright webServer boots the auth+firestore emulators
+    # (playwright.config.js), so this job still needs a JDK even though the
+    # rules suite has moved to its own job below.
+    - name: Use JDK 21 (For Firebase Emulators)
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+
+    - name: Install Dependencies
+      run: npm ci
+
+    - name: Cache Firebase Emulators
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/firebase/emulators
+        key: firebase-emulators-${{ runner.os }}-v1
+
+    # WebKit is installed here so a slow download cannot use up a test step's
+    # time limit. The Playwright globalSetup hook then finds it in place.
+    - name: Install Playwright browsers
+      timeout-minutes: 12
+      run: DEBIAN_FRONTEND=noninteractive npx playwright install --with-deps chromium webkit
+
+    - name: Run E2E Tests (one of three parts)
+      timeout-minutes: 30
+      run: npm run test:e2e -- --grep-invert 'aa-warmup-offline\.spec\.js|whs-offline-readback\.spec\.js' --shard="$E2E_SHARD"
+
+    - name: Preserve failed browser evidence
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: browser-failure-evidence-${{ github.job }}
+        path: test-results/
+        retention-days: 7
+
+  e2e-2:
+    runs-on: ubuntu-latest
+    env:
+      E2E_SHARD: 2/3
+      EMU_CONFIG: firebase.ci.json
+      EMU_FS_PORT: '18080'
+      EMU_AUTH_PORT: '19099'
+      VITE_EMU_FS_PORT: '18080'
+      VITE_EMU_AUTH_PORT: '19099'
+      VITE_PREVIEW_PORT: '14300'
+    steps: *e2e-steps
+
+  e2e-3:
+    runs-on: ubuntu-latest
+    env:
+      E2E_SHARD: 3/3
+      EMU_CONFIG: firebase.ci.json
+      EMU_FS_PORT: '18080'
+      EMU_AUTH_PORT: '19099'
+      VITE_EMU_FS_PORT: '18080'
+      VITE_EMU_AUTH_PORT: '19099'
+      VITE_PREVIEW_PORT: '14300'
+    steps: *e2e-steps
+
+  # Branch protection requires a check named `test`. always() matters: GitHub
+  # counts a skipped required check as passing, so this must run and fail
+  # unless every part succeeded.
+  test:
+    if: ${{ always() }}
+    needs: [test-core, e2e-1, e2e-2, e2e-3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Require every test part to succeed
+      env:
+        CORE: ${{ needs.test-core.result }}
+        E2E_1: ${{ needs.e2e-1.result }}
+        E2E_2: ${{ needs.e2e-2.result }}
+        E2E_3: ${{ needs.e2e-3.result }}
+      run: |
+        echo "test-core=$CORE e2e-1=$E2E_1 e2e-2=$E2E_2 e2e-3=$E2E_3"
+        [ "$CORE" = success ] && [ "$E2E_1" = success ] && [ "$E2E_2" = success ] && [ "$E2E_3" = success ]
 
   # The rules suite is the app's authorization contract; it gates every PR
   # to main.
@@ -151,3 +261,11 @@ jobs:
 
     - name: Run Firestore rules suite
       run: npm run test:rules
+
+    # The offline write/readback suite (tests/offline): proves the platform
+    # facts the app's offline saves rest on — an offline write promise never
+    # settles, and a saved round reads back as EXACTLY ONE doc for a fresh
+    # session. Needs the auth emulator too (real sign-in users), hence the
+    # `firestore,auth` in the test:offline script.
+    - name: Run Firestore offline suite (save -> readback)
+      run: npm run test:offline

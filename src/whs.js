@@ -3,6 +3,7 @@
 // Core World Handicap System Math & DB Logic
 // ==========================================
 import { db, auth } from './firebase-config.js';
+import { toggleRoundCounting } from './round-edits.js';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, doc, getDoc, updateDoc, deleteDoc, setDoc, deleteField } from "firebase/firestore";
 import Chart from 'chart.js/auto';
 import { AppState, normalizeRoundDoc } from './state.js';
@@ -24,6 +25,7 @@ import { isValidRound, isCountingRound, appExcludedReason } from './round-validi
 export { expectedNineDifferential, roundDifferential };
 
 let unsubscribeWHS = null;
+let ownListenerVersion = 0;
 
 // Core WHS Math
 /**
@@ -386,8 +388,8 @@ export function indexOnDate(indexHistory, datePlayed, today) {
     return isToday && !publishedSince ? undefined : null;
 }
 
-// The latest calculateIndex result and whose rounds it came from.
-let _lastCalculated = { uid: null, index: null };
+// Bind the calculation to both the viewed player and the signed-in session.
+let _lastCalculated = null;
 
 /**
  * Whether the app has calculated an index from this player's rounds in the
@@ -397,6 +399,7 @@ let _lastCalculated = { uid: null, index: null };
  * @returns {string|null|undefined}
  */
 export function calculatedIndexFor(uid) {
+    if (!_lastCalculated || _lastCalculated.viewer !== AppState.currentUser) return undefined;
     return _lastCalculated.uid === uid ? _lastCalculated.index : undefined;
 }
 
@@ -424,14 +427,22 @@ export async function fetchIndexHistory(uid) {
 export function listenToWHSRounds() {
     if (unsubscribeWHS) unsubscribeWHS();
 
-    if (AppState.viewingPlayerId === null) {
+    const viewer = AppState.currentUser;
+    const viewed = AppState.viewingPlayerId;
+    if (_lastCalculated?.uid !== viewed) {
+        _lastCalculated = null;
+        // The next calculation can match the previous header but replace
+        // a profile-only preview after switching back to our own record.
+        AppState.handicapRoundsCacheOnly = null;
+    }
+    if (viewed === null) {
         AppState.currentRounds = [];
         return;
     }
 
     const q = query(
         collection(db, "whs_rounds"),
-        where("uid", "==", AppState.viewingPlayerId),
+        where("uid", "==", viewed),
         orderBy("date", "desc")
     );
 
@@ -441,22 +452,14 @@ export function listenToWHSRounds() {
     // own button never shows over a student's header.
     document.getElementById('btn-set-start-index')?.classList.add('hidden');
 
-    unsubscribeWHS = onSnapshot(q, async (snapshot) => {
-        if (UI.loadingState) UI.loadingState.classList.add('hidden');
-
+    function calculateSnapshot(snapshot, { lowHI, priorHI, established }) {
         const newRounds = [];
-        snapshot.forEach((doc) => {
-            newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() }));
-        });
+        snapshot.forEach(doc => newRounds.push(normalizeRoundDoc({ id: doc.id, ...doc.data() })));
+        return { newRounds, ...calculateIndex(newRounds, lowHI, priorHI, established) };
+    }
 
-        const viewed = AppState.viewingPlayerId;
-        const { lowHI, priorHI, established } = await fetchLowHI(viewed);
-        // A coach who switched players while the profile read was pending: this
-        // snapshot is for the previous player. Applying it would show their index
-        // (and could publish it to the coach's own profile).
-        if (AppState.viewingPlayerId !== viewed) return;
-        const { index, usedIds, details } = calculateIndex(newRounds, lowHI, priorHI, established);
-        _lastCalculated = { uid: viewed, index };
+    function render({ newRounds, index, usedIds, details }, { priorHI, established }) {
+        _lastCalculated = { viewer, uid: viewed, index };
         // Until the rounds establish one, the index on the profile (a declared
         // starting index) is the one in use: On Course reads it for Daily
         // Handicaps, without manufacturing an unplayed nine. Showing
@@ -464,24 +467,72 @@ export function listenToWHSRounds() {
         const shownIndex = index != null ? index
             : (Number.isFinite(priorHI) ? formatHandicap(priorHI) : null);
         renderIndexExplainer(index, details, newRounds); // "Why this index?" trust card
-
         // Batch updates to state
         AppState.usedIds = usedIds;
         AppState.handicapIndex = shownIndex;
         AppState.currentRounds = newRounds;
         syncStartingIndexButton(index, shownIndex, established);
+    }
 
-        // Only publish a real index. Writing the "not established" signal to
-        // profiles/{uid} is how every new user ended up on the coach directory
-        // as a scratch golfer (F-4); a declared starting index set through the
-        // dashboard field stays untouched until 54 counting holes establish one.
-        if (index != null && AppState.currentUser && AppState.viewingPlayerId === AppState.currentUser.uid) {
-            updateUserHandicapIndexArray(index);
+    // Switching the display stops rendering immediately. Only a new listener
+    // for the golfer's own rounds supersedes their pending publication.
+    let active = true;
+    const ownVersion = viewer?.uid === viewed ? ++ownListenerVersion : null;
+
+    // Plain writes may sync without changing any fields. docChanges() excludes
+    // metadata by default, so only the first confirmation needs another look.
+    let latest, rendered, cacheOnly;
+    const confirmed = snap => !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
+    const stop = onSnapshot(q, { includeMetadataChanges: true }, async (snapshot) => {
+        if (!active) return;
+        if (UI.loadingState) UI.loadingState.classList.add('hidden');
+
+        cacheOnly = snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+        if (!latest || snapshot.docChanges().length) {
+            rendered = null;
+        } else {
+            // Metadata alone can change which index setup should use, even
+            // after publication or when the header needs no redraw.
+            if (rendered) AppState.handicapRoundsCacheOnly = cacheOnly;
+            if (rendered?.published || confirmed(snapshot) === confirmed(latest)) return;
+        }
+
+        latest = snapshot;
+        const isCurrent = () => active && latest === snapshot && AppState.viewingPlayerId === viewed;
+        // Optimistic rounds belong on screen only. A confirmed result can
+        // still be published after the golfer switches the displayed player.
+        const canPublish = () => confirmed(snapshot) && ownVersion === ownListenerVersion
+            && latest === snapshot && AppState.currentUser === viewer;
+        // Recheck caps on confirmation in case history was unavailable offline.
+        if (rendered && !confirmed(snapshot)) return;
+        const inputs = await fetchLowHI(viewed);
+        const show = isCurrent();
+        if (!show && !canPublish()) return;
+        let index = rendered?.index;
+        if (!rendered || rendered.lowHI !== inputs.lowHI || rendered.priorHI !== inputs.priorHI
+            || rendered.established !== inputs.established) {
+            const result = calculateSnapshot(snapshot, inputs);
+            index = result.index;
+            if (show) {
+                render(result, inputs);
+                rendered = { ...inputs, index };
+                AppState.handicapRoundsCacheOnly = cacheOnly;
+            }
+        }
+
+        if (index != null && canPublish()) {
+            await updateUserHandicapIndexArray(index, canPublish);
+            if (isCurrent()) rendered.published = true;
         }
     }, (err) => {
+        latest = null;
         console.error("WHS Listen Error:", err);
         if (UI.loadingState) UI.loadingState.classList.add('hidden');
     });
+    unsubscribeWHS = () => {
+        active = false;
+        stop?.();
+    };
 }
 
 // ==========================================
@@ -589,14 +640,16 @@ function announceIndexHistoryChanged() {
  * so it only lands while the old rules are live.
  *
  * @param {string} index - The current 1-decimal handicap index string.
+ * @param {() => boolean} canPublish - Whether the snapshot still applies after a read.
  */
-async function updateUserHandicapIndexArray(index) {
+async function updateUserHandicapIndexArray(index, canPublish) {
     if (!AppState.currentUser) return;
     try {
         const uid = AppState.currentUser.uid;
         const profRef = doc(db, "profiles", uid);
         const privRef = doc(db, ...privateHandicapPath(uid));
         const [privRead, profRead] = await Promise.allSettled([getDoc(privRef), getDoc(profRef)]);
+        if (!canPublish()) return;
         if (profRead.status === 'rejected') throw profRead.reason;
         // The private doc refused outright: the old rules are still live (the
         // client deploys first). The legacy field is the only store they allow.
@@ -642,7 +695,7 @@ async function updateUserHandicapIndexArray(index) {
         if (profResult.status === 'rejected') console.error("Failed to update profile handicap index:", profResult.reason);
         if (privResult.status === 'rejected') {
             console.error("Failed to write private index history:", privResult.reason);
-            if (privResult.reason && privResult.reason.code === 'permission-denied' && publish) {
+            if (privResult.reason && privResult.reason.code === 'permission-denied' && publish && canPublish()) {
                 await updateDoc(profRef, { indexHistory: history }).catch(() => { });
             }
             return;
@@ -871,9 +924,7 @@ window.toggleCountingRules = async function (id) {
         if (!isCurrentlyNotCounting && !confirm(`Exclude ${roundLabel(roundDoc)} from ${whose} handicap? It stays in the record, and can be included again.`)) {
             return;
         }
-        await updateDoc(doc(db, "whs_rounds", id), {
-            notCounting: !isCurrentlyNotCounting
-        });
+        await toggleRoundCounting(doc(db, "whs_rounds", id), isCurrentlyNotCounting);
     } else {
         alert("Permission denied");
     }
