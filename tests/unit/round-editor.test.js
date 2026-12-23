@@ -111,3 +111,29 @@ it('refuses Start Round without Web Locks before asking to replace the saved rou
     expect(document.querySelector('[role=status]').textContent).toMatch(/update your browser/i);
     expect(localStorage.getItem(key)).toBe(saved);
 });
+
+it('keeps the way back to the saved round when the replacement is cancelled', async () => {
+    mockEditor({ available: false });
+    await initializeAppRouting();
+    const notice = document.getElementById('oc-round-in-use');
+    expect(notice.classList.contains('hidden')).toBe(false);
+
+    // The other tab closed; Start Round is tapped instead of Resume.
+    mockEditor();
+    UI.btnOcStart = document.createElement('button');
+    UI.ocCourseSelect = { value: 'Custom Course' };
+    UI.ocTeeSelect = { value: '' };
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await bindStartRound()();
+    expect(notice.classList.contains('hidden')).toBe(false);
+    expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it.each(['restored', 'started'])('clears the notice once a round is %s', async how => {
+    mockEditor({ available: false });
+    await initializeAppRouting();
+    mockEditor();
+    if (how === 'restored') await initializeAppRouting();
+    else AppState.activeRoundId = 'next';
+    expect(document.querySelector('#oc-round-in-use.hidden')).not.toBeNull();
+});

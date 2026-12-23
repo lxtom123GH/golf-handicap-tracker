@@ -3,7 +3,7 @@
 // LocalStorage Persistence for AppState
 // ==========================================
 import { AppState } from './state.js';
-import { claimRoundEditor, releaseRoundEditor } from './round-editor.js';
+import { claimRoundEditor, releaseRoundEditor, hideRoundNotice } from './round-editor.js';
 import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, writeRoundSnapshot } from './round-snapshot.js';
@@ -323,6 +323,8 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('stateChange', (e) => {
     const { property, newValue } = e.detail;
 
+    // A round restored or started: nothing is left to resume.
+    if (property === 'activeRoundId' && newValue) hideRoundNotice();
     if (applyingSnapshot || !PERSIST_FIELDS.includes(property)) return;
     if (property === 'activeRoundId') {
         // Only a new round may create an empty slot. Once persisted, an

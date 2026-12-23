@@ -3,6 +3,7 @@ import { bindStartRound } from '../../src/modules/event-binders.js';
 import { AppState } from '../../src/state.js';
 import { initializeAppRouting, presentRestoredRound } from '../../src/persistence.js';
 import { initNavigation, UI } from '../../src/ui.js';
+import { endRoundCleanup } from '../../src/oncourse.js';
 const KEY = 'golf_round_state';
 
 vi.mock('../../src/firebase-config.js', () => ({ auth: {}, db: {}, functions: {} }));
@@ -18,6 +19,10 @@ function snapshot(owner, player) {
 }
 
 beforeEach(() => {
+    // Forget the last loaded hole, so no case inherits another's. The
+    // cleanup needs a setup screen; the body is rebuilt below.
+    document.body.innerHTML = '<div id="oncourse-setup"></div>';
+    endRoundCleanup();
     AppState.activeRoundId = null;
     AppState.currentHole = 1;
     AppState.currentHoleShots = [];

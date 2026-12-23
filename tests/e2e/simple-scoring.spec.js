@@ -104,22 +104,18 @@ test('two tabs cannot silently lose a stroke from the same live round', async ({
     const other = await context.newPage();
     await other.goto('/');
     await expect(other.locator('#app-loading-cloak')).toHaveClass(/cloak-hidden/);
-    // An editable second card must keep BOTH accepted taps. A single-editor
-    // browser instead shows how to resume, without offering a stale card.
-    if (await plus(other).isVisible()) {
-        await Promise.all([plus(page).click(), plus(other).click()]);
-        expect(await saved(page)).toEqual({ id, strokes: 2 });
-    } else {
-        await other.locator('.tab-btn[data-target="tab-oncourse"]').click();
-        await expect(other.getByRole('status').filter({ hasText: /scoring in another tab/i })).toBeVisible();
-        await plus(page).click();
-        expect(await saved(page)).toEqual({ id, strokes: 1 });
-        await page.close();
-        await other.getByRole('button', { name: 'Resume saved round' }).click();
-        await expect(plus(other)).toBeVisible();
-        expect(await saved(other)).toEqual({ id, strokes: 1 });
-        await plus(other).click();
-    }
+    // Only one tab edits: the second explains how to resume and offers no card.
+    await other.locator('.tab-btn[data-target="tab-oncourse"]').click();
+    await expect(other.getByRole('status').filter({ hasText: /scoring in another tab/i })).toBeVisible();
+    await expect(other.locator('#oncourse-hub')).toBeHidden();
+    await expect(other.locator('#oc-group-scores .btn-grid-plus')).toHaveCount(0);
+    await plus(page).click();
+    expect(await saved(page)).toEqual({ id, strokes: 1 });
+    await page.close();
+    await other.getByRole('button', { name: 'Resume saved round' }).click();
+    await expect(plus(other)).toBeVisible();
+    expect(await saved(other)).toEqual({ id, strokes: 1 });
+    await plus(other).click();
     await other.reload();
     await expect(other.locator('#app-loading-cloak')).toHaveClass(/cloak-hidden/);
     expect(await saved(other)).toEqual({ id, strokes: 2 });

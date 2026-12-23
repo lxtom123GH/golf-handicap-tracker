@@ -8,6 +8,12 @@ export function releaseRoundEditor() {
     releaseEditor = undefined;
 }
 
+// Holding the lock does not clear the notice: Start Round may still be
+// cancelled, and the notice is the way back to the saved round.
+export function hideRoundNotice() {
+    document.getElementById('oc-round-in-use')?.classList.add('hidden');
+}
+
 function showRoundNotice(message, canResume) {
     const notice = document.getElementById('oc-round-in-use');
     if (!notice) return;
@@ -42,7 +48,6 @@ export async function claimRoundEditor() {
         message = 'Your browser could not open the scorecard for editing. Close other scoring tabs and try again.';
         return false;
     });
-    if (acquired) document.getElementById('oc-round-in-use')?.classList.add('hidden');
-    else showRoundNotice(message, true);
+    if (!acquired) showRoundNotice(message, true);
     return acquired;
 }
