@@ -1,3 +1,4 @@
+// @ts-check
 // ==========================================
 // dates.js
 // The player's calendar day — one source of truth
@@ -20,12 +21,19 @@
 /**
  * The YYYY-MM-DD calendar day of an instant, in the local zone.
  *
- * @param {Date} [date] - The instant to read; defaults to now.
+ * @param {Date|string|number} [date] - Date, timestamp in ms or date string. Defaults to now.
  * @returns {string|null} The local day as YYYY-MM-DD, or null if not a date.
  */
 export function toLocalDateString(date = new Date()) {
     const d = (date instanceof Date) ? date : new Date(date);
-    if (Number.isNaN(d.getTime())) return null;
+    return Number.isNaN(d.getTime()) ? null : formatLocalDay(d);
+}
+
+/**
+ * @param {Date} d - A valid date.
+ * @returns {string}
+ */
+function formatLocalDay(d) {
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${d.getFullYear()}-${month}-${day}`;
@@ -39,7 +47,7 @@ export function toLocalDateString(date = new Date()) {
  * @returns {string} Today as YYYY-MM-DD in the local zone.
  */
 export function localToday() {
-    return toLocalDateString(new Date());
+    return formatLocalDay(new Date());
 }
 
 /**
@@ -48,7 +56,7 @@ export function localToday() {
  * which is the previous day everywhere west of Greenwich and 10am here — so a
  * round stored that way renders back on the wrong date.
  *
- * @param {string|Date} value - A YYYY-MM-DD day, or a Date to pass through.
+ * @param {string|Date|null|undefined} value - A YYYY-MM-DD day, or a Date to pass through.
  * @returns {Date|null} Local midnight on that day, or null if unparseable.
  */
 export function parseLocalDate(value) {
@@ -72,7 +80,7 @@ export function parseLocalDate(value) {
  * but compared against the UTC day it fired on the true local date for the
  * whole local morning and refused to start the round (F-7).
  *
- * @param {string} value - The picked day, YYYY-MM-DD.
+ * @param {string|null|undefined} value - The picked day, YYYY-MM-DD.
  * @returns {boolean} True only when the day is genuinely in the future.
  */
 export function isRoundDateInFuture(value) {
