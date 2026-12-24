@@ -69,6 +69,11 @@ test('(a) offline save says saved; a fresh session reads back exactly ONE correc
     // The server has NOTHING yet — "saved" is the durable queue talking.
     expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(0);
 
+    // The toast fires when the write is issued, before IndexedDB has stored it.
+    // The history row comes from the Firestore listener, which only sees the
+    // round once the local commit is done; closing earlier can lose the write.
+    await expect(page.locator('#history-tbody tr td strong')).toHaveText('88');
+
     // Close BEFORE reconnect so the original page cannot flush the write.
     await page.close();
     await context.setOffline(false);

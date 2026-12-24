@@ -6,7 +6,7 @@ See the [incident and rollback runbook](docs/RUNBOOK.md) for release recovery an
 
 ## 📱 PWA Features
 - **Standalone Display**: Native application feel with dedicated splash screens and no browser chrome.
-- **Service Worker Lifecycle**: Automated cache purging and version management (currently v6.7.5).
+- **Service Worker Lifecycle**: [The service worker](public/sw.js) versions the app cache and removes old caches.
 - **Safe Area Support**: Optimized for edge-to-edge mobile displays with `safe-area-inset` protection for navigation.
 - **Glassmorphism UI**: High-end translucent navigation with backdrop blurring for a premium experience.
 - **GPS Integration**: Real-time yardage tracking (Front/Center/Back) with high-contrast, glove-friendly font sizes.
@@ -43,9 +43,19 @@ Stores granular tracking data for live rounds.
 - `outcome`: The result of the shot (e.g., Fairway, Green, Miss-Left).
 - `coordX / coordY`: Visual coordinates for shot plotting.
 
+## Checking the documentation
+
+Run `node scripts/check-doc-links.mjs` from the repository root with Node 22.
+It checks local Markdown links and images, agent file imports, npm script names
+and common repository paths in this README, the agent guides and `docs/`.
+It runs offline without installing packages. It skips URL fragments and
+external links and never runs the example commands.
+
 ## Local UX harness
 
-Run the demo-only UX views from the repository root in PowerShell or Git Bash:
+See the [local UX guide](docs/LOCAL-UX-HARNESS.md) for prerequisites and
+the interactive `npm run dev:emu` walkthrough. For a screenshot run, use
+PowerShell or Git Bash from the repository root.
 
 ```sh
 npm run ux:harness
@@ -54,10 +64,10 @@ npm run ux:harness
 The command starts isolated Auth and Firestore emulators on private ports,
 builds the app for `demo-golf-tracker`, and seeds synthetic player, pending,
 coach, and admin accounts. It checks the signed-out view too. Playwright runs
-both phone and iPhone SE layouts, writes synthetic screenshots to
-`docs/ux-harness-screenshots/`. This opt-in suite has its own Playwright config
-and is excluded from `npm run test:e2e`, so its fixed accounts do not affect
-the shared browser journeys. No Functions emulator is started; the offline
+both phone and iPhone SE layouts and writes screenshots to
+`docs/ux-harness-screenshots/`. The command creates this Git-ignored directory.
+This opt-in suite has its own Playwright config and is excluded from
+`npm run test:e2e`, so its fixed accounts do not affect the shared browser journeys. No Functions emulator is started; the offline
 demo project and existing network guards prevent production AI calls.
 The pending persona has a verified email and is waiting for admin approval.
 
@@ -74,23 +84,23 @@ Or in Git Bash: `E2E_PORT_BASE=47000 npm run ux:harness`.
 
 ---
 
-## 🧭 Navigation Lifecycle (v6.7.5)
+## 🧭 Navigation Lifecycle
 
-The application employs a **Dynamic Refresh Architecture** to ensure data consistency without full-page reloads.
+[Navigation in `src/ui.js`](src/ui.js) opens the on-course tab for an active
+round. Otherwise, it restores the last tab from local storage, defaulting to
+on-course. `switchTab()` saves the selection, updates `AppState.activeTab` and
+scrolls to the top.
 
-1.  **Direct Boot**: Upon authentication, the `Security Heartbeat` automatically redirects the user to their last-visted tab (persisted in `localStorage`).
-2.  **Universal Hooks**: The `switchTab` navigation bridge triggers specific "Lifecycle Hooks" for dynamic modules:
-    - **Admin Dashboard**: Triggers `refreshAdminDashboard()` to fetch the latest user management list.
-    - **Coach Portal**: Triggers `refreshCoachDashboard()` to sync the athlete roster.
-    - **Social Feed**: Triggers `refreshSocialFeed()` to pull the latest activity from your network.
-3.  **Scroll Reset**: Every tab switch automatically executes `window.scrollTo(0, 0)` for a clean UI entry.
-4.  **Authorized Initialization**: Admin and Coach specific logic is initialized **only after** roles are confirmed by the Firebase Auth callback, preventing empty dashboards.
+The [admin tab](src/admin.js) refreshes its dashboard on click. The
+[feed handler](src/app-v4.js) initializes the feed on first click and refreshes
+it on subsequent clicks. The [coach dashboard](src/coach.js) loads its roster
+when the dashboard is bound.
 
 ---
 
 ## Credits and licences
 
-- **Code:** © the author, all rights reserved. See `LICENSE`.
+- **Code:** © the author, all rights reserved. See [LICENSE](LICENSE).
 - **Course maps:** © OpenStreetMap contributors, available under the Open Database
   Licence (ODbL): https://www.openstreetmap.org/copyright
 - **Aerial imagery** (`public/courses/imagery/`, and fairway lines traced from it):

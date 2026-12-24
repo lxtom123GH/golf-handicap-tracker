@@ -95,8 +95,10 @@ if (write || has('emulator')) {
     traces = [];
     for (const u of users) {
         const snap = await u.collection('holeTraces').where('features.meta.courseSlug', '==', course).get()
-            .catch(() => null);
-        if (!snap) continue;
+            .catch(() => {
+                console.error('Incomplete hand-trace export. A golfer’s traces could not be read. Retry the export.');
+                process.exit(1);
+            });
         for (const d of snap.docs) {
             traces.push({ uid: u.id, id: d.id, data: d.data() });
         }
