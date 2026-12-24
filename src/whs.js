@@ -883,13 +883,21 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
     }
 }
 
+// Rows can outlive a player switch, including while a confirmation is open.
+function viewedRound(id) {
+    const uid = AppState.viewingPlayerId;
+    if (!uid) return;
+    return AppState.currentRounds.find(r => r.id === id && r.uid === uid);
+}
+
 /**
  * Utility for global deletion of a round record.
  */
 window.deleteWhsRound = async function (id) {
-    if (confirm("Are you sure you want to delete this round?")) {
-        await deleteDoc(doc(db, "whs_rounds", id));
-    }
+    const round = viewedRound(id);
+    if (!round || !confirm("Are you sure you want to delete this round?")) return;
+    if (viewedRound(id)?.uid !== round.uid) return;
+    await deleteDoc(doc(db, "whs_rounds", id));
 };
 
 /** "the 16/08/2026 round at Keperra - Old" for confirm prompts. */
@@ -905,7 +913,7 @@ function roundLabel(round) {
  * Utility for toggling whether a specific round should count towards the handicap index.
  */
 window.toggleCountingRules = async function (id) {
-    const roundDoc = AppState.currentRounds.find(r => r.id === id);
+    const roundDoc = viewedRound(id);
     if (!roundDoc) return;
     const isCurrentlyNotCounting = roundDoc.notCounting === true;
     // The row offers no Include for these; refuse here too, so no other
@@ -924,6 +932,7 @@ window.toggleCountingRules = async function (id) {
         if (!isCurrentlyNotCounting && !confirm(`Exclude ${roundLabel(roundDoc)} from ${whose} handicap? It stays in the record, and can be included again.`)) {
             return;
         }
+        if (viewedRound(id)?.uid !== roundDoc.uid) return;
         await toggleRoundCounting(doc(db, "whs_rounds", id), isCurrentlyNotCounting);
     } else {
         alert("Permission denied");
