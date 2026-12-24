@@ -14,6 +14,11 @@ const header = 'date,course,holes,adjustedGross,courseRating,slopeRating,isCount
 const plain = '2026-01-18,East Links,18,83,72,113,false';
 let button, input, select, message;
 
+function expectedCsvDay(day) {
+    const morning = new Date(day + 'T09:00:00Z');
+    return morning.getTimezoneOffset() > 9 * 60 ? new Date(day + 'T12:00:00Z') : morning;
+}
+
 beforeEach(async () => {
     addDoc.mockReset();
     window.currentUserIsAdmin = true;
@@ -45,7 +50,7 @@ it.each([
     expect(addDoc).toHaveBeenCalledTimes(1);
     expect(addDoc).toHaveBeenCalledWith('whs_rounds', expect.objectContaining({
         uid: 'first', course, holes: 18, adjustedGross: 83, rating: 72, slope: 113,
-        notCounting: true, date: new Date(2026, 0, 18, 12), importedAt: 'now',
+        notCounting: true, date: expectedCsvDay('2026-01-18'), importedAt: 'now',
     }));
 });
 
@@ -55,7 +60,7 @@ it('skips impossible or ambiguous days and keeps the next leap-day round intact'
     expect(message.textContent).toContain('1 rounds added, 4 rows skipped');
     expect(addDoc).toHaveBeenCalledTimes(1);
     expect(addDoc.mock.calls[0][1]).toMatchObject({
-        date: new Date(2024, 1, 29, 12), course: 'São João, 東京', importedAt: 'now',
+        date: expectedCsvDay('2024-02-29'), course: 'São João, 東京', importedAt: 'now',
     });
 });
 
@@ -65,8 +70,8 @@ it('preserves the instant when an import supplies a time and offset', async () =
 });
 
 it.each([
-    ['2024-4-3', new Date(2024, 3, 3, 12)],
-    ['2024/04/03', new Date(2024, 3, 3, 12)],
+    ['2024-4-3', expectedCsvDay('2024-04-03')],
+    ['2024/04/03', expectedCsvDay('2024-04-03')],
     ['2024-04-03 10:00', new Date(2024, 3, 3, 10)],
     ['2024-04-03 9:00', new Date(2024, 3, 3, 9)],
     ['2024-04-03  10:15', new Date(2024, 3, 3, 10, 15)],

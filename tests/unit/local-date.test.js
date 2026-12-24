@@ -366,15 +366,43 @@ it.each([
 });
 
 it.each([
-    ['Australia/Sydney', '2026-01-01T01:00:00.000Z'],
-    ['Australia/Brisbane', '2026-01-01T02:00:00.000Z'],
-    ['America/New_York', '2026-01-01T17:00:00.000Z'],
-])('imports a New Year CSV round at local noon in %s', async (zone, noon) => {
+    ['Australia/Sydney', '2026-01-01T09:00:00.000Z'],
+    ['Australia/Brisbane', '2026-01-01T09:00:00.000Z'],
+    ['America/New_York', '2026-01-01T09:00:00.000Z'],
+    ['Pacific/Kiritimati', '2026-01-01T09:00:00.000Z'],
+    ['Pacific/Pago_Pago', '2026-01-01T12:00:00.000Z'],
+])('keeps a New Year CSV round on 1 January in %s', async (zone, expected) => {
     const { buildCsvRound } = await import('../../src/csv-rows.js');
-    at(zone, noon, () => {
+    const { toLocalDateString } = await import('../../src/dates.js');
+    at(zone, expected, () => {
         const round = buildCsvRound('player', { date: '2026-01-01', course: 'München' },
             { rating: 72, slope: 113, adjustedGross: 82, holes: 18 }, 'now');
-        expect(round.date.toISOString()).toBe(noon);
+        expect(round.date.toISOString()).toBe(expected);
+        expect(toLocalDateString(round.date)).toBe('2026-01-01');
+    });
+});
+
+it('counts a Los Angeles CSV leap day in the Brisbane one-day strategy period', async () => {
+    const { buildCsvRound } = await import('../../src/csv-rows.js');
+    const { computeStrategyComparison } = await import('../../src/insights.js');
+    const day = '2024-02-29';
+    const now = '2024-03-02T00:00:00Z';
+    const stored = at('America/Los_Angeles', now, () =>
+        buildCsvRound('player', { date: day }, {}, 'now').date.getTime());
+    at('Australia/Brisbane', now, () => {
+        const [period] = computeStrategyComparison([{ date: new Date(stored) }], [{ start: day, end: day }]);
+        expect(period.rounds).toBe(1);
+    });
+});
+
+it('validates explicit CSV offsets independently of a skipped local day', async () => {
+    const { buildCsvRound } = await import('../../src/csv-rows.js');
+    at('Pacific/Kiritimati', '1995-01-01T00:00:00Z', () => {
+        const read = date => buildCsvRound('player', { date }, {}, 'now').date.toISOString();
+        expect(read('1994-12-31T08:00:00Z')).toBe('1994-12-31T08:00:00.000Z');
+        expect(read('1994-12-31T10:00+02:00')).toBe('1994-12-31T08:00:00.000Z');
+        expect(() => read('1994-12-31 08:00')).toThrow(RangeError);
+        expect(() => read('2024-02-30T08:00:00Z')).toThrow(RangeError);
     });
 });
 
