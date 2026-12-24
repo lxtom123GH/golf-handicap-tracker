@@ -117,17 +117,30 @@ test('the scoring record shows Date, Course, Score and Diff, aligned, on a phone
     await row.locator('.round-actions > summary').click();
     await expect(row.locator('.toggle-count-btn')).toBeVisible();
     await row.locator('.toggle-count-btn').click({ trial: true });
-    // Read both boxes in one browser task so smooth page scrolling after the
-    // click cannot make the wrapper and menu coordinates come from different frames.
-    const bounds = await row.evaluate(el => {
-        const wrapper = el.closest('.table-responsive').getBoundingClientRect();
-        const button = el.querySelector('.toggle-count-btn').getBoundingClientRect();
+    // Read both boxes in one browser task, from the live document. A row found
+    // first and measured second can be replaced by a sync in between: the old
+    // node is off the page, so its wrapper is null (CI run 51229243003).
+    // Only a missing element is retried; the first real reading is judged as is.
+    const readMenuBounds = () => page.evaluate(() => {
+        const firstRow = document.querySelector('#history-tbody tr');
+        const button = firstRow?.querySelector('.toggle-count-btn');
+        const wrapper = firstRow?.closest('.table-responsive');
+        if (!button || !wrapper) return null;
+        const b = button.getBoundingClientRect();
+        const w = wrapper.getBoundingClientRect();
         return {
-            wrapperTop: wrapper.top,
-            wrapperBottom: wrapper.bottom,
-            button: { left: button.left, right: button.right, top: button.top, bottom: button.bottom, height: button.height },
+            menuOpen: button.closest('details.round-actions')?.open === true,
+            wrapperTop: w.top,
+            wrapperBottom: w.bottom,
+            button: { left: b.left, right: b.right, top: b.top, bottom: b.bottom, height: b.height },
         };
     });
+    let bounds = null;
+    await expect.poll(async () => {
+        bounds = await readMenuBounds();
+        return bounds !== null;
+    }, { timeout: 10_000 }).toBe(true);
+    expect(bounds.menuOpen).toBe(true);
     expect(bounds.button.top).toBeGreaterThanOrEqual(bounds.wrapperTop - 1);
     expect(bounds.button.bottom).toBeLessThanOrEqual(bounds.wrapperBottom + 1);
     expect(bounds.button.right).toBeLessThanOrEqual(vw);
