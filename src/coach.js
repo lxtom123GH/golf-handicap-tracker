@@ -17,6 +17,7 @@ import { renderIntentPanel } from './modules/intent-render.js';
 import { escapeHtml, safeNum } from './escape.js';
 import { roundDifferential } from './differential.js';
 import { formatHandicap, meanHandicap } from './handicap-decimal.js';
+import { playerInitial } from './player-names.js';
 
 let _coachViewUid = null;
 // F-10: an athlete's Handicap Index lives in `profiles`, not `users`, so it
@@ -305,7 +306,7 @@ export function bindCoachDashboard() {
             card.className = 'coach-roster-card';
             card.innerHTML = `
                 <div class="athlete-info">
-                    <div class="avatar">${escapeHtml((athlete.displayName || athlete.email || '?')[0].toUpperCase())}</div>
+                    <div class="avatar">${escapeHtml(playerInitial(athlete.displayName || athlete.email))}</div>
                     <div>
                         <div class="name">${escapeHtml(athlete.displayName || athlete.email)}</div>
                         <div class="meta">${trendBadge}</div>

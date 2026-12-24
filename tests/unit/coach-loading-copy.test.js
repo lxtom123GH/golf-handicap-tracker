@@ -74,17 +74,26 @@ it('shows which side of a drill comparison has no recorded observations', async 
     expect(panel.textContent).toMatch(/FIR\/18: Not recorded/);
 });
 
-// PR #17 review, 13 Oct, P3 (issuecomment-6146051522).
-it('bounds practice history independently of the complete WHS pairing record', async () => {
+async function renderRoster(displayName) {
     document.body.innerHTML = '<div id="coach-roster-list"></div><div id="coach-view-name"></div>';
     getDoc.mockResolvedValue({ exists: () => false });
     const empty = { forEach: () => {} };
     getDocs.mockImplementation(async args => args[0] === 'users'
-        ? { forEach: fn => fn({ id: 'athlete', data: () => ({ displayName: 'Test Athlete' }) }) } : empty);
+        ? { forEach: fn => fn({ id: 'athlete', data: () => ({ displayName }) }) } : empty);
     query.mockClear();
     window.currentUserIsCoach = true;
     bindCoachDashboard();
     await vi.waitFor(() => expect(document.querySelector('.athlete-view-btn')).not.toBeNull());
+}
+
+it('shows the complete first character in a roster avatar', async () => {
+    await renderRoster('𠮷田 美咲');
+    expect(document.querySelector('.coach-roster-card .avatar').textContent).toBe('𠮷');
+});
+
+// PR #17 review, 13 Oct, P3 (issuecomment-6146051522).
+it('bounds practice history independently of the complete WHS pairing record', async () => {
+    await renderRoster('Test Athlete');
     document.querySelector('.athlete-view-btn').click();
     await vi.waitFor(() => expect(query.mock.calls.some(args => args[0] === 'practice_rounds')).toBe(true));
     const practiceQuery = query.mock.calls.find(args => args[0] === 'practice_rounds');

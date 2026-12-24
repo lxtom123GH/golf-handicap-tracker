@@ -4,6 +4,7 @@
 import { db } from './firebase-config.js';
 import { AppState, normalizeUserDoc } from './state.js';
 import { escapeHtml } from './escape.js';
+import { playerInitial } from './player-names.js';
 import {
     collection, doc, setDoc, deleteDoc, getDocs,
     query, where, orderBy, limit, getDoc, startAfter
@@ -15,7 +16,7 @@ export function initSocialFeed() {
     if (!btnSearch || !searchInput) return;
 
     btnSearch.addEventListener('click', async () => {
-        const term = searchInput.value.trim().toLowerCase();
+        const term = searchInput.value.trim().normalize().toLowerCase();
         if (!term) return;
         const resultsEl = document.getElementById('feed-search-results');
         resultsEl.textContent = 'Searching...';
@@ -32,7 +33,7 @@ export function initSocialFeed() {
             AppState.allUsersCache.forEach(data => {
                 if (data.uid === AppState.currentUser.uid) return;
                 if (!data.isApproved) return;
-                const name = (data.displayName || '').toLowerCase();
+                const name = (data.displayName || '').normalize().toLowerCase();
                 if (name.includes(term)) matches.push(data);
             });
 
@@ -233,7 +234,7 @@ function buildFeedCard(entry) {
 
     const avatar = document.createElement('div');
     avatar.style.cssText = 'width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#3867d6,#4b7bec);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.9rem;';
-    avatar.textContent = (entry.actorDisplayName || '?').charAt(0).toUpperCase();
+    avatar.textContent = playerInitial(entry.actorDisplayName);
 
     const nameBlock = document.createElement('div');
     const nameEl = document.createElement('strong');
