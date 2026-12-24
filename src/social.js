@@ -176,15 +176,26 @@ window.addEventListener('stateChange', ({ detail: { property, oldValue, newValue
     document.getElementById('feed-following-list')?.replaceChildren();
 });
 
-export async function unfollowPlayer(targetUid) {
+export async function unfollowPlayer(targetUid, row = {}) {
     const myUid = AppState.currentUser.uid;
     const key = `${myUid}/${targetUid}`;
     if (pendingUnfollows.has(key)) return pendingUnfollows.get(key);
     const session = getFollowingSession(myUid);
+    const { name, sequence } = row;
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', targetUid, 'followers', myUid));
     batch.delete(doc(db, 'users', myUid, 'following', targetUid));
-    const commit = batch.commit().finally(() => pendingUnfollows.delete(key));
+    // Clear pending before rendering the retry, once per shared commit.
+    const commit = batch.commit()
+        .finally(() => pendingUnfollows.delete(key))
+        .catch(err => {
+            if (session === followingSession) {
+                session.failed.add(targetUid);
+                restoreAction(session, targetUid, name);
+                if (sequence !== session.sequence) loadFollowing();
+            }
+            throw err;
+        });
     pendingUnfollows.set(key, commit);
     session.failed.delete(targetUid);
     await commit;
@@ -240,13 +251,9 @@ function followingRow(session, uid, name) {
         button.disabled = true;
         button.textContent = 'Unfollow';
         try {
-            await unfollowPlayer(uid);
+            await unfollowPlayer(uid, { name, sequence });
         } catch (err) {
             console.error('[Social] Unfollow failed:', err);
-            if (session !== followingSession) return;
-            session.failed.add(uid);
-            restoreAction(session, uid, name);
-            if (sequence !== session.sequence) loadFollowing();
         }
     });
     return li;

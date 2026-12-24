@@ -110,9 +110,121 @@ it('logs the cause of a refused unfollow and keeps retry on a later redraw', asy
     button().click();
     expect(writes).toHaveLength(1);
     await refuse();
+    expect(logs[0]).toHaveBeenCalledOnce();
     expect(button().textContent).toMatch(/retry/i);
     await window.refreshSocialFeed();
     retry();
+});
+
+async function refuseDirect(index, ...calls) {
+    const denial = new Error('permission-denied');
+    writes[index].reject(denial);
+    await Promise.all(calls.map(call => expect(call).rejects.toBe(denial)));
+    await flush();
+}
+
+it.each(['before', 'after'])('recovers a direct unfollow with a redraw %s the commit', async when => {
+    if (when === 'before') await window.refreshSocialFeed();
+    await refuseDirect(0, unfollowPlayer('peer'));
+    if (when === 'after') await window.refreshSocialFeed();
+    expect(rows()).toEqual(['other', 'peer']);
+    retry();
+});
+
+it('enables retry when a redraw lands during a refused direct unfollow', async () => {
+    // A pre-write snapshot can replace the button while the delete is pending.
+    const deliver = delayList();
+    const redraw = window.refreshSocialFeed();
+    await flush();
+    const call = unfollowPlayer('peer');
+    deliver();
+    await redraw;
+    expect(button().disabled).toBe(true);
+    await refuseDirect(0, call);
+    expect(rows()).toEqual(['other', 'peer']);
+    expect(button('other').textContent).toBe('Unfollow');
+    expect(button().disabled).toBe(false);
+    retry();
+});
+
+it.each(['after', 'before'])('keeps the named retry when an earlier list load finishes %s direct refusal', async when => {
+    readProfile.mockImplementation(async ref => ref === 'profiles/peer'
+        ? { exists: () => true, data: () => ({ displayName: 'Sam Green' }) }
+        : noProfile);
+    await window.refreshSocialFeed();
+    const name = () => button().closest('li').querySelector('span').textContent;
+    expect(name()).toBe('Sam Green');
+
+    // Start the query before the write, but capture its view during the delete.
+    const list = Promise.withResolvers();
+    readList.mockClear().mockReturnValueOnce(list.promise);
+    const redraw = window.refreshSocialFeed();
+    await flush();
+    expect(readList).toHaveBeenCalledWith('users/self/following');
+    const call = unfollowPlayer('peer');
+    const hidden = snapshot('users/self/following');
+    expect(hidden.docs).toEqual([{ id: 'other' }]);
+
+    if (when === 'after') await refuseDirect(0, call);
+    list.resolve(hidden);
+    await redraw;
+    if (when === 'before') {
+        expect(rows()).toEqual(['other']);
+        await refuseDirect(0, call);
+    }
+    expect.soft(readList).toHaveBeenCalledTimes(2);
+    expect(rows()).toEqual(['other', 'peer']);
+    expect(name()).toBe('Sam Green');
+    retry();
+});
+
+it.each(['before', 'after'])('restores a direct unfollow hidden by a snapshot delivered %s refusal', async when => {
+    const call = unfollowPlayer('peer');
+    const deliver = delayList();
+    const redraw = window.refreshSocialFeed();
+    await flush();
+    if (when === 'before') {
+        deliver();
+        await redraw;
+        expect(rows()).toEqual(['other']);
+    }
+    await refuseDirect(0, call);
+    if (when === 'after') {
+        deliver();
+        await redraw;
+    }
+    expect(rows()).toEqual(['other', 'peer']);
+    retry();
+});
+
+it('recovers once for two direct callers sharing a refused commit', async () => {
+    const first = unfollowPlayer('peer');
+    const second = unfollowPlayer('peer');
+    expect(writes).toMatchObject([{ batch: true, paths: pair('peer') }]);
+    await window.refreshSocialFeed();
+    expect(rows()).toEqual(['other']);
+    readList.mockClear();
+    await refuseDirect(0, first, second);
+    expect(readList).toHaveBeenCalledOnce();
+    retry();
+});
+
+it('recovers only the new account’s own direct refusal after an account switch', async () => {
+    const previous = unfollowPlayer('peer');
+    AppState.currentUser = { uid: 'next' };
+    const current = unfollowPlayer('peer');
+    await window.refreshSocialFeed();
+    expect(rows()).toEqual([]);
+    const empty = document.querySelector('#feed-following-list li');
+    readList.mockClear();
+    await refuseDirect(0, previous);
+    expect(readList).not.toHaveBeenCalled();
+    expect(document.querySelector('#feed-following-list li')).toBe(empty);
+    expect(rows()).toEqual([]);
+    await refuseDirect(1, current);
+    expect(rows()).toEqual(['peer']);
+    expect(button().disabled).toBe(false);
+    expect(button().textContent).toMatch(/failed.*retry/i);
 });
 
 it('restores the hidden row on refusal and retries the correct pair', async () => {
