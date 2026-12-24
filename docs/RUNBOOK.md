@@ -57,7 +57,7 @@ change, rehearse the intermediate combination with current and cached clients
 before choosing the order. If no safe order exists, keep the hold and prepare
 a reviewed forward fix. Do not rerun the whole workflow as a rollback.
 
-For each component, match the known-good version or tag to the approved release
+Match the known-good Hosting version or rules commit to the approved release
 record. Stop if the target is missing or uncertain. Run the [recovery checks](#verify-recovery-and-reopen)
 on the proposed combination before deploying. Neither rollback restores player
 data, indexes or Functions.
@@ -72,12 +72,17 @@ data, indexes or Functions.
    [Firebase Hosting](https://firebase.google.com/docs/hosting/manage-hosting-resources)
    serves the retained version under a new release. Check the rules separately.
 
-### Restore rules from a Git tag
+### Restore rules from an approved commit
 
 Use a clean, disposable checkout of the intended client revision with reviewed
 dependencies. Confirm the [Firestore](../firebase.json#L5-L8) and
 [Storage](../firebase.json#L84-L86) paths and [demo scripts](../package.json#L10-L12).
-Set `TAG` and `EXPECTED_SHA` from the approved record using the full commit SHA.
+Set `EXPECTED_SHA` to the full commit SHA (40 lowercase hexadecimal characters)
+from the approved release record for the last known-good rules. With the reviewer,
+confirm that [`deploy_rules`](../.github/workflows/deploy-production.yml) succeeded
+for that commit (`github.event.workflow_run.head_sha` after CI or `github.sha` for
+manual dispatch). Stop if the commit is unavailable locally.
+
 Run from the checkout root. For a single service, keep only its file in `files`
 and its target in `--only`. Stop on any failure.
 
@@ -85,8 +90,9 @@ and its target in `--only`. Stop on any failure.
 (
   set -eu
   test -z "$(git status --porcelain)"
-  sha=$(git rev-parse --verify "refs/tags/${TAG:?}^{commit}")
-  test "$sha" = "${EXPECTED_SHA:?}"
+  [[ ${EXPECTED_SHA:?} =~ ^[0-9a-f]{40}$ ]]
+  sha=$(git rev-parse --verify --end-of-options "${EXPECTED_SHA}^{commit}")
+  test "$sha" = "$EXPECTED_SHA"
   files=(firestore.rules storage.rules)
   for file in "${files[@]}"; do git cat-file -e "$sha:$file"; done
   git restore --source="$sha" --worktree -- "${files[@]}"
@@ -147,5 +153,5 @@ roles (PO.2), protected release archives (PS.3), tests (PW.8) and cause analysis
 V7.1.4 and V7.3.3. Apply [ASD Secure by Design](https://www.cyber.gov.au/sites/default/files/2023-10/Principles-and-Approaches-for-Security-by-Design-and-Default-%28October-2023%29.pdf#page=10)
 by owning recovery and explaining outcomes to players. ISM ref TBC.
 
-These are review goals. Confirm contacts, release retention, tag provenance
+These are review goals. Confirm contacts, release retention, commit provenance
 and maintenance options before relying on them.
