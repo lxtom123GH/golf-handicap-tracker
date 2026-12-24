@@ -2,6 +2,8 @@
 
 A premium, PWA-ready golf score and activity tracker designed for high-performance use on the course.
 
+See the [incident and rollback runbook](docs/RUNBOOK.md) for release recovery and player communications.
+
 ## 📱 PWA Features
 - **Standalone Display**: Native application feel with dedicated splash screens and no browser chrome.
 - **Service Worker Lifecycle**: [The service worker](public/sw.js) versions the app cache and removes old caches.
