@@ -42,13 +42,11 @@ export const COURSE_DATA = {
     // below are the official GolfLink slope charts for club 40106, supplied by
     // the owner on 2026-07-04 (photographs; the charts are not on a public URL
     // this session could reach - golf.org.au and golflink.com.au refuse
-    // unauthenticated fetches). Men's pars and stroke indexes were re-checked
-    // on 2026-09-06 against the club's own stroke-index page,
-    // https://www.keperragolf.com.au/cms/stroke-index (GolfLink club ID 40106):
-    // Old (1-18) and North (10-27) match exactly; West (19-27 + 1-9) SI matches
-    // exactly, but that page lists physical hole 4 as par 4 when played as West
-    // (par 3 below, as on Old). Left as-is pending the owner's card; the West
-    // ratings were issued against par 71, which is the par the record carries.
+    // unauthenticated fetches). Men's 18-hole pars and stroke indexes match
+    // https://www.keperragolf.com.au/cms/stroke-index (read 2026-12-28),
+    // including par 3 on physical hole 4 of West (13th played). The club page
+    // publishes no nine-hole indexes, so each standalone nine ranks its holes
+    // 1–9 by their index in the corresponding 18-hole playing order.
     "Keperra - Old (1-18)": {
         "Yellow (Men)": {
             rating: 70.5, slope: 124, par: 72,
@@ -108,8 +106,8 @@ export const COURSE_DATA = {
     "Keperra – Old Course (9 holes)": {
         // strokeIndex is the nine's holes ranked 1..9 in their published 18-hole
         // order (was the raw 18-chart row — PRODUCT SWEEP 2026-09-10 F-3).
-        "Blue (Men)": { rating: 35, slope: 126, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [4, 6, 7, 1, 8, 9, 2, 3, 5], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
-        "White (Men)": { rating: 34, slope: 121, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [4, 6, 7, 1, 8, 9, 2, 3, 5], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] }
+        "Blue (Men)": { rating: 35, slope: 126, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [3, 4, 5, 6, 7, 9, 2, 8, 1], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+        "White (Men)": { rating: 34, slope: 121, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [3, 4, 5, 6, 7, 9, 2, 8, 1], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] }
     },
     "Keperra – North Course (9 holes)": {
         // 9-hole stroke index not published on the GolfLink 9-hole page for this
@@ -131,8 +129,8 @@ export const COURSE_DATA = {
         // (West-18) = 72−37 = 35 (North-18) ✓; slope 131 (North-18 derivation;
         // West-18 gives 132 — integer-rounding spread). Replace with the official
         // "West, Blue, Men, 1-9" figures when GolfLink publishes/loads them.
-        "Blue (Men)": { rating: 35, slope: 131, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [8, 3, 6, 1, 4, 2, 7, 9, 5], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] },
-        "White (Men)": { rating: 33, slope: 112, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [8, 3, 6, 1, 4, 2, 7, 9, 5], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] }
+        "Blue (Men)": { rating: 35, slope: 131, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [7, 1, 5, 2, 4, 3, 8, 9, 6], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] },
+        "White (Men)": { rating: 33, slope: 112, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [7, 1, 5, 2, 4, 3, 8, 9, 6], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] }
     },
 
     // Other courses
