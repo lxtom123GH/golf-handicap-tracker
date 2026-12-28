@@ -54,7 +54,8 @@ test('the list fits, follows an edit, and leaves Save reachable', async ({ page 
     const save = page.locator('#btn-oc-save-whs');
     for (const [width, height] of [[375, 667], [812, 375]]) {
         await page.setViewportSize({ width, height });
-        await list.scrollIntoViewIfNeeded();
+        // Centre it: scrollIntoViewIfNeeded can stop a fraction of a pixel short of the edge.
+        await list.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await expect(list).toBeInViewport({ ratio: 1 });
         const box = await list.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
