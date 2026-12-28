@@ -785,6 +785,16 @@ export function bindStartRound() {
 
             const courseName = UI.ocCourseSelect.value;
             const teeName = UI.ocTeeSelect.value;
+            // Switching 9/18 clears the course but leaves the old tee and par
+            // in the form, so a blank course could still start the old round.
+            if (!courseName) {
+                alert(`Choose a course and tee for your ${AppState.currentRoundHoles === 18 ? 18 : 9}-hole round.`);
+                return;
+            }
+            if (!teeName && courseName !== 'Custom Course') {
+                alert('Choose a tee for this course.');
+                return;
+            }
 
             const roundCourseName = courseName === 'Custom Course'
                 ? document.getElementById('oc-custom-course-name')?.value || courseName
