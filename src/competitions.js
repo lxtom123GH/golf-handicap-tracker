@@ -437,13 +437,15 @@ export function renderCompLeaderboard() {
         return 0;
     });
 
-    leaderboard.forEach((p, index) => {
+    leaderboard.forEach(p => {
         const tr = document.createElement('tr');
-        if (index === 0) tr.style.fontWeight = 'bold';
+        // Rank is the place on points whatever the sort; level players share it.
+        const rank = 1 + leaderboard.filter(o => o.totalPoints > p.totalPoints).length;
+        if (rank === 1) tr.style.fontWeight = 'bold';
 
         // Base cols
         let html = `
-            <td>${index + 1}</td>
+            <td>${rank}</td>
             <td>${escapeHtml(p.name)}</td>
             <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(p.totalPoints)}</td>
             <td>${safeNum(p.rounds)}</td>
