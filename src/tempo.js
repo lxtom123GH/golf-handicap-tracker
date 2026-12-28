@@ -34,6 +34,11 @@ export function initTempo() {
         UI.tempoDelayContainer.style.pointerEvents = e.target.checked ? 'auto' : 'none';
     });
 
+    if (typeof OfflineAudioContext !== 'function') {
+        UI.tempoPlayBtn.textContent = 'Tempo audio unavailable in this browser';
+        UI.tempoPlayBtn.disabled = true;
+        return;
+    }
     UI.tempoPlayBtn.addEventListener('click', togglePlay);
     UI.nativeAudioPlayer.addEventListener('ended', () => {
         if (!UI.tempoLoopToggle.checked && isPlaying) togglePlay();
