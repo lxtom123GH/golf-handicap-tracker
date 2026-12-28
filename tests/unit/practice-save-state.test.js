@@ -79,6 +79,19 @@ describe('Practice save confirmation copy', () => {
         h.setDoc.mockResolvedValueOnce(); submit(); await Promise.resolve(); await Promise.resolve();
         expect(h.showToast.mock.calls.at(-1)[0]).toMatch(/synced/i);
     });
+    it('notifies the player on Handicap when a refused save restores the Practice counts', async () => {
+        const pending = Promise.withResolvers();
+        h.setDoc.mockReturnValueOnce(pending.promise);
+        submit();
+        AppState.activeTab = 'tab-whs';
+        pending.reject({ code: 'permission-denied' });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(document.getElementById('drill-input-holed').value).toBe('3');
+        expect(h.showToast).toHaveBeenLastCalledWith(
+            'Practice session not saved. Your counts are back on the Practice tab.'
+        );
+    });
     it('rejected acknowledgement is visible without arbitrary service detail', async () => {
         h.setDoc.mockRejectedValueOnce(new Error('synthetic SECRET_SERVICE_DETAIL'));
         submit(); await Promise.resolve(); await Promise.resolve();

@@ -231,6 +231,7 @@ export function initPractice() {
                             generatePracticeForm(dataPayload);
                             UI.logPracticeContainer.classList.remove('hidden');
                             saveError?.classList.remove('hidden');
+                            showToast('Practice session not saved. Your counts are back on the Practice tab.');
                             return;
                         }
                         showToast("Practice sync not confirmed. Check History before logging this session again.");
