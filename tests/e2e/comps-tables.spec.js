@@ -1,0 +1,26 @@
+import { test, expect } from '@playwright/test';
+import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup,
+    findDocs, writeDocFields } from './helpers/emulator.js';
+
+test('competition tables keep every value under its own heading', async ({ page }) => {
+    const email = throwawayEmail('comps-tables');
+    await seedPreapprovedEmail(email);
+    await page.goto('/');
+    await page.locator('#btn-register').click();
+    await page.locator('#auth-name').fill('Table Tester');
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill('e2e-password-1');
+    await registerAndVerifySignup(page, email);
+    const [user] = await findDocs('users', 'email', email);
+    const compId = `tables-${user._id}`;
+    await writeDocFields(`comp_rounds/${compId}`, { compId, uid: user._id, playerName: 'Table Tester', score: 90,
+        holesPlayed: 18, totalPoints: 29, ruleCounts: { Birdies: 3 }, date: new Date(), createdAt: new Date() });
+    await writeDocFields(`competitions/${compId}`, { name: 'Table Cup', visibility: 'public', ownerId: user._id,
+        invitedUIDs: [], rules: [{ name: 'Birdies', pts: 2 }], startingPoints: {}, createdAt: new Date() });
+    await page.locator('.tab-btn[data-target="tab-comp"]').click();
+    await expect(page.locator(`#comp-select option[value="${compId}"]`)).toBeAttached();
+    await page.locator('#comp-select').selectOption(compId);
+
+    const headings = page.locator('table', { has: page.locator('#comp-recent-rounds-tbody') }).locator('th');
+    await expect.soft(headings).toHaveText(['Date', 'Player', 'Points', 'Detail', 'Action']);
+});
