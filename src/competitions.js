@@ -313,7 +313,7 @@ export function generateDynamicLogInputs(rulesArray) {
             <label>${escapeHtml(rule.name)}</label>
             <div style="display:flex; align-items:center;">
                 <button type="button" class="btn btn-secondary stepper-minus" aria-label="Decrease" style="font-size:1.5rem; padding:0 15px; border-radius:12px 0 0 12px; height:50px;">-</button>
-                <input type="number" class="dynamic-rule-input" data-rulename="${escapeHtml(rule.name)}" data-rulepts="${safeNum(rule.pts, 0)}" value="0" style="text-align:center; border-radius:0; height:50px; flex:1;" readonly>
+                <input type="number" class="dynamic-rule-input" data-rulename="${escapeHtml(rule.name)}" data-rulepts="${safeNum(rule.pts, 0)}" value="0" style="text-align:center; border-radius:0; height:50px; flex:1; min-width:0;" readonly>
                 <button type="button" class="btn btn-secondary stepper-plus" aria-label="Increase" style="font-size:1.5rem; padding:0 15px; border-radius:0 12px 12px 0; height:50px;">+</button>
             </div>
         `;
@@ -372,6 +372,10 @@ function listenToCompRounds(compId) {
     });
 }
 
+// Adding decimals leaves a trace (0.5 + 0.1 is not quite 0.6000000000000001).
+// Six places drops it without merging points anyone could tell apart.
+const boardPoints = total => Number(Number(total).toFixed(6));
+
 // Complex Leaderboard Aggregation Math
 // Exported for the BL-4.17 xss unit tests (jsdom drives them directly).
 export function renderCompLeaderboard() {
@@ -381,14 +385,17 @@ export function renderCompLeaderboard() {
     if (!AppState.currentCompRounds.length || !AppState.currentCompData) return;
 
     // 1. Generate Head Row based on dynamic rules
-    const trHead = document.createElement('tr');
-    trHead.innerHTML = `<th>Rank</th><th style="cursor:pointer" data-sort="name">Player ↕</th><th style="cursor:pointer; background:#f0fdf4;" data-sort="pts">Pts ↕</th><th style="cursor:pointer" data-sort="rounds">Rds ↕</th>`;
+    // The head element is already the row: a row inside it squeezed every
+    // heading into the first column.
+    let headings = `<th>Rank</th><th style="cursor:pointer" data-sort="name">Player ↕</th><th style="cursor:pointer; background:#f0fdf4; display:table-cell;" data-sort="pts">Pts ↕</th><th style="cursor:pointer" data-sort="rounds">Rds ↕</th>`;
 
+    // On a phone style.css hides columns 3 and 5 of a history table. Here they
+    // hold the points and the first rule, so those cells set their own display.
     // Add columns for every rule
     AppState.currentCompData.rules.forEach(rule => {
-        trHead.innerHTML += `<th style="cursor:pointer" data-sort="${escapeHtml(rule.name)}">${escapeHtml(rule.name)} ↕</th>`;
+        headings += `<th style="cursor:pointer; display:table-cell;" data-sort="${escapeHtml(rule.name)}">${escapeHtml(rule.name)} ↕</th>`;
     });
-    UI.compLeaderboardHead.appendChild(trHead);
+    UI.compLeaderboardHead.innerHTML = headings;
 
     // 2. Aggregate Data
     const agg = Object.create(null); // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
@@ -410,7 +417,8 @@ export function renderCompLeaderboard() {
         }
     });
 
-    let leaderboard = Object.values(agg);
+    // Round once, here, so sorting, ranking and the Pts column all agree.
+    let leaderboard = Object.values(agg).map(p => ({ ...p, totalPoints: boardPoints(p.totalPoints) }));
 
     // Fallback sorting logic reading from UI state if available
     const sortField = window.currentCompSortField || "pts";
@@ -435,21 +443,23 @@ export function renderCompLeaderboard() {
         return 0;
     });
 
-    leaderboard.forEach((p, index) => {
+    leaderboard.forEach(p => {
         const tr = document.createElement('tr');
-        if (index === 0) tr.style.fontWeight = 'bold';
+        // Rank is the place on points whatever the sort; level players share it.
+        const rank = 1 + leaderboard.filter(o => o.totalPoints > p.totalPoints).length;
+        if (rank === 1) tr.style.fontWeight = 'bold';
 
         // Base cols
         let html = `
-            <td>${index + 1}</td>
+            <td>${rank}</td>
             <td>${escapeHtml(p.name)}</td>
-            <td style="color:#16a34a; font-weight:bold;">${safeNum(p.totalPoints)}</td>
+            <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(p.totalPoints)}</td>
             <td>${safeNum(p.rounds)}</td>
         `;
 
         // Rule count cols
         AppState.currentCompData.rules.forEach(rule => {
-            html += `<td>${safeNum(p.counts[rule.name] ?? 0)}</td>`;
+            html += `<td style="display:table-cell;">${safeNum(p.counts[rule.name] ?? 0)}</td>`;
         });
 
         tr.innerHTML = html;
@@ -485,9 +495,9 @@ export function renderRecentCompRounds() {
             tr.innerHTML = `
                 <td>${dateStr}</td>
                 <td>${escapeHtml(round.playerName)}</td>
-                <td style="color:#16a34a; font-weight:bold;">${safeNum(round.totalPoints)}</td>
+                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(round.totalPoints)}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
-                <td>
+                <td style="display:table-cell;">
                     ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}
                 </td>
             `;

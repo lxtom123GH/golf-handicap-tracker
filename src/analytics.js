@@ -63,7 +63,6 @@ function renderShotPatterns(uid, dispEl) {
         }
 
         const stats = {
-            total: 0,
             direction: { Left: 0, Straight: 0, Right: 0 },
             trajectory: { Low: 0, Medium: 0, High: 0 },
             shape: { Hook: 0, Draw: 0, Straight: 0, Fade: 0, Slice: 0 },
@@ -78,67 +77,74 @@ function renderShotPatterns(uid, dispEl) {
         };
 
         shots.forEach(s => {
-            stats.total++;
             if (s.startLine && stats.direction[s.startLine] !== undefined) stats.direction[s.startLine]++;
             if (s.trajectory && stats.trajectory[s.trajectory] !== undefined) stats.trajectory[s.trajectory]++;
             if (s.shape && stats.shape[s.shape] !== undefined) stats.shape[s.shape]++;
             if (s.missPattern && stats.miss[s.missPattern] !== undefined) { stats.miss[s.missPattern]++; stats.missTotal++; }
         });
 
+        // A shot that never recorded a start line (or height, or shape) is
+        // unknown, not a zero: each pattern is out of the shots that did.
+        const recorded = counts => Object.values(counts).reduce((a, b) => a + b, 0);
         const getPct = (val, total) => total > 0 ? Math.round((val / total) * 100) : 0;
+        const shotCount = n => `${n} ${n === 1 ? 'shot' : 'shots'}`;
+        // No shot recorded it: there is no percentage to show, not even 0%.
+        const rowsOrNoData = (counts, row) => recorded(counts) > 0
+            ? Object.entries(counts).map(row).join('')
+            : '<p style="color:#64748b; font-size:0.9rem; margin:0;">Not recorded for these shots.</p>';
 
         // Coach idea #1: routine adherence vs outcome, over the SAME filter.
         const routine = computeRoutineImpact(shots);
 
         dispEl.innerHTML = filterBar + `
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Start Line</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Start Line (${shotCount(recorded(stats.direction))})</h4>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${Object.entries(stats.direction).map(([k, v]) => `
+                    ${rowsOrNoData(stats.direction, ([k, v]) => `
                         <div style="font-size:0.9rem;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                                <span>${k}</span><span>${getPct(v, stats.total)}%</span>
+                                <span>${k}</span><span>${getPct(v, recorded(stats.direction))}%</span>
                             </div>
                             <div style="height:6px; background:#f1f5f9; border-radius:3px; overflow:hidden;">
-                                <div style="width:${getPct(v, stats.total)}%; height:100%; background:${k === 'Straight' ? '#10b981' : '#f59e0b'};"></div>
+                                <div style="width:${getPct(v, recorded(stats.direction))}%; height:100%; background:${k === 'Straight' ? '#10b981' : '#f59e0b'};"></div>
                             </div>
                         </div>
-                    `).join('')}
+                    `)}
                 </div>
             </div>
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Trajectory</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Trajectory (${shotCount(recorded(stats.trajectory))})</h4>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${Object.entries(stats.trajectory).map(([k, v]) => `
+                    ${rowsOrNoData(stats.trajectory, ([k, v]) => `
                         <div style="font-size:0.9rem;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                                <span>${k}</span><span>${getPct(v, stats.total)}%</span>
+                                <span>${k}</span><span>${getPct(v, recorded(stats.trajectory))}%</span>
                             </div>
                             <div style="height:6px; background:#f1f5f9; border-radius:3px; overflow:hidden;">
-                                <div style="width:${getPct(v, stats.total)}%; height:100%; background:#3867d6;"></div>
+                                <div style="width:${getPct(v, recorded(stats.trajectory))}%; height:100%; background:#3867d6;"></div>
                             </div>
                         </div>
-                    `).join('')}
+                    `)}
                 </div>
             </div>
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Shot Shape</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Shot Shape (${shotCount(recorded(stats.shape))})</h4>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${Object.entries(stats.shape).map(([k, v]) => `
+                    ${rowsOrNoData(stats.shape, ([k, v]) => `
                         <div style="font-size:0.9rem;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                                <span>${k}</span><span>${getPct(v, stats.total)}%</span>
+                                <span>${k}</span><span>${getPct(v, recorded(stats.shape))}%</span>
                             </div>
                             <div style="height:6px; background:#f1f5f9; border-radius:3px; overflow:hidden;">
-                                <div style="width:${getPct(v, stats.total)}%; height:100%; background:${k === 'Straight' ? '#10b981' : '#8b5cf6'};"></div>
+                                <div style="width:${getPct(v, recorded(stats.shape))}%; height:100%; background:${k === 'Straight' ? '#10b981' : '#8b5cf6'};"></div>
                             </div>
                         </div>
-                    `).join('')}
+                    `)}
                 </div>
             </div>
             ${stats.missTotal > 0 ? `
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Result vs Target (${stats.missTotal} shots)</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Result vs Target (${shotCount(stats.missTotal)})</h4>
                 <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; text-align:center;">
                     ${Object.entries(stats.miss).map(([k, v]) => {
                         const pct = getPct(v, stats.missTotal);

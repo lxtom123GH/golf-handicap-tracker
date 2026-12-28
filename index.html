@@ -2361,8 +2361,8 @@
                     <div class="header-content">
                         <div class="branding">
                             <h1 id="active-comp-name">Competition Name</h1>
-                            <p id="active-comp-rules-summary">Rules: ...</p>
-                            <p id="active-comp-sp-summary" style="opacity:0.85; font-size:0.85rem;"></p>
+                            <p id="active-comp-rules-summary" style="display:block;">Rules: ...</p>
+                            <p id="active-comp-sp-summary" style="display:block; opacity:0.85; font-size:0.85rem;"></p>
                         </div>
                         <div id="comp-creator-actions" class="hidden"
                             style="display: flex; gap: 10px; align-items: center;">
@@ -2437,16 +2437,17 @@
                     </section>
 
                     <!-- Latest Activity Widget -->
-                    <section class="card history-section">
+                    <section class="card history-section" style="min-width:0;">
                         <h2>Recent Rounds</h2>
                         <div class="table-responsive" style="max-height: 350px;">
                             <table class="history-table" style="font-size: 0.85rem;">
                                 <thead>
                                     <tr>
+                                        <th>Date</th>
                                         <th>Player</th>
-                                        <th>Score</th>
-                                        <th>Points</th>
-                                        <th>Action</th>
+                                        <th style="display:table-cell;">Points</th>
+                                        <th>Detail</th>
+                                        <th style="display:table-cell;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="comp-recent-rounds-tbody"></tbody>
