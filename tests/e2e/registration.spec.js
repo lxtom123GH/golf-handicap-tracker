@@ -96,6 +96,35 @@ test('an invited registrant reaches the app after verifying their email', async 
     expect(denials, 'an invited signup must not be refused by the rules').toEqual([]);
 });
 
+test('mixed-case signup accepts a lowercase invite and both spellings on later login', async ({ page }) => {
+    const typed = throwawayEmail('Mixed').replace('@', '@Case.');
+    const email = typed.toLowerCase();
+    await seedPreapprovedEmail(email);
+    await register(page, typed);
+    await verifyInvitedSignup(page, email);
+
+    for (const spelling of [typed, email]) {
+        await Promise.all([page.waitForEvent('load'), page.locator('#btn-logout').click()]);
+        await page.locator('#auth-email').fill(spelling);
+        await page.locator('#auth-password').fill(PASSWORD);
+        await page.locator('#btn-login').click();
+        await expect(page.locator('#main-app')).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator('#settings-account-info')).toContainText(email);
+    }
+});
+
+test('mixed-case signup without an invite still needs approval after verification', async ({ page }) => {
+    const typed = throwawayEmail('Uninvited');
+    const email = typed.toLowerCase();
+    await register(page, typed);
+    await expect(page.locator('#auth-pending-heading')).toHaveText('Check your inbox to finish joining');
+    const uid = await verifyEmulatorEmail(email);
+    await page.locator('#btn-check-email').click();
+    await expect(page.locator('#auth-pending-heading')).toHaveText('Account Pending');
+    await expect(page.locator('#main-app')).toBeHidden();
+    expect(await readDoc(`users/${uid}`)).toMatchObject({ uid, email, isApproved: false });
+});
+
 test('an UNINVITED registrant is created, not denied, and is held at the pending screen', async ({ page }) => {
     // The half F-19 was closing: the account is created (registration is never
     // denied outright — that would lock every new user out at the door) but it
