@@ -34,13 +34,15 @@ export function pendingAuthState(user) {
         return {
             needsEmailVerification: true,
             title: 'Check your inbox to finish joining',
-            message: 'A Firebase verification email is required to finish joining. Check your inbox and spam folder, open its link, then return here and check your verification status.',
+            status: 'Verify your email first. You may then need admin approval.',
+            message: 'A verification email is required to finish joining. Open the link in your inbox or spam folder, then return here and tap “I\'ve verified my email”.',
         };
     }
     return {
         needsEmailVerification: false,
         title: 'Account Pending',
-        message: 'Your account is waiting for admin approval. Please contact the administrator to grant you access.',
+        status: 'Email verified.',
+        message: 'Your account is waiting for admin approval. Contact the app administrator and reopen the app once they approve your account.',
     };
 }
 

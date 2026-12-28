@@ -169,7 +169,10 @@
     <div id="auth-pending" class="auth-overlay hidden">
         <div class="auth-card card">
             <h2 id="auth-pending-heading">Account Pending</h2>
-            <p id="auth-pending-message" style="margin-bottom: 20px;">Your account is waiting for admin approval. Please contact the administrator to grant you access.</p>
+            <div role="status">
+                <p><strong id="auth-pending-status"></strong></p>
+                <p id="auth-pending-message"></p>
+            </div>
             <div id="auth-pending-feedback" class="hidden" role="status" style="margin-bottom: 12px;"></div>
             <button id="btn-check-email" class="btn btn-primary hidden" type="button"
                 style="margin-top: 12px; width: 100%;">I've verified my email</button>

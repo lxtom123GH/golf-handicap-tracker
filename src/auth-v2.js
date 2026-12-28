@@ -99,11 +99,13 @@ async function ensureGoogleUserDoc(user) {
 function showPendingAuth(user) {
     const state = pendingAuthState(user);
     const heading = document.getElementById('auth-pending-heading');
+    const status = document.getElementById('auth-pending-status');
     const message = document.getElementById('auth-pending-message');
     const checkButton = document.getElementById('btn-check-email');
     const resendButton = document.getElementById('btn-resend-verification');
     const feedback = document.getElementById('auth-pending-feedback');
     if (heading) heading.textContent = state.title;
+    if (status) status.textContent = state.status;
     if (message) message.textContent = state.message;
     if (checkButton) checkButton.classList.toggle('hidden', !state.needsEmailVerification);
     if (resendButton) resendButton.classList.toggle('hidden', !state.needsEmailVerification);
