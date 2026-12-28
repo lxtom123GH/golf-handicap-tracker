@@ -3,8 +3,8 @@
 // ==========================================
 //
 // Derived VIEWS over the live round's per-hole scores — no persistence, no
-// Firebase, no DOM (unit-testable). Skins, Match Play and Nassau use the
-// same net stroke allocation as Stableford. Bingo Bango Bongo counts
+// Firebase, no DOM (unit-testable). Singles plays off the low handicap.
+// Skins and Nassau use full Daily Handicaps. Bingo Bango Bongo counts
 // manual awards independently of strokes and handicaps.
 //
 // Inputs use the liveRoundGroups shape: { uid, name, scores: {holeNum: gross},
@@ -123,27 +123,50 @@ export function computeSkins(players, totalHoles, strokeIndex, holes = totalHole
     return { perPlayer, log, carried: carry, unavailable: null };
 }
 
+function unavailableMatch(unavailable) {
+    return { leaderUid: null, up: 0, thru: 0, closed: false, statusText: unavailable, unavailable };
+}
+
 /**
- * Match play, net, exactly 2 players. Standard dormie/closed-out logic:
- * the match ends when a player is up by more holes than remain.
- *
- * @returns {{leaderUid: string|null, up: number, thru: number, closed: boolean,
- *   statusText: string}} e.g. "Alice 2 UP thru 6", "All square thru 4",
- *   "Alice wins 3&2".
+ * Singles (Appendix C). Use the supplied course-hole Match Index, or the
+ * card's stroke index for social play. The handicap chart can span 18
+ * holes even when only nine count towards the match.
  */
-export function computeMatchPlay(p1, p2, totalHoles, strokeIndex, holes = totalHoles, order = null) {
+export function computeMatchPlay(p1, p2, totalHoles, strokeIndex,
+    chartHoles = p1.dailyHandicapHoles || totalHoles, order = null, matchIndex = null) {
+    const sequence = playSequence(totalHoles, order);
+    const coversRound = chart => {
+        if (!Array.isArray(chart)) return false;
+        const ranks = sequence.map(h => Number(chart[h - 1]));
+        return new Set(ranks).size === ranks.length
+            && ranks.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= chartHoles);
+    };
+    const usesMatchIndex = coversRound(matchIndex);
+    const index = usesMatchIndex ? matchIndex : coversRound(strokeIndex) ? strokeIndex : null;
+    const unavailable = sideGameUnavailableReason([p1, p2], index);
+    if (unavailable) return unavailableMatch(unavailable);
+
+    const low = Math.min(p1.dailyHandicap, p2.dailyHandicap);
+    const a = { ...p1, dailyHandicap: p1.dailyHandicap - low };
+    const b = { ...p2, dailyHandicap: p2.dailyHandicap - low };
+    const receiver = a.dailyHandicap > 0 ? a : b;
+    const shots = sequence.reduce((sum, h) =>
+        sum + strokesReceived(receiver.dailyHandicap, index[h - 1], chartHoles), 0);
+    return {
+        ...scoreMatch(a, b, totalHoles, index, chartHoles, sequence),
+        usesMatchIndex, shots, recipientName: shots ? receiver.name : null,
+    };
+}
+
+/** Shared match status. Close out when the lead exceeds the holes left. */
+function scoreMatch(p1, p2, totalHoles, strokeIndex, holes, sequence) {
     let diff = 0; // + means p1 up
     let thru = 0;
     let closed = false;
 
-    const unavailable = sideGameUnavailableReason([p1, p2], strokeIndex);
-    if (unavailable) {
-        return { leaderUid: null, up: 0, thru: 0, closed: false, statusText: unavailable, unavailable };
-    }
-
     // `thru` counts holes completed in play order, not the course hole
     // number, so a round started on the 9th reads "thru 3", not "thru 11".
-    for (const h of playSequence(totalHoles, order)) {
+    for (const h of sequence) {
         const n1 = netFor(p1, h, strokeIndex, holes);
         const n2 = netFor(p2, h, strokeIndex, holes);
         if (n1 === null || n2 === null) break;
@@ -170,11 +193,15 @@ export function computeMatchPlay(p1, p2, totalHoles, strokeIndex, holes = totalH
  * nine, and the overall 18. For a 9-hole round only the front bet applies.
  *
  * @returns {{front: Object, back: Object|null, overall: Object|null}} each a
- *   computeMatchPlay result.
+ *   match status.
  */
 export function computeNassau(p1, p2, totalHoles, strokeIndex, holes = totalHoles, order = null) {
-    // A segment is match play over a hole window; reuse computeMatchPlay by
-    // slicing the players' scores into the window.
+    // Nassau keeps each player's full Daily Handicap for all three bets.
+    const bet = (a, b, length, index, playOrder) => {
+        const unavailable = sideGameUnavailableReason([a, b], index);
+        return unavailable ? unavailableMatch(unavailable)
+            : scoreMatch(a, b, length, index, holes, playSequence(length, playOrder));
+    };
     const slice = (p, from, to) => {
         const scores = {};
         for (let h = from; h <= to; h++) {
@@ -193,11 +220,11 @@ export function computeNassau(p1, p2, totalHoles, strokeIndex, holes = totalHole
     // Each bet keeps its course-hole window but walks it in play order.
     const seq = Array.isArray(order) && order.length ? order.map(Number) : null;
     const window = (from, to) => seq ? seq.filter(h => h >= from && h <= to).map(h => h - from + 1) : null;
-    const front = computeMatchPlay(slice(p1, 1, 9), slice(p2, 1, 9), 9, sliceSI(1, 9), holes, window(1, 9));
+    const front = bet(slice(p1, 1, 9), slice(p2, 1, 9), 9, sliceSI(1, 9), window(1, 9));
     if (totalHoles < 18) return { front, back: null, overall: null };
 
-    const back = computeMatchPlay(slice(p1, 10, 18), slice(p2, 10, 18), 9, sliceSI(10, 18), holes, window(10, 18));
-    const overall = computeMatchPlay(p1, p2, 18, strokeIndex, holes, seq);
+    const back = bet(slice(p1, 10, 18), slice(p2, 10, 18), 9, sliceSI(10, 18), window(10, 18));
+    const overall = bet(p1, p2, 18, strokeIndex, seq);
     return { front, back, overall };
 }
 
