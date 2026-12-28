@@ -92,6 +92,18 @@ describe('Practice save confirmation copy', () => {
             'Practice session not saved. Your counts are back on the Practice tab.'
         );
     });
+    it('keeps an unconfirmed save closed instead of offering a retry after a timeout', async () => {
+        h.setDoc.mockRejectedValueOnce({ code: 'deadline-exceeded' });
+        submit();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(document.getElementById('drill-select').value).toBe('');
+        expect(document.getElementById('practice-form-container').classList.contains('hidden')).toBe(true);
+        expect(document.getElementById('practice-save-error').classList.contains('hidden')).toBe(true);
+        expect(h.showToast).toHaveBeenLastCalledWith(
+            'Practice sync not confirmed. Check History before logging this session again.'
+        );
+    });
     it('rejected acknowledgement is visible without arbitrary service detail', async () => {
         h.setDoc.mockRejectedValueOnce(new Error('synthetic SECRET_SERVICE_DETAIL'));
         submit(); await Promise.resolve(); await Promise.resolve();
