@@ -382,11 +382,13 @@ export function renderCompLeaderboard() {
 
     // 1. Generate Head Row based on dynamic rules
     const trHead = document.createElement('tr');
-    trHead.innerHTML = `<th>Rank</th><th style="cursor:pointer" data-sort="name">Player ↕</th><th style="cursor:pointer; background:#f0fdf4;" data-sort="pts">Pts ↕</th><th style="cursor:pointer" data-sort="rounds">Rds ↕</th>`;
+    trHead.innerHTML = `<th>Rank</th><th style="cursor:pointer" data-sort="name">Player ↕</th><th style="cursor:pointer; background:#f0fdf4; display:table-cell;" data-sort="pts">Pts ↕</th><th style="cursor:pointer" data-sort="rounds">Rds ↕</th>`;
 
+    // On a phone style.css hides columns 3 and 5 of a history table. Here they
+    // hold the points and the first rule, so those cells set their own display.
     // Add columns for every rule
     AppState.currentCompData.rules.forEach(rule => {
-        trHead.innerHTML += `<th style="cursor:pointer" data-sort="${escapeHtml(rule.name)}">${escapeHtml(rule.name)} ↕</th>`;
+        trHead.innerHTML += `<th style="cursor:pointer; display:table-cell;" data-sort="${escapeHtml(rule.name)}">${escapeHtml(rule.name)} ↕</th>`;
     });
     UI.compLeaderboardHead.appendChild(trHead);
 
@@ -443,13 +445,13 @@ export function renderCompLeaderboard() {
         let html = `
             <td>${index + 1}</td>
             <td>${escapeHtml(p.name)}</td>
-            <td style="color:#16a34a; font-weight:bold;">${safeNum(p.totalPoints)}</td>
+            <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(p.totalPoints)}</td>
             <td>${safeNum(p.rounds)}</td>
         `;
 
         // Rule count cols
         AppState.currentCompData.rules.forEach(rule => {
-            html += `<td>${safeNum(p.counts[rule.name] ?? 0)}</td>`;
+            html += `<td style="display:table-cell;">${safeNum(p.counts[rule.name] ?? 0)}</td>`;
         });
 
         tr.innerHTML = html;
@@ -485,9 +487,9 @@ export function renderRecentCompRounds() {
             tr.innerHTML = `
                 <td>${dateStr}</td>
                 <td>${escapeHtml(round.playerName)}</td>
-                <td style="color:#16a34a; font-weight:bold;">${safeNum(round.totalPoints)}</td>
+                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(round.totalPoints)}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
-                <td>
+                <td style="display:table-cell;">
                     ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}
                 </td>
             `;

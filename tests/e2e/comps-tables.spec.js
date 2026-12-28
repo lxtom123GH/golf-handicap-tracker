@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup,
     findDocs, writeDocFields } from './helpers/emulator.js';
 
-test('competition tables keep every value under its own heading', async ({ page }) => {
+test('competition tables show points, rule counts and Delete under the right headings', async ({ page }) => {
     const email = throwawayEmail('comps-tables');
     await seedPreapprovedEmail(email);
     await page.goto('/');
@@ -21,6 +21,16 @@ test('competition tables keep every value under its own heading', async ({ page 
     await expect(page.locator(`#comp-select option[value="${compId}"]`)).toBeAttached();
     await page.locator('#comp-select').selectOption(compId);
 
+    const leader = page.locator('#comp-leaderboard-tbody tr');
+    await expect(leader).toHaveCount(1);
+    const recent = page.locator('#comp-recent-rounds-tbody tr');
     const headings = page.locator('table', { has: page.locator('#comp-recent-rounds-tbody') }).locator('th');
     await expect.soft(headings).toHaveText(['Date', 'Player', 'Points', 'Detail', 'Action']);
+    await expect.soft(page.locator('#comp-leaderboard-head th[data-sort="pts"]')).toBeVisible();
+    await expect.soft(page.locator('#comp-leaderboard-head th[data-sort="Birdies"]')).toBeVisible();
+    await expect.soft(leader.locator('td').nth(2)).toBeVisible();
+    await expect.soft(leader.locator('td').nth(4)).toBeVisible();
+    await expect.soft(recent.locator('td').nth(2)).toBeVisible();
+    await expect.soft(headings.nth(2)).toBeVisible();
+    await expect.soft(recent.locator('.del-comp-round')).toBeVisible();
 });
