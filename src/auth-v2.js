@@ -517,7 +517,7 @@ async function runAuthGate(user) {
                 UI.mainApp.classList.add('hidden');
                 UI.authPending.classList.add('hidden');
                 UI.authOverlay.classList.remove('hidden');
-                UI.authError.textContent = "Couldn't verify your account. Please retry.";
+                UI.authError.textContent = "Couldn't verify your account. Check your connection and reload the page to try again.";
                 UI.authError.classList.remove('hidden');
 
                 const cloak = document.getElementById('app-loading-cloak');
