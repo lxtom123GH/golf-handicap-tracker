@@ -496,7 +496,7 @@ export function renderRecentCompRounds() {
             tr.innerHTML = `
                 <td>${dateStr}</td>
                 <td>${escapeHtml(round.playerName)}</td>
-                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(round.totalPoints)}</td>
+                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(boardPoints(round.totalPoints))}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
                 <td style="display:table-cell;">
                     ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}
