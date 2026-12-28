@@ -51,6 +51,7 @@ async function uploadVideo(file, { angle, note }, onProgress) {
     const uid = auth.currentUser?.uid;
     if (!uid) throw new InputMessage('Sign in, then choose your video again.');
     if (!file.type.startsWith('video/')) throw new InputMessage('That file is not a video. Choose a video file, then try again.');
+    if (file.size === 0) throw new InputMessage('That video is empty. Choose another clip or record it again.');
     if (file.size >= MAX_FILE_BYTES) throw new InputMessage(`Videos are capped at ${formatBytes(MAX_FILE_BYTES)} each — trim the clip first.`);
 
     const { quota, used } = await quotaFor(uid);
@@ -94,18 +95,19 @@ async function deleteVideo(v) {
  * Render a user's video library into a container. Shared by the Practice tab
  * (self, canDelete) and the Coach dashboard (student, read-only).
  */
-export async function renderVideoLibrary(uid, container, { canDelete = false } = {}) {
+export async function renderVideoLibrary(uid, container, { canDelete = false, compare } = {}) {
     if (!container) return;
     container.innerHTML = '<p style="color:var(--text-muted);">Loading swing videos… Please wait.</p>';
     try {
         const q = query(collection(db, 'videos'), where('uid', '==', uid), orderBy('createdAt', 'desc'));
         const snap = await getDocs(q);
-        if (snap.empty) {
+        compare?.populate(snap.docs);
+        const showEmpty = () => {
             container.innerHTML = `<p style="color:var(--text-muted);">${canDelete
                 ? 'No swing videos yet. Choose a video above, then select Upload video.'
                 : 'No swing videos yet. Ask the player to upload one on their Practice tab.'}</p>`;
-            return;
-        }
+        };
+        if (snap.empty) return showEmpty();
         container.innerHTML = '';
         for (const d of snap.docs) {
             const v = { id: d.id, ...d.data() };
@@ -167,6 +169,8 @@ export async function renderVideoLibrary(uid, container, { canDelete = false } =
                 try {
                     await deleteVideo(v);
                     row.remove();
+                    compare?.remove(v.path);
+                    if (!container.childElementCount) showEmpty();
                     refreshQuotaLine();
                     showToast('Video deleted 🗑️');
                 } catch (e) {
@@ -350,21 +354,23 @@ function initCompare() {
     const status = document.getElementById('compare-sync-status');
     let impactA = null, impactB = null;
 
-    async function populateSelects() {
-        const uid = auth.currentUser?.uid;
-        if (!uid) return;
-        const snap = await getDocs(query(collection(db, 'videos'), where('uid', '==', uid), orderBy('createdAt', 'desc')));
-        const options = snap.docs.map(d => {
+    let choicesVersion = 0;
+    let loadedPaths = [];
+    function populate(docs) {
+        choicesVersion++;
+        const options = docs.map(d => {
             const v = d.data();
             const when = v.createdAt?.toDate ? v.createdAt.toDate().toLocaleDateString() : '';
             const label = `${v.angle || 'Video'} · ${when}${v.note ? ' · ' + v.note.slice(0, 20) : ''}`;
             return { path: v.path, label };
         });
         for (const sel of [selA, selB]) {
+            const selected = sel.value;
             sel.innerHTML = '<option value="">-- pick a video --</option>';
             options.forEach(o => {
                 const opt = document.createElement('option');
                 opt.value = o.path;
+                opt.selected = selected === o.path;
                 opt.textContent = o.label; // textContent: note is user input
                 sel.appendChild(opt);
             });
@@ -373,7 +379,11 @@ function initCompare() {
     // Refresh choices whenever the Practice tab opens (cheap, reuses the query).
     window.addEventListener('stateChange', (e) => {
         if (e.detail.property === 'activeTab' && e.detail.newValue === 'tab-practice' && auth.currentUser) {
-            populateSelects().catch(() => {});
+            const version = ++choicesVersion;
+            const uid = auth.currentUser.uid;
+            getDocs(query(collection(db, 'videos'), where('uid', '==', uid), orderBy('createdAt', 'desc')))
+                .then(snap => { if (version === choicesVersion) populate(snap.docs); })
+                .catch(() => {});
         }
     });
 
@@ -387,6 +397,7 @@ function initCompare() {
             const urls = await Promise.all([a, b].map(path => getDownloadURL(storageRef(storage, path))));
             if (!current()) return;
             [vidA.src, vidB.src] = urls;
+            loadedPaths = [a, b];
             impactA = impactB = null;
             document.getElementById('impact-a-label').textContent = '';
             document.getElementById('impact-b-label').textContent = '';
@@ -433,6 +444,25 @@ function initCompare() {
         const rate = vidA.playbackRate === 0.25 ? 1 : 0.25;
         vidA.playbackRate = rate; vidB.playbackRate = rate;
     });
+
+    function remove(path) {
+        choicesVersion++;
+        for (const sel of [selA, selB]) {
+            for (const option of [...sel.options]) {
+                if (option.value === path) option.remove();
+            }
+        }
+        // The pickers may have changed since the displayed pair was loaded.
+        if (!loadedPaths.includes(path)) return;
+        loadedPaths = [];
+        stage.classList.add('hidden');
+        for (const video of [vidA, vidB]) {
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+        }
+    }
+    return { populate, remove };
 }
 
 /** Bind the Practice-tab card. Bootstrap-called. */
@@ -443,7 +473,7 @@ export function initVideos() {
     const status = document.getElementById('video-upload-status');
     if (!input || !btn || !list) return;
 
-    initCompare();
+    const libraryOptions = { canDelete: true, compare: initCompare() };
 
     btn.addEventListener('click', async () => {
         const file = input.files && input.files[0];
@@ -460,7 +490,7 @@ export function initVideos() {
             const noteEl = document.getElementById('video-note-input');
             if (noteEl) noteEl.value = '';
             showToast('Video uploaded 🎥');
-            renderVideoLibrary(auth.currentUser.uid, list, { canDelete: true });
+            renderVideoLibrary(auth.currentUser.uid, list, libraryOptions);
             refreshQuotaLine();
         } catch (e) {
             console.error('[Videos] upload failed:', e);
@@ -476,7 +506,7 @@ export function initVideos() {
         if (e.detail.property === 'activeTab' && e.detail.newValue === 'tab-practice'
             && !loaded && auth.currentUser) {
             loaded = true;
-            renderVideoLibrary(auth.currentUser.uid, list, { canDelete: true });
+            renderVideoLibrary(auth.currentUser.uid, list, libraryOptions);
             refreshQuotaLine();
         }
     });

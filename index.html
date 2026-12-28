@@ -428,7 +428,7 @@
                     <div class="form-row">
                         <div class="form-group flex-2">
                             <label for="drill-select">Select Drill Template</label>
-                            <select id="drill-select">
+                            <select id="drill-select" form="form-log-practice" required>
 
                                 <option value="inside_30">Inside 30</option>
                                 <option value="putting_9_holes">Putting (9 Holes)</option>
@@ -467,6 +467,7 @@
                                 <span id="drill-live-total"
                                     style="font-size: 1.25rem; font-weight: 800; color: var(--primary-color);">0</span>
                             </div>
+                            <p id="practice-save-error" class="hidden" role="alert">Practice session not saved. Your counts are still here. Ask an admin to check your access before retrying.</p>
                             <button type="submit" id="btn-save-practice" class="btn btn-primary"
                                 style="width: 100%; margin-top: 15px;">Save Practice Session</button>
                         </form>
