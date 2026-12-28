@@ -275,8 +275,9 @@ export function setActiveCompetition(compId) {
 
     const sp = startingPoints || {};
     const parts = [];
-    if (sp.round?.enabled) parts.push(`+${sp.round.value||0}/round`);
-    if (sp.hole?.enabled)  parts.push(`+${sp.hole.value||0}/hole`);
+    const signed = value => `${value < 0 ? '' : '+'}${value || 0}`; // a negative brings its own sign
+    if (sp.round?.enabled) parts.push(`${signed(sp.round.value)}/round`);
+    if (sp.hole?.enabled)  parts.push(`${signed(sp.hole.value)}/hole`);
     const spEl = document.getElementById('active-comp-sp-summary');
     if (spEl) spEl.textContent = parts.length ? `Starting points: ${parts.join(' · ')}` : '';
 
@@ -495,7 +496,7 @@ export function renderRecentCompRounds() {
             tr.innerHTML = `
                 <td>${dateStr}</td>
                 <td>${escapeHtml(round.playerName)}</td>
-                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(round.totalPoints)}</td>
+                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(boardPoints(round.totalPoints))}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
                 <td style="display:table-cell;">
                     ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}

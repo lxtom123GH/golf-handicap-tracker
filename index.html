@@ -2612,8 +2612,9 @@
                         </div>
                     </section>
 
-                    <!-- Shot Dispersion Panel -->
-                    <section class="card two-span">
+                    <!-- Shot Dispersion Panel. On a phone this grid's two columns outgrow the
+                         screen, so cap the card at the screen less the 5px page margins. -->
+                    <section class="card two-span" style="max-width:calc(100vw - 10px);">
                         <h3>Detailed Shot Dispersion</h3>
                         <p class="section-desc">Analysis of tendencies across all tracked shots.</p>
                         <div id="coach-shot-dispersion"
