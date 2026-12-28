@@ -1965,6 +1965,10 @@ function renderRoundSaveStatus(save) {
     } else if (save.refusals.length) {
         detail += ' Your card is backed up on this device.';
     }
+    // The milestones say "on your record": true only once every write is confirmed.
+    const milestones = document.getElementById('locker-milestones');
+    const confirmed = !save.pending && !save.refusals.length;
+    milestones?.classList.toggle('hidden', !confirmed || !milestones.childElementCount);
     const msg = document.getElementById('locker-room-msg');
     const warning = document.getElementById('locker-room-err');
     if (msg) msg.textContent = heading;
