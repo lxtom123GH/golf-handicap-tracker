@@ -135,9 +135,13 @@ export function initPractice() {
     // The player's day, not the UTC one (F-7): valueAsDate converts via UTC, so
     // a drill logged before 10am AEST was dated a day early.
     if (dateInput) dateInput.value = localToday();
+    const saveError = document.getElementById('practice-save-error');
+    let lastSubmission = null;
 
     if (UI.practiceSelect) {
         UI.practiceSelect.addEventListener('change', (e) => {
+            lastSubmission = null;
+            saveError?.classList.add('hidden');
             const drillId = e.target.value;
             if (!drillId) {
                 UI.logPracticeContainer.classList.add('hidden');
@@ -203,6 +207,8 @@ export function initPractice() {
                 // a duplicate drill.
                 const ref = doc(collection(db, "practice_rounds"));
                 const savingUid = AppState.currentUser.uid;
+                const submittedDate = dateInput?.value;
+                lastSubmission = ref;
                 setDoc(ref, {
                     uid: AppState.currentUser.uid,
                     playerName: safePlayerName,
@@ -216,6 +222,17 @@ export function initPractice() {
                 }).catch(err => {
                     console.error("Cloud Save Fail (practice):", err);
                     if (AppState.currentUser?.uid === savingUid) {
+                        // Only a definite refusal is safe to retry. Never replace a
+                        // newer draft or put the old counts against a different day.
+                        if (err?.code === 'permission-denied' && lastSubmission === ref
+                            && !UI.practiceSelect.value && dateInput?.value === submittedDate) {
+                            UI.practiceSelect.value = drillId;
+                            currentDrillDefinition = DRILL_TEMPLATES[drillId];
+                            generatePracticeForm(dataPayload);
+                            UI.logPracticeContainer.classList.remove('hidden');
+                            saveError?.classList.remove('hidden');
+                            return;
+                        }
                         showToast("Practice sync not confirmed. Check History before logging this session again.");
                     }
                 });
@@ -225,6 +242,7 @@ export function initPractice() {
                 showToast("Practice save requested — sync not confirmed yet. Check History before entering it again.");
 
                 // Reset form
+                saveError?.classList.add('hidden');
                 UI.logPracticeForm.reset();
                 UI.logPracticeContainer.classList.add('hidden');
                 UI.practiceSelect.value = "";
@@ -313,7 +331,7 @@ function populatePracticeSelect() {
     }
 }
 
-function generatePracticeForm() {
+function generatePracticeForm(counts = {}) {
     const dynamicBody = document.getElementById('practice-dynamic-inputs');
     if (!dynamicBody || !currentDrillDefinition) return;
 
@@ -342,7 +360,7 @@ function generatePracticeForm() {
         // E37: every count starts at its template default (0 when the
         // template has none), so the golfer only touches the counts that
         // weren't zero instead of typing "0" into "Missed (0 pts)".
-        input.value = String(inputDef.default ?? 0);
+        input.value = String(counts[inputDef.id] ?? inputDef.default ?? 0);
         // iOS undoes a select() made inside the focus tap; defer it a tick.
         input.addEventListener('focus', () => setTimeout(() => input.select(), 0));
         input.setAttribute('inputmode', 'numeric');
