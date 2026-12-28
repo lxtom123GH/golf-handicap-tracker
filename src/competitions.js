@@ -373,10 +373,6 @@ function listenToCompRounds(compId) {
     });
 }
 
-// Adding decimals leaves a trace (0.5 + 0.1 is not quite 0.6000000000000001).
-// Ten places drops it and still keeps apart rules worth 1 and 1.0000004.
-const boardPoints = total => Number(Number(total).toFixed(10));
-
 // Complex Leaderboard Aggregation Math
 // Exported for the BL-4.17 xss unit tests (jsdom drives them directly).
 export function renderCompLeaderboard() {
@@ -418,8 +414,7 @@ export function renderCompLeaderboard() {
         }
     });
 
-    // Round once, here, so sorting, ranking and the Pts column all agree.
-    let leaderboard = Object.values(agg).map(p => ({ ...p, totalPoints: boardPoints(p.totalPoints) }));
+    let leaderboard = Object.values(agg);
 
     // Fallback sorting logic reading from UI state if available
     const sortField = window.currentCompSortField || "pts";
@@ -496,7 +491,7 @@ export function renderRecentCompRounds() {
             tr.innerHTML = `
                 <td>${dateStr}</td>
                 <td>${escapeHtml(round.playerName)}</td>
-                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(boardPoints(round.totalPoints))}</td>
+                <td style="color:#16a34a; font-weight:bold; display:table-cell;">${safeNum(round.totalPoints)}</td>
                 <td style="font-size: 0.8rem; color:#64748b;">${breakdown}</td>
                 <td style="display:table-cell;">
                     ${(uidMatches && AppState.currentUser.uid === round.uid || window.currentUserIsAdmin) ? `<button class="btn btn-danger btn-sm del-comp-round" aria-label="Delete Competition Round" data-id="${escapeHtml(round.id)}">X</button>` : ''}
