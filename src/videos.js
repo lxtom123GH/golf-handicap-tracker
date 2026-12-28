@@ -51,6 +51,7 @@ async function uploadVideo(file, { angle, note }, onProgress) {
     const uid = auth.currentUser?.uid;
     if (!uid) throw new InputMessage('Sign in, then choose your video again.');
     if (!file.type.startsWith('video/')) throw new InputMessage('That file is not a video. Choose a video file, then try again.');
+    if (file.size === 0) throw new InputMessage('That video is empty. Choose another clip or record it again.');
     if (file.size >= MAX_FILE_BYTES) throw new InputMessage(`Videos are capped at ${formatBytes(MAX_FILE_BYTES)} each — trim the clip first.`);
 
     const { quota, used } = await quotaFor(uid);
