@@ -374,8 +374,8 @@ function listenToCompRounds(compId) {
 }
 
 // Adding decimals leaves a trace (0.5 + 0.1 is not quite 0.6000000000000001).
-// Six places drops it without merging points anyone could tell apart.
-const boardPoints = total => Number(Number(total).toFixed(6));
+// Ten places drops it and still keeps apart rules worth 1 and 1.0000004.
+const boardPoints = total => Number(Number(total).toFixed(10));
 
 // Complex Leaderboard Aggregation Math
 // Exported for the BL-4.17 xss unit tests (jsdom drives them directly).

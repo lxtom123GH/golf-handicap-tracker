@@ -361,7 +361,7 @@ function initCompare() {
         const options = docs.map(d => {
             const v = d.data();
             const when = v.createdAt?.toDate ? v.createdAt.toDate().toLocaleDateString() : '';
-            const label = `${v.angle || 'Video'} · ${when}${v.note ? ' · ' + v.note.slice(0, 20) : ''}`;
+            const label = `${v.angle || 'Video'} · ${when}${v.note ? ' · ' + String(v.note).slice(0, 20) : ''}`;
             return { path: v.path, label };
         });
         for (const sel of [selA, selB]) {

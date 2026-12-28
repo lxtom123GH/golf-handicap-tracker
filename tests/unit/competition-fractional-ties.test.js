@@ -30,3 +30,10 @@ it.each([[false, ['Bob', 'Ann', 'Cat']], [true, ['Cat', 'Bob', 'Ann']]])(
         // Display only: the stored scores keep every digit they were saved with.
         expect(AppState.currentCompRounds.map(r => r.totalPoints)).toEqual(rounds.map(r => r[2]));
     });
+
+it('keeps apart totals that really differ, and shows sums that cancel as 0', () => {
+    AppState.currentCompRounds = [['a', 'Ann', 1], ['b', 'Ben', 1.0000004], ['c', 'Cat', 0.1 + 0.2 - 0.3]]
+        .map(([uid, playerName, totalPoints]) => ({ uid, playerName, totalPoints }));
+    renderCompLeaderboard();
+    expect(board()).toEqual([['1', 'Ben', '1.0000004'], ['2', 'Ann', '1'], ['3', 'Cat', '0']]);
+});

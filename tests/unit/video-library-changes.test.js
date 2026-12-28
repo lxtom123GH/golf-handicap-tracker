@@ -69,3 +69,18 @@ it('keeps Compare and the empty message in sync with uploads and deletes on the 
     }
     expect(el('video-library').textContent).toContain('No swing videos yet');
 });
+
+it('lists every clip when a stored note is a number', async () => {
+    clips.clear();
+    clips.set('text', { note: 'front', path: 'videos/player/1.mp4' });
+    clips.set('number', { note: 7, path: 'videos/player/2.mp4' });
+    const markup = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+    document.body.replaceChildren(markup.getElementById('video-section'));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({});
+    initVideos();
+    window.dispatchEvent(new CustomEvent('stateChange', {
+        detail: { property: 'activeTab', newValue: 'tab-practice' }
+    }));
+    await vi.waitFor(() => expect(document.querySelectorAll('.vid-delete')).toHaveLength(2));
+    expect([...el('compare-select-a').options].at(-1).textContent).toContain('7');
+});
