@@ -44,9 +44,11 @@ test('every rule stepper of a two-rule competition is on screen and can be tappe
             return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
         }), `${rule} count has room to show`).toBeGreaterThanOrEqual(20);
     }
+    // The desktop project has no touch screen, so it clicks.
+    const press = info.project.use.hasTouch ? 'tap' : 'click';
     for (const [i, taps] of [2, 3].entries()) {
-        for (let n = 0; n < taps; n++) await form.locator('.stepper-plus').nth(i).tap({ timeout: 5_000 });
-        await form.locator('.stepper-minus').nth(i).tap({ timeout: 5_000 });
+        for (let n = 0; n < taps; n++) await form.locator('.stepper-plus').nth(i)[press]({ timeout: 5_000 });
+        await form.locator('.stepper-minus').nth(i)[press]({ timeout: 5_000 });
         await expect(form.locator('.dynamic-rule-input').nth(i)).toHaveValue(String(taps - 1));
     }
 });

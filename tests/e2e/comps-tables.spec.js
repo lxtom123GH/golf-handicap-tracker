@@ -59,7 +59,8 @@ test('competition tables show points, rule counts and Delete under the right hea
     expect.soft(inView, 'Delete can be scrolled fully into view').toBe(true);
     const asked = [];
     page.on('dialog', dialog => { asked.push(dialog.message()); return dialog.accept(); });
-    await del.tap({ timeout: 5_000 });
+    // The desktop project has no touch screen, so it clicks.
+    await del[info.project.use.hasTouch ? 'tap' : 'click']({ timeout: 5_000 });
     await expect(recent).toHaveCount(0);
     expect(asked).toEqual(['Delete this competition round?']);
     await expect.poll(async () => (await findDocs('comp_rounds', 'compId', compId)).length).toBe(0);

@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { registerAndVerifySignup, seedPreapprovedEmail, throwawayEmail } from './helpers/emulator.js';
+
+// firebase.ci.json starts the emulator without firestore.rules, so there the
+// guest's empty card is accepted and only the pending half can be checked.
+// scripts/run-e2e-isolated.mjs loads the rules and checks the refusal too.
+const rulesLoaded = Boolean(JSON.parse(readFileSync(process.env.EMU_CONFIG || 'firebase.json', 'utf8')).firestore?.rules);
 
 test('landscape Locker Room header stays neutral while offline and after a guest save is refused', async ({ page }) => {
     test.setTimeout(120_000);
@@ -41,6 +47,8 @@ test('landscape Locker Room header stays neutral while offline and after a guest
     await expect(detail).toContainText('Cloud sync is pending');
     await expect(subtitle).toBeVisible();
     const pending = await subtitle.innerText();
+    expect(pending).toBe('Round finished');
+    if (!rulesLoaded) return;
 
     await page.context().setOffline(false);
     await expect(heading).toHaveText('Round NOT saved to the cloud', { timeout: 30_000 });
