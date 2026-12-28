@@ -87,15 +87,20 @@ function renderShotPatterns(uid, dispEl) {
         // unknown, not a zero: each pattern is out of the shots that did.
         const recorded = counts => Object.values(counts).reduce((a, b) => a + b, 0);
         const getPct = (val, total) => total > 0 ? Math.round((val / total) * 100) : 0;
+        const shotCount = n => `${n} ${n === 1 ? 'shot' : 'shots'}`;
+        // No shot recorded it: there is no percentage to show, not even 0%.
+        const rowsOrNoData = (counts, row) => recorded(counts) > 0
+            ? Object.entries(counts).map(row).join('')
+            : '<p style="color:#64748b; font-size:0.9rem; margin:0;">Not recorded for these shots.</p>';
 
         // Coach idea #1: routine adherence vs outcome, over the SAME filter.
         const routine = computeRoutineImpact(shots);
 
         dispEl.innerHTML = filterBar + `
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Start Line (${recorded(stats.direction)} shots)</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Start Line (${shotCount(recorded(stats.direction))})</h4>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${Object.entries(stats.direction).map(([k, v]) => `
+                    ${rowsOrNoData(stats.direction, ([k, v]) => `
                         <div style="font-size:0.9rem;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                                 <span>${k}</span><span>${getPct(v, recorded(stats.direction))}%</span>
@@ -104,13 +109,13 @@ function renderShotPatterns(uid, dispEl) {
                                 <div style="width:${getPct(v, recorded(stats.direction))}%; height:100%; background:${k === 'Straight' ? '#10b981' : '#f59e0b'};"></div>
                             </div>
                         </div>
-                    `).join('')}
+                    `)}
                 </div>
             </div>
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Trajectory (${recorded(stats.trajectory)} shots)</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Trajectory (${shotCount(recorded(stats.trajectory))})</h4>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${Object.entries(stats.trajectory).map(([k, v]) => `
+                    ${rowsOrNoData(stats.trajectory, ([k, v]) => `
                         <div style="font-size:0.9rem;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                                 <span>${k}</span><span>${getPct(v, recorded(stats.trajectory))}%</span>
@@ -119,13 +124,13 @@ function renderShotPatterns(uid, dispEl) {
                                 <div style="width:${getPct(v, recorded(stats.trajectory))}%; height:100%; background:#3867d6;"></div>
                             </div>
                         </div>
-                    `).join('')}
+                    `)}
                 </div>
             </div>
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Shot Shape (${recorded(stats.shape)} shots)</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Shot Shape (${shotCount(recorded(stats.shape))})</h4>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${Object.entries(stats.shape).map(([k, v]) => `
+                    ${rowsOrNoData(stats.shape, ([k, v]) => `
                         <div style="font-size:0.9rem;">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                                 <span>${k}</span><span>${getPct(v, recorded(stats.shape))}%</span>
@@ -134,12 +139,12 @@ function renderShotPatterns(uid, dispEl) {
                                 <div style="width:${getPct(v, recorded(stats.shape))}%; height:100%; background:${k === 'Straight' ? '#10b981' : '#8b5cf6'};"></div>
                             </div>
                         </div>
-                    `).join('')}
+                    `)}
                 </div>
             </div>
             ${stats.missTotal > 0 ? `
             <div class="stat-group">
-                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Result vs Target (${stats.missTotal} shots)</h4>
+                <h4 style="font-size:0.85rem; color:#64748b; margin-bottom:10px; text-transform:uppercase;">Result vs Target (${shotCount(stats.missTotal)})</h4>
                 <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; text-align:center;">
                     ${Object.entries(stats.miss).map(([k, v]) => {
                         const pct = getPct(v, stats.missTotal);
