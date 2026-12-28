@@ -35,7 +35,7 @@ import { isGuestId } from './guests.js';
 import { fr, trackWrite } from './diagnostics/recorder.js';
 import { proposeRound } from './pending-rounds.js';
 import { localToday } from './dates.js';
-import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints } from './finish-holes.js';
+import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints, unscoredHoles } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
 import { holeOrder, holePosition, nextHole, previousHole, physicalHoleNumber } from './round-hole-order.js';
 
@@ -578,21 +578,95 @@ export function loadHole() {
     }
 }
 
+/** Short on-screen reason a card has no points or adjusted score, or '' when it has. */
+function grossOnlyText(strokeIndex, dailyHandicap) {
+    if (!scoringUnavailableReason(strokeIndex, dailyHandicap)) return '';
+    return strokeIndex ? 'Gross only: no Daily Handicap.' : 'Gross only: this tee has no stroke index.';
+}
+
+/** Whose card Finish sums up: yours, or the first card if you sat out (as on the live cards). */
+function primaryPlayer() {
+    const groups = AppState.liveRoundGroups || [];
+    return groups.find(x => x.uid === AppState.currentUser?.uid) || groups[0];
+}
+
+/** Name the golfer on Finish when the summary is not the signed-in player's own. */
+function showSummaryOwner(summary, player) {
+    const name = player && player.uid !== AppState.currentUser?.uid ? (player.name || 'your playing partner') : '';
+    let note = summary?.querySelector('.sum-player-note');
+    if (summary && !note && name) {
+        note = document.createElement('p');
+        note.className = 'sum-player-note';
+        note.style.cssText = 'margin:0 0 10px; font-weight:700; color:#1e3c72; text-align:center; overflow-wrap:anywhere;';
+        summary.querySelector('.oc-finish-head')?.after(note);
+    }
+    if (!note) return;
+    note.textContent = name ? `Summary for ${name}` : '';
+    note.classList.toggle('hidden', !name);
+}
+
+/** One neutral line per card with a hole that has no score. Never blocks Finish or changes the choice. */
+function renderUnscoredHoles() {
+    const box = document.getElementById('oc-finish-unscored');
+    if (!box) return;
+    const choice = Number(document.getElementById('oc-finish-holes')?.value) || 18;
+    const roundHoles = AppState.currentRoundHoles || (AppState.currentHole > 9 ? 18 : 9);
+    const lines = [];
+    for (const p of AppState.liveRoundGroups || []) {
+        const mine = p.uid === AppState.currentUser?.uid;
+        const count = scoredHoles(p.scores).length;
+        // The hole count Save uses: a partner who played on past nine is saved as an 18.
+        const chosen = choice === 9 && count > 9 && !mine ? 18 : choice;
+        const holes = unscoredHoles(p.scores, { roundHoles, startHole: AppState.currentRoundStartHole || 1, chosen });
+        if (holes && !holes.length) continue;
+        const labels = (holes || []).map(h => liveHoleNumber(h));
+        const last = labels.pop();
+        const text = !count ? 'no scores entered.'
+            : !holes ? 'some holes have no score.'
+                : labels.length ? `no score for holes ${labels.join(', ')} and ${last}.` : `no score for hole ${last}.`;
+        lines.push(mine ? text[0].toUpperCase() + text.slice(1) : `${p.name || 'Your playing partner'}: ${text}`);
+    }
+    // Nobody is invited to save a card on which a player has no scores at all.
+    const blankCard = (AppState.liveRoundGroups || []).some(p => !scoredHoles(p.scores).length);
+    if (lines.length && !blankCard) lines.push('Go back to add a score, or save as it is.');
+    // textContent, never markup: a player name is typed by a golfer.
+    box.replaceChildren(...lines.map(line => {
+        const row = document.createElement('div');
+        row.textContent = line;
+        return row;
+    }));
+    box.classList.toggle('hidden', !lines.length);
+}
+
 export function openFinishModal() {
     const modal = document.getElementById('oc-finish-modal');
     if (!modal) return;
     closeMoreSheet();
 
-    // Aggregate stats for current user
+    // Aggregate stats for the player this summary is about
+    const me = primaryPlayer();
     const stats = recalculateReviewStats();
 
     // Update summary card
     if (UI.sumTotalShots) UI.sumTotalShots.textContent = stats.shots;
-    if (UI.sumTotalPoints) UI.sumTotalPoints.textContent = stats.points;
+    if (UI.sumTotalPoints) UI.sumTotalPoints.textContent = stats.grossOnly ? '—' : stats.points;
+    const summary = document.getElementById('oc-review-summary-container');
+    showSummaryOwner(summary, me);
+    let pointsNote = summary?.querySelector('.sum-points-note');
+    if (summary && !pointsNote && stats.grossOnly) {
+        pointsNote = document.createElement('p');
+        pointsNote.className = 'sum-points-note';
+        pointsNote.style.cssText = 'margin:0 0 10px; font-size:0.85rem; color:#475569; text-align:center;';
+        summary.appendChild(pointsNote);
+    }
+    if (pointsNote) {
+        pointsNote.textContent = stats.grossOnly || '';
+        pointsNote.classList.toggle('hidden', !stats.grossOnly);
+    }
     if (UI.sumTotalPutts) UI.sumTotalPutts.textContent = stats.putts;
     if (UI.sumTotalFir) UI.sumTotalFir.textContent = stats.fir;
     if (UI.sumTotalGir) UI.sumTotalGir.textContent = stats.gir;
-    if (UI.sumTotalPen) UI.sumTotalPen.textContent = stats.penalties;
+    if (UI.sumTotalPen) void showRoundPenalties(UI.sumTotalPen);
 
     modal.classList.remove('hidden');
     // Simplify C20: default to the holes actually scored (9 when nobody has a
@@ -600,8 +674,6 @@ export function openFinishModal() {
     // dropdown stays visible and editable: it is the WHS checkpoint.
     const holesSel = document.getElementById('oc-finish-holes');
     const roundHoles = AppState.currentRoundHoles || (AppState.currentHole > 9 ? 18 : 9);
-    const groups = AppState.liveRoundGroups || [];
-    const me = groups.find(x => x.uid === AppState.currentUser?.uid) || groups[0];
     holesSel.value = String(defaultHolesPlayed(me ? [me] : [], roundHoles));
     const syncHolesWarning = () => {
         const warn = document.getElementById('oc-finish-holes-warn');
@@ -620,8 +692,10 @@ export function openFinishModal() {
         warn.textContent = text;
         warn.classList.toggle('hidden', !text);
     };
-    holesSel.onchange = syncHolesWarning;
+    finishChoiceRound = null;
+    holesSel.onchange = () => { finishChoiceRound = AppState.activeRoundId; syncHolesWarning(); renderUnscoredHoles(); };
     syncHolesWarning();
+    renderUnscoredHoles();
 
     // v6.7.0 Locker Room Actions
     const btnPostHome = document.getElementById('btn-post-home');
@@ -647,13 +721,38 @@ export function openFinishModal() {
     modal.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
+/** Penalty strokes, not penalty shots: the fairway-drop local rule costs two. */
+function penaltyStrokes(shots) {
+    return shots.reduce((total, s) => total
+        + (!s.penalty || s.planned ? 0 : s.penalty === 'Local Rule (Fairway Drop)' ? 2 : 1), 0);
+}
+
+let penaltyRead = 0;
+/** Show the whole round's penalties. A dash means not known: loading, unreadable, or a card whose shots nobody logs. */
+async function showRoundPenalties(el) {
+    const read = ++penaltyRead;
+    const uid = AppState.currentUser?.uid, roundId = AppState.activeRoundId;
+    el.textContent = '—';
+    if (!uid || !roundId || !AppState.liveRoundGroups.some(p => p.uid === uid)) return;
+    try {
+        const snap = await getDocs(query(collection(db, "shots"), where("roundId", "==", roundId), where("uid", "==", uid)));
+        const shots = [];
+        snap.forEach(d => shots.push(d.data()));
+        // A later opening, round or account owns the figure now.
+        if (read === penaltyRead && AppState.activeRoundId === roundId && AppState.currentUser?.uid === uid) {
+            el.textContent = penaltyStrokes(shots);
+        }
+    } catch (e) { console.warn('[Finish] penalties unavailable:', e); }
+}
+
 /**
- * Aggregates live statistics (shots, points, putts, FIR, GIR) for the current player's round review.
+ * Aggregates live statistics (shots, points, putts, FIR, GIR) for the primary player's round review.
  * Called immediately prior to displaying the end-of-round summary.
- * @returns {Object} An object containing aggregated statistics: { shots, points, putts, fir, gir, penalties }
+ * @returns {Object} An object containing aggregated statistics: { shots, points, grossOnly, putts, fir, gir }
+ *   grossOnly is the reason points cannot be worked out, or ''.
  */
 function recalculateReviewStats() {
-    const p = AppState.liveRoundGroups.find(x => x.uid === AppState.currentUser?.uid);
+    const p = primaryPlayer();
     if (!p) return { shots: 0, points: 0, putts: 0, fir: 0, gir: 0, penalties: 0 };
 
     let totalShots = 0;
@@ -661,7 +760,6 @@ function recalculateReviewStats() {
     let totalPutts = 0;
     let totalFIR = 0;
     let totalGIR = 0;
-    let totalPen = 0;
 
     const courseName = AppState.currentRoundCourseName;
     // The tee <select> resets on reload; the round's own tee does not.
@@ -692,21 +790,15 @@ function recalculateReviewStats() {
             if (fairwayHit(p.simpleStats[h], hPar)) totalFIR++; // C25: par 4/5 only
             if (girOf({ par: hPar, gross: score, putts: p.simpleStats[h].putts, stored: p.simpleStats[h].gir })) totalGIR++;
         }
-
-        // Penalties (Search in shots if available)
-        const holeShots = AppState.currentHoleShots.filter(s => s.hole === h);
-        holeShots.forEach(s => {
-            if (s.penalty) totalPen++; // Basic count, though some penalties are +2
-        });
     }
 
     return {
         shots: totalShots,
         points: totalPoints,
+        grossOnly: grossOnlyText(si, p.dailyHandicap),
         putts: totalPutts,
         fir: totalFIR,
-        gir: totalGIR,
-        penalties: totalPen
+        gir: totalGIR
     };
 }
 
@@ -848,6 +940,7 @@ export function saveHoleEdits() {
 
     UI.ocHoleEditorModal.classList.add('hidden');
     renderDetailedReview(); // Refresh table
+    renderUnscoredHoles();
     loadHole(); // Sync hub if needed
 }
 
@@ -2448,7 +2541,7 @@ export async function runStatAnalysis() {
 
     // 2. Shot-level analytics (Penalties, Mental Score, Shape)
     let penaltyTotal = 0;
-    const sq = query(collection(db, "shots"), where("roundId", "==", AppState.activeRoundId));
+    const sq = query(collection(db, "shots"), where("roundId", "==", AppState.activeRoundId), where("uid", "==", p.uid));
     const snap = await getDocs(sq);
     const shapeCounts = {};
     const myShots = [];
@@ -2462,11 +2555,7 @@ export async function runStatAnalysis() {
     });
     const puttDiag = computePuttDiagnostics(myShots);
 
-    Object.keys(simpleStats).forEach(holeNum => {
-        const hStats = simpleStats[holeNum];
-        if (!hStats) return;
-        if (hStats.penalties && hStats.penalties > 0) penaltyTotal += hStats.penalties;
-    });
+    penaltyTotal = penaltyStrokes(myShots);
 
     let dominantShape = null;
     let maxShapeCount = 0;
@@ -2668,6 +2757,38 @@ function bindPenaltyModal() {
 /* MOVED TO MODULE: showToast */
 
 
+/** The round whose Finish length the golfer picked themselves; opening Finish resets it to the default. */
+let finishChoiceRound = null;
+
+/** The 9/18 choice Review follows: Finish's while it is open or once changed, else the round's own length. */
+function reviewHolesChoice(roundHoles) {
+    const finishOpen = document.getElementById('oc-finish-modal')?.classList.contains('hidden') === false;
+    const changed = finishChoiceRound !== null && finishChoiceRound === AppState.activeRoundId;
+    return ((finishOpen || changed) && Number(document.getElementById('oc-finish-holes')?.value)) || roundHoles;
+}
+
+/**
+ * The adjusted score Save would store for this card and the hole count it is for, or null when
+ * that is not known yet. Save treats a partner with more than nine scores as an 18 whichever is
+ * chosen; any other part-played card depends on the choice. Same sums as saveRoundToDatabase,
+ * which stores the gross when the tee has no stroke index for the length chosen.
+ */
+function reviewAdjustedGross(p, teeData, par, roundHoles) {
+    const played = scoredHoles(p.scores);
+    const partnerEighteen = roundHoles === 18 && played.length > 9 && p.uid !== AppState.currentUser?.uid;
+    if (played.length !== roundHoles && !partnerEighteen) return null;
+    const holes = partnerEighteen ? 18 : reviewHolesChoice(roundHoles);
+    const strokeIndex = getStrokeIndex(teeData, holes);
+    if (scoringUnavailableReason(strokeIndex, p.dailyHandicap)) {
+        return { ags: played.reduce((total, h) => total + p.scores[h], 0), holes };
+    }
+    const points = played.reduce((total, h) => total + calculateHoleStableford(p.scores[h],
+        AppState.currentCoursePars[h - 1] || 4, strokeIndex[h - 1], p.dailyHandicap, p.dailyHandicapHoles || holes), 0);
+    const ags = convertStablefordToAGS(points + unplayedNetParPoints(holes, played.length),
+        p.dailyHandicap, parForHolesPlayed(par, holes, played), holes);
+    return Number.isFinite(ags) ? { ags, holes } : null;
+}
+
 export function bindReviewModal() {
     if (UI.btnOcReviewRound) {
         UI.btnOcReviewRound.addEventListener('click', async () => {
@@ -2679,13 +2800,12 @@ export function bindReviewModal() {
             const courseName = AppState.currentRoundCourseName;
             const teeName = AppState.currentRoundTee || UI.ocTeeSelect.value;
             const teeData = COURSE_DATA[courseName]?.[teeName] || {};
-            const manualPar = document.getElementById('oc-stat-par');
-            const par = manualPar ? parseFloat(manualPar.value) : (teeData.par || 72);
+            // The round's own par: the setup form is blank after a reload.
+            const par = AppState.currentRoundRatings?.par || resolveRoundRatings(courseName, teeName).par;
 
-            const shotsQuery = query(
-                collection(db, "shots"),
-                where("roundId", "==", AppState.activeRoundId)
-            );
+            // Only the signed-in golfer's own shots, whatever their role.
+            const shotsQuery = query(collection(db, "shots"), where("roundId", "==", AppState.activeRoundId),
+                where("uid", "==", auth.currentUser?.uid || AppState.currentUser?.uid || ''));
 
             // Fetch and organize shots
             let allRoundShots = [];
@@ -2704,6 +2824,7 @@ export function bindReviewModal() {
                 const pShots = allRoundShots.filter(s => s.uid === p.uid);
 
                 const reviewHoles = AppState.currentRoundHoles || 9;
+                const grossOnly = grossOnlyText(getStrokeIndex(teeData, reviewHoles), p.dailyHandicap);
                 for (let h = 1; h <= reviewHoles; h++) {
                     const gross = p.scores[h] || 0;
                     totalGross += gross;
@@ -2731,7 +2852,10 @@ export function bindReviewModal() {
                         </tr>`);
                 }
 
-                const ags = convertStablefordToAGS(totalStableford, p.dailyHandicap, par, reviewHoles);
+                const saved = grossOnly ? null : reviewAdjustedGross(p, teeData, par, reviewHoles);
+                // firestore.rules refuses an adjusted score outside 1 to 200, so never show one.
+                const refused = !!saved && !(saved.ags >= 1 && saved.ags <= 200);
+                const adjusted = refused ? null : saved;
 
                 const playerCard = document.createElement('div');
                 playerCard.className = 'card';
@@ -2748,9 +2872,9 @@ export function bindReviewModal() {
                 }
 
                 playerCard.innerHTML = `
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                        <strong style="font-size:1.15rem; color:var(--primary-color);">${escapeHtml(p.name)}</strong>
-                        <span style="font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${safeNum(p.dailyHandicap, '--')}</span>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                        <strong style="min-width:0; overflow-wrap:anywhere; font-size:1.15rem; color:var(--primary-color);">${escapeHtml(p.name)}</strong>
+                        <span style="flex-shrink:0; font-size:0.85rem; background:#f1f5f9; padding:2px 8px; border-radius:12px; color:#64748b;">DH: ${safeNum(p.dailyHandicap, '--')}</span>
                     </div>
                     <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; text-align:center; background:#f8fafc; padding:10px; border-radius:8px;">
                         <div>
@@ -2759,13 +2883,17 @@ export function bindReviewModal() {
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pts</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${totalStableford}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:var(--primary-color);">${grossOnly ? '—' : totalStableford}</div>
                         </div>
                         <div>
                             <div style="font-size:0.7rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">AGS</div>
-                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${escapeHtml(ags || totalGross)}</div>
+                            <div style="font-size:1.25rem; font-weight:800; color:#334155;">${adjusted ? escapeHtml(adjusted.ags) : '—'}</div>
                         </div>
-                    </div>
+                    </div>${grossOnly ? `
+                    <p class="review-gross-only" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">${grossOnly}</p>` : ''}${adjusted ? `
+                    <p class="review-ags-length" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">Adjusted score: ${escapeHtml(adjusted.ags)} if saved as ${adjusted.holes} holes.</p>` : ''}${refused ? `
+                    <p class="review-ags-range" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">No adjusted score if saved as ${saved.holes} holes: it must be from 1 to 200.</p>` : ''}${!grossOnly && !saved ? `
+                    <p class="review-ags-note" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">No adjusted score yet: it depends on the holes you confirm at Finish.</p>` : ''}
                     <table class="leaderboard-table" style="width:100%; font-size:0.8rem; margin-top:12px;">
                         <thead><tr><th>H</th><th>Par</th><th>Gross</th><th>±</th><th>Pts</th><th>Putts</th></tr></thead>
                         <tbody>${holeRows.join('')}</tbody>

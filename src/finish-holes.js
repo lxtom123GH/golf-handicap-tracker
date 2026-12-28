@@ -7,6 +7,8 @@
 // editable (it is the WHS checkpoint); only its default changes, and a line
 // says so when the holes scored don't match the choice. Pure, unit-tested.
 
+import { holeOrder } from './round-hole-order.js';
+
 /** Hole numbers with a recorded score (> 0), ascending. */
 export function scoredHoles(scores) {
     return Object.entries(scores || {})
@@ -71,6 +73,26 @@ export function tooFewForEighteenReason(holesPlayed, scoredCount) {
 export function unplayedNetParPoints(holesPlayed, scoredCount) {
     if (Number(holesPlayed) !== 18) return 0;
     return 2 * Math.max(0, 18 - (Number(scoredCount) || 0));
+}
+
+/**
+ * Round holes with no score, in play order, for the holes this card is saved as.
+ * Display only: it never says whether a card counts.
+ * @param {Object} scores - gross by round hole
+ * @param {{roundHoles:number, startHole:number, chosen:number}} options - `chosen` is
+ *   the hole count Save uses for this player
+ * @returns {number[]|null} null when a nine of an 18 was chosen but the scores don't show which nine
+ */
+export function unscoredHoles(scores, { roundHoles, startHole, chosen }) {
+    const order = holeOrder(roundHoles, startHole);
+    const scored = new Set(scoredHoles(scores));
+    const gaps = holes => holes.filter(h => !scored.has(h));
+    if (order.length !== 18 || Number(chosen) !== 9) return gaps(order);
+    const played = order.filter(h => scored.has(h));
+    if (played.length >= 9) return [];
+    if (!played.length) return null;
+    const nine = [order.slice(0, 9), order.slice(9)].find(half => played.every(h => half.includes(h)));
+    return nine ? gaps(nine) : null;
 }
 
 /** The warning line, or '' when the holes scored match the choice. */
