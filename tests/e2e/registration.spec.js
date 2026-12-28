@@ -91,7 +91,7 @@ test('an invited registrant reaches the app after verifying their email', async 
     await seedPreapprovedEmail(email);
 
     const denials = watchForPermissionDenied(page);
-    await register(page, email);
+    await register(page, email.toUpperCase());
     await verifyInvitedSignup(page, email);
     expect(denials, 'an invited signup must not be refused by the rules').toEqual([]);
 });
