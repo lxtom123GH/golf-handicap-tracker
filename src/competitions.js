@@ -381,16 +381,17 @@ export function renderCompLeaderboard() {
     if (!AppState.currentCompRounds.length || !AppState.currentCompData) return;
 
     // 1. Generate Head Row based on dynamic rules
-    const trHead = document.createElement('tr');
-    trHead.innerHTML = `<th>Rank</th><th style="cursor:pointer" data-sort="name">Player ↕</th><th style="cursor:pointer; background:#f0fdf4; display:table-cell;" data-sort="pts">Pts ↕</th><th style="cursor:pointer" data-sort="rounds">Rds ↕</th>`;
+    // The head element is already the row: a row inside it squeezed every
+    // heading into the first column.
+    let headings = `<th>Rank</th><th style="cursor:pointer" data-sort="name">Player ↕</th><th style="cursor:pointer; background:#f0fdf4; display:table-cell;" data-sort="pts">Pts ↕</th><th style="cursor:pointer" data-sort="rounds">Rds ↕</th>`;
 
     // On a phone style.css hides columns 3 and 5 of a history table. Here they
     // hold the points and the first rule, so those cells set their own display.
     // Add columns for every rule
     AppState.currentCompData.rules.forEach(rule => {
-        trHead.innerHTML += `<th style="cursor:pointer; display:table-cell;" data-sort="${escapeHtml(rule.name)}">${escapeHtml(rule.name)} ↕</th>`;
+        headings += `<th style="cursor:pointer; display:table-cell;" data-sort="${escapeHtml(rule.name)}">${escapeHtml(rule.name)} ↕</th>`;
     });
-    UI.compLeaderboardHead.appendChild(trHead);
+    UI.compLeaderboardHead.innerHTML = headings;
 
     // 2. Aggregate Data
     const agg = Object.create(null); // map of uid -> { name, totalPoints, rounds, counts: { ruleName: Sum } }
