@@ -275,8 +275,9 @@ export function setActiveCompetition(compId) {
 
     const sp = startingPoints || {};
     const parts = [];
-    if (sp.round?.enabled) parts.push(`+${sp.round.value||0}/round`);
-    if (sp.hole?.enabled)  parts.push(`+${sp.hole.value||0}/hole`);
+    const signed = value => `${value < 0 ? '' : '+'}${value || 0}`; // a negative brings its own sign
+    if (sp.round?.enabled) parts.push(`${signed(sp.round.value)}/round`);
+    if (sp.hole?.enabled)  parts.push(`${signed(sp.hole.value)}/hole`);
     const spEl = document.getElementById('active-comp-sp-summary');
     if (spEl) spEl.textContent = parts.length ? `Starting points: ${parts.join(' · ')}` : '';
 
