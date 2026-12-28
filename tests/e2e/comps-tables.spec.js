@@ -3,6 +3,8 @@ import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup,
     findDocs, writeDocFields } from './helpers/emulator.js';
 
 test('competition tables show points, rule counts and Delete under the right headings', async ({ page }, info) => {
+    // Each failed visibility check waits 10s; the default 60s ran out before the later checks could report.
+    test.setTimeout(150_000);
     const email = throwawayEmail('comps-tables');
     await seedPreapprovedEmail(email);
     await page.goto('/');
@@ -36,9 +38,29 @@ test('competition tables show points, rule counts and Delete under the right hea
     for (const col of [0, 2, 4]) {
         const [head, cell] = await Promise.all([page.locator('#comp-leaderboard-head th').nth(col).boundingBox(),
             leader.locator('td').nth(col).boundingBox()]);
-        expect.soft(Math.abs(head.x - cell.x), `leaderboard column ${col + 1} sits under its heading`).toBeLessThan(2);
+        // A hidden cell has no box: NaN fails this check by name and the rest still run.
+        expect.soft(Math.abs((head?.x ?? NaN) - (cell?.x ?? NaN)), `leaderboard column ${col + 1} sits under its heading`).toBeLessThan(2);
     }
     const card = await page.locator('#tab-comp section', { has: recent }).boundingBox();
-    expect.soft(card.x + card.width, 'the Recent Rounds card fits the screen').toBeLessThanOrEqual(page.viewportSize().width);
+    expect.soft(card ? card.x + card.width : NaN, 'the Recent Rounds card fits the screen').toBeLessThanOrEqual(page.viewportSize().width);
     await page.locator('#tab-comp').screenshot({ path: info.outputPath('comps-tables.png') });
+
+    // toBeVisible passes for a button clipped by the table's scroll box, so
+    // swipe the table to its end and tap Delete where it then sits.
+    const del = recent.locator('.del-comp-round');
+    const inView = await del.evaluate(el => {
+        const scroller = el.closest('.table-responsive');
+        scroller.scrollIntoView({ block: 'center', behavior: 'instant' });
+        scroller.scrollLeft = scroller.scrollWidth;
+        const [box, frame] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()];
+        return box.width > 0 && box.left >= Math.max(0, frame.left) && box.right <= Math.min(innerWidth, frame.right)
+            && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+    });
+    expect.soft(inView, 'Delete can be scrolled fully into view').toBe(true);
+    const asked = [];
+    page.on('dialog', dialog => { asked.push(dialog.message()); return dialog.accept(); });
+    await del.tap({ timeout: 5_000 });
+    await expect(recent).toHaveCount(0);
+    expect(asked).toEqual(['Delete this competition round?']);
+    await expect.poll(async () => (await findDocs('comp_rounds', 'compId', compId)).length).toBe(0);
 });
