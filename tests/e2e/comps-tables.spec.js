@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { seedPreapprovedEmail, throwawayEmail, registerAndVerifySignup,
     findDocs, writeDocFields } from './helpers/emulator.js';
 
-test('competition tables show points, rule counts and Delete under the right headings', async ({ page }) => {
+test('competition tables show points, rule counts and Delete under the right headings', async ({ page }, info) => {
     const email = throwawayEmail('comps-tables');
     await seedPreapprovedEmail(email);
     await page.goto('/');
@@ -33,4 +33,12 @@ test('competition tables show points, rule counts and Delete under the right hea
     await expect.soft(recent.locator('td').nth(2)).toBeVisible();
     await expect.soft(headings.nth(2)).toBeVisible();
     await expect.soft(recent.locator('.del-comp-round')).toBeVisible();
+    for (const col of [0, 2, 4]) {
+        const [head, cell] = await Promise.all([page.locator('#comp-leaderboard-head th').nth(col).boundingBox(),
+            leader.locator('td').nth(col).boundingBox()]);
+        expect.soft(Math.abs(head.x - cell.x), `leaderboard column ${col + 1} sits under its heading`).toBeLessThan(2);
+    }
+    const card = await page.locator('#tab-comp section', { has: recent }).boundingBox();
+    expect.soft(card.x + card.width, 'the Recent Rounds card fits the screen').toBeLessThanOrEqual(page.viewportSize().width);
+    await page.locator('#tab-comp').screenshot({ path: info.outputPath('comps-tables.png') });
 });
