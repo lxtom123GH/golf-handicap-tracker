@@ -313,7 +313,7 @@ export function generateDynamicLogInputs(rulesArray) {
             <label>${escapeHtml(rule.name)}</label>
             <div style="display:flex; align-items:center;">
                 <button type="button" class="btn btn-secondary stepper-minus" aria-label="Decrease" style="font-size:1.5rem; padding:0 15px; border-radius:12px 0 0 12px; height:50px;">-</button>
-                <input type="number" class="dynamic-rule-input" data-rulename="${escapeHtml(rule.name)}" data-rulepts="${safeNum(rule.pts, 0)}" value="0" style="text-align:center; border-radius:0; height:50px; flex:1;" readonly>
+                <input type="number" class="dynamic-rule-input" data-rulename="${escapeHtml(rule.name)}" data-rulepts="${safeNum(rule.pts, 0)}" value="0" style="text-align:center; border-radius:0; height:50px; flex:1; min-width:0;" readonly>
                 <button type="button" class="btn btn-secondary stepper-plus" aria-label="Increase" style="font-size:1.5rem; padding:0 15px; border-radius:0 12px 12px 0; height:50px;">+</button>
             </div>
         `;
