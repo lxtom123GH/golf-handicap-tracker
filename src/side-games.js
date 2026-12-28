@@ -147,8 +147,10 @@ export function computeMatchPlay(p1, p2, totalHoles, strokeIndex,
     if (unavailable) return unavailableMatch(unavailable);
 
     const low = Math.min(p1.dailyHandicap, p2.dailyHandicap);
-    const a = { ...p1, dailyHandicap: p1.dailyHandicap - low };
-    const b = { ...p2, dailyHandicap: p2.dailyHandicap - low };
+    // Keep Daily HC precision so 8.7 - 0.7 reaches rank 8.
+    const difference = handicap => Math.round((handicap - low) * 10) / 10;
+    const a = { ...p1, dailyHandicap: difference(p1.dailyHandicap) };
+    const b = { ...p2, dailyHandicap: difference(p2.dailyHandicap) };
     const receiver = a.dailyHandicap > 0 ? a : b;
     const shots = sequence.reduce((sum, h) =>
         sum + strokesReceived(receiver.dailyHandicap, index[h - 1], chartHoles), 0);

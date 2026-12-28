@@ -26,6 +26,35 @@ describe('singles Match Play off the lower Daily Handicap', () => {
         expect(r).toMatchObject({ shots: 0, recipientName: null, statusText: 'All square thru 1' });
     });
 
+    it.each([
+        [0.7, 8.7, 'Sam'],
+        [8.7, 0.7, 'Jo'],
+        [-8.7, -0.7, 'Sam'],
+        [-2.7, 5.3, 'Sam'],
+    ])('%s v %s gives %s the eighth shot at rank 8', (a, b, recipientName) => {
+        const index = [8, ...eighteen.filter(rank => rank !== 8)];
+        const result = computeMatchPlay(player('Jo', a), player('Sam', b), 18, index);
+        expect(result).toMatchObject({ shots: 8, recipientName, statusText: `${recipientName} 1 UP thru 1` });
+    });
+
+    it('keeps a 6.8 difference at six shots, with no shot at rank 7', () => {
+        const index = [7, ...nine.filter(rank => rank !== 7)];
+        const result = computeMatchPlay(player('Jo', 4.4), player('Sam', 11.2), 9, index);
+        expect(result).toMatchObject({ shots: 6, recipientName: 'Sam', statusText: 'All square thru 1' });
+    });
+
+    it('awards every whole difference for tenths from -10 to 54 in either order', () => {
+        // Use integer tenths so floating-point subtraction cannot exclude a failing pair.
+        for (let a = -100; a <= 540; a++) {
+            for (let b = -100; b <= 540; b++) {
+                const gap = Math.abs(a - b);
+                if (gap % 10 !== 0) continue;
+                const result = computeMatchPlay(player('Jo', a / 10), player('Sam', b / 10), 18, eighteen);
+                expect(result.shots, `${a / 10} v ${b / 10}`).toBe(gap / 10);
+            }
+        }
+    });
+
     it.each([[20, eighteen, 24], [11, nine, 15]])(
         'wraps at the chart length for a difference of %i', (shots, chart, high) => {
             // Two shots at ranks 1 and 2, then one at rank 3. Nets 3, 4, 4 vs three 4s.
