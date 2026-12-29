@@ -38,10 +38,51 @@ vi.mock('../../src/course-data.js', () => ({
 }));
 
 import { AppState } from '../../src/state.js';
-import { presentRestoredRound, saveRoundState } from '../../src/persistence.js';
+import { presentRestoredRound, saveRoundState, writeRoundBackup } from '../../src/persistence.js';
 
 const KEY = 'golf_round_state';
 const snapshot = () => JSON.parse(localStorage.getItem(KEY) || 'null');
+
+describe('completed-round backup rotation', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        for (let n = 1; n <= 5; n++) {
+            localStorage.setItem('round_backup_' + n, JSON.stringify({ roundId: String(n), synced: false }));
+        }
+    });
+
+    it('preserves all five copies if the incoming backup exceeds quota', () => {
+        const before = { ...localStorage };
+        const spy = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem')
+            .mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+        try {
+            expect(writeRoundBackup({ roundId: '6', payload: 'x'.repeat(4096) })).toBeNull();
+            expect({ ...localStorage }).toEqual(before);
+        } finally { spy.mockRestore(); }
+    });
+
+    it('retains the oldest unsynced round when another backup is marked synced', () => {
+        localStorage.setItem('round_backup_3', JSON.stringify({ synced: true }));
+        const key = writeRoundBackup({ roundId: '6', synced: true });
+        expect(JSON.parse(localStorage.getItem(key)).roundId).toBe('6');
+        expect(localStorage.getItem('round_backup_1')).not.toBeNull();
+        expect(localStorage.getItem('round_backup_3')).toBeNull();
+        expect(localStorage.length).toBe(5);
+    });
+
+    it('rotates the oldest if all five are unsynced, even with two saves in one millisecond', () => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(100);
+        try {
+            const first = writeRoundBackup({ roundId: '6', synced: false });
+            const second = writeRoundBackup({ roundId: '7', synced: false });
+            expect(first).not.toBe(second);
+            expect(JSON.parse(localStorage.getItem(first)).roundId).toBe('6');
+            expect(JSON.parse(localStorage.getItem(second)).roundId).toBe('7');
+            expect(localStorage.getItem('round_backup_2')).toBeNull();
+            expect(localStorage.length).toBe(5);
+        } finally { clock.mockRestore(); }
+    });
+});
 
 /** Put AppState into a mid-round shape, then bank a clean snapshot. */
 function startRound(hole = 1, holes = 9) {
