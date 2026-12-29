@@ -195,6 +195,23 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         endRoundCleanup();
     });
 
+    it('records refusal before optional permission reads finish', async () => {
+        const { waitingSave } = await import('../../src/persistence.js');
+        const { getDoc } = await import('firebase/firestore/lite');
+        const check = Promise.withResolvers();
+        getDoc.mockResolvedValueOnce({ exists: () => false }).mockReturnValueOnce(check.promise);
+        startRound([guest()]);
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        try {
+            expect(getDoc).toHaveBeenCalledWith('guests/guest_dad');
+            expect(waitingSave(roundId, 'u1')?.refused).toBe(true);
+        } finally {
+            check.resolve({ data: () => null });
+            await settleUi();
+        }
+    });
+
     it('retry reflects the refusal another tab already received without sending it again', async () => {
         const { waitingSave, settleSend } = await import('../../src/persistence.js');
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

@@ -613,7 +613,8 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
             }
             if (refused) {
                 if (!confirm('Discard this refused card from this phone? This cannot be undone.')) return;
-                if (JSON.stringify(latest()) !== JSON.stringify(card)) return;
+                if (JSON.stringify(latest()) !== JSON.stringify(card)
+                    || waitingSave(game, scorer)?.attempt !== refused.attempt) return;
                 const active = readRoundSnapshot();
                 if (active?.activeRoundId === game && active.roundOwnerUid === scorer
                     && active.draftUid === card.draftUid) clearRoundState();
@@ -642,8 +643,20 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
 // player's local copy, never the group's shots or results.
 export function discardDraft(game, scorer, uid) {
     if (waitingSave(game, scorer) || cardChanged()) return false;
+    const key = draftKey(game, scorer, uid);
+    const before = localStorage.getItem(key);
     if (!confirm('Discard this draft from this phone? This cannot be undone.')) return false;
+    if (waitingSave(game, scorer) || cardChanged() || localStorage.getItem(key) !== before) {
+        alert('Another tab changed this card. Review it before discarding.');
+        return false;
+    }
+    // Discard from the list can follow a tab closing with this draft
+    // still active. Retire exactly that slot before teardown begins.
+    const active = readRoundSnapshot();
+    if (active?.activeRoundId === game && active.roundOwnerUid === scorer && active.draftUid === uid) {
+        clearRoundState();
+    }
     editing = null;
-    localStorage.removeItem(draftKey(game, scorer, uid));
+    localStorage.removeItem(key);
     return true;
 }

@@ -166,3 +166,61 @@ it.each([false, true])('protects a new game even after loss of its lock (restore
     expect(readRoundSnapshot()).toEqual(newer);
     expect(waitingSave(game, owner)).toBeNull();
 });
+
+it('closing a stale editor does not clear the newer active slot', async () => {
+    const { key } = protect('refusal');
+    const newer = changeInOtherTab(key);
+    localStorage.setItem('golf_round_state', JSON.stringify(newer));
+    AppState.liveRoundGroups = [];
+    AppState.activeRoundId = null;
+    expect(readRoundSnapshot()).toEqual(newer);
+});
+
+it('will not discard from a button drawn before another tab edited the draft', async () => {
+    const { key, card } = protect('draft');
+    forgetRoundInMemory();
+    const newer = changeInOtherTab(key);
+    await useLocalCard(card, { discard: true });
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(localDrafts(owner)).toEqual([newer]);
+});
+
+it('rechecks a draft changed while the discard question was open', async () => {
+    const { key, card } = protect('draft');
+    forgetRoundInMemory();
+    window.confirm.mockImplementationOnce(() => {
+        changeInOtherTab(key);
+        return true;
+    });
+    await useLocalCard(card, { discard: true });
+    expect(localDrafts(owner)).toMatchObject([{ liveRoundGroups: groups(6) }]);
+});
+
+it('updates the separate copy on every conflicting edit', async () => {
+    const { key } = protect('refusal');
+    changeInOtherTab(key);
+    const { conflictingCards } = await import('../../src/persistence.js');
+    for (const score of [7, 8, 9]) {
+        edit(score);
+        expect(conflictingCards(owner).map(card => card.liveRoundGroups)).toEqual([groups(score)]);
+    }
+    expect(waitingSave(game, owner).snapshot.liveRoundGroups).toEqual(groups(6));
+});
+
+it.each(['open', 'list'])('discarding a draft from the %s view leaves no active card to restore', async view => {
+    const { discardDraft } = await import('../../src/persistence.js');
+    const { card } = protect('draft');
+    forgetRoundInMemory();
+    await useLocalCard(card);
+    if (view === 'open') {
+        expect(discardDraft(game, owner, card.draftUid)).toBe(true);
+        AppState.liveRoundGroups = [];
+        AppState.activeRoundId = null;
+    } else {
+        forgetRoundInMemory();
+        await useLocalCard(card, { discard: true });
+    }
+    expect(localDrafts(owner)).toEqual([]);
+    expect(readRoundSnapshot()).toBeNull();
+    expect(loadRoundState(owner)).toBe(false);
+});
