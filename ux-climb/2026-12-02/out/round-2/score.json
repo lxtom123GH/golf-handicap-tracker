@@ -1,0 +1,1073 @@
+{
+  "total": 59,
+  "metrics": {
+    "axe": 0,
+    "contrast": 0,
+    "targets": 45,
+    "overflow390": 0,
+    "errors": 14,
+    "cls": 0,
+    "deadEnds": 0
+  },
+  "journeys": [
+    {
+      "project": "desktop",
+      "journey": "admin",
+      "steps": [
+        {
+          "name": "Inspect a pending user without changing approval",
+          "pass": true
+        },
+        {
+          "name": "Correct an invalid invite address without submitting it",
+          "pass": true
+        },
+        {
+          "name": "Return from settings and recheck pending approval",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 8,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 9,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "users",
+          "targets": [
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "btn btn-primary",
+              "width": 738,
+              "height": 42
+            },
+            {
+              "element": "btn-download-csv-template",
+              "width": 143.5,
+              "height": 41
+            },
+            {
+              "element": "btn-import-csv",
+              "width": 97.8,
+              "height": 42
+            },
+            {
+              "element": "excel-file-input",
+              "width": 253,
+              "height": 21
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "desktop",
+      "journey": "coach",
+      "steps": [
+        {
+          "name": "Find the linked athlete on the roster",
+          "pass": true
+        },
+        {
+          "name": "Inspect the athlete and return to the same roster",
+          "pass": true
+        },
+        {
+          "name": "Switch to personal practice and reopen the roster",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 3,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 4,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "roster",
+          "targets": [
+            {
+              "element": "btn btn-primary btn-sm athlete-view-btn",
+              "width": 766.5,
+              "height": 42
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast"
+          ]
+        },
+        {
+          "name": "athlete",
+          "targets": [
+            {
+              "element": "btn-coach-back",
+              "width": 181.4,
+              "height": 42
+            },
+            {
+              "element": "btn-save-coach-note",
+              "width": 125.4,
+              "height": 42
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "desktop",
+      "journey": "pending",
+      "steps": [
+        {
+          "name": "Inspect approval status and restricted content",
+          "pass": true
+        },
+        {
+          "name": "Reload and recheck approval status",
+          "pass": true
+        },
+        {
+          "name": "Leave the approval screen and return to Login",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 0,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 1,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "pending",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    },
+    {
+      "project": "desktop",
+      "journey": "player",
+      "steps": [
+        {
+          "name": "Recover from an incorrect password",
+          "pass": true
+        },
+        {
+          "name": "Go from empty history to round setup",
+          "pass": true
+        },
+        {
+          "name": "Go offline and reconnect without reloading",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 9,
+        "overflow390": 0,
+        "errors": 3,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 12,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "handicap",
+          "targets": [
+            {
+              "element": "player-select",
+              "width": 281,
+              "height": 37
+            },
+            {
+              "element": "btn-manage-coaches",
+              "width": 205.4,
+              "height": 42
+            },
+            {
+              "element": "summary",
+              "width": 918,
+              "height": 21.8
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        },
+        {
+          "name": "setup",
+          "targets": [
+            {
+              "element": "btn-mode-simple",
+              "width": 441,
+              "height": 37
+            },
+            {
+              "element": "btn-mode-detailed",
+              "width": 441,
+              "height": 37
+            },
+            {
+              "element": "btn-round-9",
+              "width": 445,
+              "height": 43
+            },
+            {
+              "element": "btn-round-18",
+              "width": 445,
+              "height": 43
+            },
+            {
+              "element": "oc-guest-name",
+              "width": 769.8,
+              "height": 38
+            },
+            {
+              "element": "btn-oc-add-guest",
+              "width": 118.2,
+              "height": 38
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    },
+    {
+      "project": "desktop",
+      "journey": "visitor",
+      "steps": [
+        {
+          "name": "Wait for startup and reach Login",
+          "pass": true
+        },
+        {
+          "name": "Open registration and return to Login",
+          "pass": true
+        },
+        {
+          "name": "Correct an invalid reset address and cancel",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 0,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 1,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "login",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        },
+        {
+          "name": "register",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    },
+    {
+      "project": "iphone-se",
+      "journey": "admin",
+      "steps": [
+        {
+          "name": "Inspect a pending user without changing approval",
+          "pass": true
+        },
+        {
+          "name": "Correct an invalid invite address without submitting it",
+          "pass": true
+        },
+        {
+          "name": "Return from settings and recheck pending approval",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 8,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 9,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "users",
+          "targets": [
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "btn btn-primary",
+              "width": 173,
+              "height": 42
+            },
+            {
+              "element": "btn-download-csv-template",
+              "width": 143.5,
+              "height": 41
+            },
+            {
+              "element": "btn-import-csv",
+              "width": 97.8,
+              "height": 42
+            },
+            {
+              "element": "excel-file-input",
+              "width": 253,
+              "height": 21
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "iphone-se",
+      "journey": "coach",
+      "steps": [
+        {
+          "name": "Find the linked athlete on the roster",
+          "pass": true
+        },
+        {
+          "name": "Inspect the athlete and return to the same roster",
+          "pass": true
+        },
+        {
+          "name": "Switch to personal practice and reopen the roster",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 3,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 4,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "roster",
+          "targets": [
+            {
+              "element": "btn btn-primary btn-sm athlete-view-btn",
+              "width": 201.5,
+              "height": 42
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast"
+          ]
+        },
+        {
+          "name": "athlete",
+          "targets": [
+            {
+              "element": "btn-coach-back",
+              "width": 181.4,
+              "height": 42
+            },
+            {
+              "element": "btn-save-coach-note",
+              "width": 125.4,
+              "height": 42
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "iphone-se",
+      "journey": "pending",
+      "steps": [
+        {
+          "name": "Inspect approval status and restricted content",
+          "pass": true
+        },
+        {
+          "name": "Reload and recheck approval status",
+          "pass": true
+        },
+        {
+          "name": "Leave the approval screen and return to Login",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 0,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 1,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "pending",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    },
+    {
+      "project": "iphone-se",
+      "journey": "player",
+      "steps": [
+        {
+          "name": "Recover from an incorrect password",
+          "pass": true
+        },
+        {
+          "name": "Go from empty history to round setup",
+          "pass": true
+        },
+        {
+          "name": "Go offline and reconnect without reloading",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 14,
+        "overflow390": 0,
+        "errors": 3,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 17,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "handicap",
+          "targets": [
+            {
+              "element": "player-select",
+              "width": 131.4,
+              "height": 37
+            },
+            {
+              "element": "btn-manage-coaches",
+              "width": 145.9,
+              "height": 31
+            },
+            {
+              "element": "summary",
+              "width": 323,
+              "height": 21.8
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        },
+        {
+          "name": "setup",
+          "targets": [
+            {
+              "element": "btn-mode-simple",
+              "width": 158.5,
+              "height": 37
+            },
+            {
+              "element": "btn-mode-detailed",
+              "width": 158.5,
+              "height": 37
+            },
+            {
+              "element": "btn-round-9",
+              "width": 162.5,
+              "height": 43
+            },
+            {
+              "element": "btn-round-18",
+              "width": 162.5,
+              "height": 43
+            },
+            {
+              "element": "oc-stat-par",
+              "width": 95,
+              "height": 36
+            },
+            {
+              "element": "oc-stat-cr",
+              "width": 95,
+              "height": 32
+            },
+            {
+              "element": "oc-stat-sr",
+              "width": 95,
+              "height": 32
+            },
+            {
+              "element": "summary",
+              "width": 305,
+              "height": 21.8
+            },
+            {
+              "element": "oc-dh-override",
+              "width": 70,
+              "height": 28
+            },
+            {
+              "element": "oc-guest-name",
+              "width": 204.8,
+              "height": 38
+            },
+            {
+              "element": "btn-oc-add-guest",
+              "width": 118.2,
+              "height": 38
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "iphone-se",
+      "journey": "visitor",
+      "steps": [
+        {
+          "name": "Wait for startup and reach Login",
+          "pass": true
+        },
+        {
+          "name": "Open registration and return to Login",
+          "pass": true
+        },
+        {
+          "name": "Correct an invalid reset address and cancel",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 0,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 1,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "login",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        },
+        {
+          "name": "register",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    },
+    {
+      "project": "phone",
+      "journey": "admin",
+      "steps": [
+        {
+          "name": "Inspect a pending user without changing approval",
+          "pass": true
+        },
+        {
+          "name": "Correct an invalid invite address without submitting it",
+          "pass": true
+        },
+        {
+          "name": "Return from settings and recheck pending approval",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 8,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 9,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "users",
+          "targets": [
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "input",
+              "width": 80,
+              "height": 19
+            },
+            {
+              "element": "btn btn-primary",
+              "width": 188,
+              "height": 42
+            },
+            {
+              "element": "btn-download-csv-template",
+              "width": 143.5,
+              "height": 41
+            },
+            {
+              "element": "btn-import-csv",
+              "width": 97.8,
+              "height": 42
+            },
+            {
+              "element": "excel-file-input",
+              "width": 253,
+              "height": 21
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "phone",
+      "journey": "coach",
+      "steps": [
+        {
+          "name": "Find the linked athlete on the roster",
+          "pass": true
+        },
+        {
+          "name": "Inspect the athlete and return to the same roster",
+          "pass": true
+        },
+        {
+          "name": "Switch to personal practice and reopen the roster",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 3,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 4,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "roster",
+          "targets": [
+            {
+              "element": "btn btn-primary btn-sm athlete-view-btn",
+              "width": 216.5,
+              "height": 42
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast"
+          ]
+        },
+        {
+          "name": "athlete",
+          "targets": [
+            {
+              "element": "btn-coach-back",
+              "width": 181.4,
+              "height": 42
+            },
+            {
+              "element": "btn-save-coach-note",
+              "width": 125.4,
+              "height": 42
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "phone",
+      "journey": "pending",
+      "steps": [
+        {
+          "name": "Inspect approval status and restricted content",
+          "pass": true
+        },
+        {
+          "name": "Reload and recheck approval status",
+          "pass": true
+        },
+        {
+          "name": "Leave the approval screen and return to Login",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 0,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 1,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "pending",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    },
+    {
+      "project": "phone",
+      "journey": "player",
+      "steps": [
+        {
+          "name": "Recover from an incorrect password",
+          "pass": true
+        },
+        {
+          "name": "Go from empty history to round setup",
+          "pass": true
+        },
+        {
+          "name": "Go offline and reconnect without reloading",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 14,
+        "overflow390": 0,
+        "errors": 3,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 17,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "handicap",
+          "targets": [
+            {
+              "element": "player-select",
+              "width": 146.4,
+              "height": 37
+            },
+            {
+              "element": "btn-manage-coaches",
+              "width": 145.9,
+              "height": 31
+            },
+            {
+              "element": "summary",
+              "width": 338,
+              "height": 21.8
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast",
+            "th-has-data-cells"
+          ]
+        },
+        {
+          "name": "setup",
+          "targets": [
+            {
+              "element": "btn-mode-simple",
+              "width": 166,
+              "height": 37
+            },
+            {
+              "element": "btn-mode-detailed",
+              "width": 166,
+              "height": 37
+            },
+            {
+              "element": "btn-round-9",
+              "width": 170,
+              "height": 43
+            },
+            {
+              "element": "btn-round-18",
+              "width": 170,
+              "height": 43
+            },
+            {
+              "element": "oc-stat-par",
+              "width": 100,
+              "height": 36
+            },
+            {
+              "element": "oc-stat-cr",
+              "width": 100,
+              "height": 32
+            },
+            {
+              "element": "oc-stat-sr",
+              "width": 100,
+              "height": 32
+            },
+            {
+              "element": "summary",
+              "width": 320,
+              "height": 21.8
+            },
+            {
+              "element": "oc-dh-override",
+              "width": 70,
+              "height": 28
+            },
+            {
+              "element": "oc-guest-name",
+              "width": 219.8,
+              "height": 38
+            },
+            {
+              "element": "btn-oc-add-guest",
+              "width": 118.2,
+              "height": 38
+            }
+          ],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": [
+            "color-contrast"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "phone",
+      "journey": "visitor",
+      "steps": [
+        {
+          "name": "Wait for startup and reach Login",
+          "pass": true
+        },
+        {
+          "name": "Open registration and return to Login",
+          "pass": true
+        },
+        {
+          "name": "Correct an invalid reset address and cancel",
+          "pass": true
+        }
+      ],
+      "metrics": {
+        "axe": 0,
+        "contrast": 0,
+        "targets": 0,
+        "overflow390": 0,
+        "errors": 1,
+        "cls": 0,
+        "deadEnds": 0
+      },
+      "total": 1,
+      "cls": 0,
+      "screens": [
+        {
+          "name": "login",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        },
+        {
+          "name": "register",
+          "targets": [],
+          "overflow": false,
+          "cls": 0,
+          "rules": [],
+          "incomplete": []
+        }
+      ]
+    }
+  ]
+}
