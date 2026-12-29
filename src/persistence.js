@@ -167,6 +167,41 @@ function rememberCard(snapshot, item) {
     } : null;
 }
 
+// Compare with the copy the golfer will actually reopen. A successful
+// earlier autosave says nothing about the last tap on a full phone.
+function protectedCard(game, scorer, draftUid, item) {
+    try {
+        const copy = item ? item.snapshot : draftUid
+            ? JSON.parse(localStorage.getItem(draftKey(game, scorer, draftUid))) : null;
+        if (copy?.activeRoundId === game && copy.roundOwnerUid === scorer && copy.draftUid === draftUid) return copy;
+    } catch { /* no readable copy */ }
+}
+
+export function unstoredScores() {
+    const { activeRoundId: game, draftUid, liveRoundGroups } = AppState;
+    if (!game || !liveRoundGroups.length) return '';
+    const item = waitingSave(game, roundOwnerUid);
+    let copy;
+    if (editing?.conflict) {
+        try { copy = JSON.parse(localStorage.getItem(editing.conflict)); } catch { /* unreadable */ }
+    } else if (item || draftUid) {
+        copy = protectedCard(game, roundOwnerUid, draftUid, item);
+    } else {
+        const active = readRoundSnapshot();
+        if (active?.activeRoundId === game && active.roundOwnerUid === roundOwnerUid) copy = active;
+    }
+    const changes = [];
+    for (const player of liveRoundGroups) {
+        const prior = copy?.liveRoundGroups?.find(p => p.uid === player.uid)?.scores || {};
+        const scores = player.scores || {};
+        const holes = Object.keys({ ...prior, ...scores }).filter(h => prior[h] !== scores[h]);
+        if (holes.length) changes.push((player.name || player.uid) + ' — '
+            + holes.map(h => 'hole ' + h + ' (' + (scores[h] || 'cleared') + ')').join(', '));
+    }
+    return changes.length ? 'Not stored on this phone: ' + changes.join('. ')
+        + '. Keep this page open. Check device storage, free up space and save again.' : '';
+}
+
 function cardChanged() {
     if (!editing) return false;
     if (editing.conflict) return true;
@@ -268,7 +303,7 @@ export function saveRoundState() {
             write();
         } catch (e2) {
             console.error("[Persistence] Round state STILL not saved — device storage is full.", e2);
-            alert("Your phone's storage is full, so this round can no longer be saved automatically. Finish and save the round, or free up space.");
+            alert("Your phone's storage is full. " + (unstoredScores() || 'Could not update the active round. Free up space.'));
             return;
         }
     }

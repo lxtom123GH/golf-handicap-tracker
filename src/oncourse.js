@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { conflictingCards, conflictMessage, localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { unstoredScores, conflictingCards, conflictMessage, localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
 import { commitGroup } from './group-save.js';
@@ -302,6 +302,8 @@ let _savedRoundId = null;
 // A queue item outranks the original group's receipt when a player
 // finishes a draft later. Only a confirmed send can report a save.
 export function leaveRoundMessage(game, scorer) {
+    const missing = (lockerGame !== game || waitingSave(game, scorer)) && unstoredScores();
+    if (missing) return missing + ' Leave and lose these changes?';
     const conflict = lockerGame !== game && conflictMessage();
     if (conflict) return conflict + ' Leave this tab’s copy?';
     const item = waitingSave(game, scorer);
@@ -649,7 +651,7 @@ function renderUnscoredHoles() {
     const plan = document.getElementById('oc-save-plan');
     if (plan) plan.textContent = [
         ready.length ? 'Save complete cards: ' + ready.join(', ') + '.' : 'No cards will be sent.',
-        keepRefusal ? 'Your changes stay with the refused card.' : describeDrafts(drafts)
+        unstoredScores() || (keepRefusal ? 'Your changes stay with the refused card.' : describeDrafts(drafts))
     ].filter(Boolean).join(' ');
     const save = document.getElementById('btn-oc-save-whs');
     if (save) save.textContent = ready.length ? 'Confirm & Save Round'
@@ -684,8 +686,8 @@ export function openFinishModal() {
     if (!modal) return;
     closeMoreSheet();
     const previous = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
-    document.getElementById('oc-save-feedback').textContent = previous?.refused
-        ? refusalMessage(previous) + ' Edit the card or try again.' : '';
+    document.getElementById('oc-save-feedback').textContent = conflictMessage() || unstoredScores() || (previous?.refused
+        ? refusalMessage(previous) + ' Edit the card or try again.' : '');
 
     // Aggregate stats for the player this summary is about
     const me = primaryPlayer();
@@ -2541,7 +2543,8 @@ async function saveRoundToDatabase() {
     try {
         intent = prepareSend(game, scorer, holesPlayed, drafts, rows);
     } catch {
-        feedback.textContent = conflictMessage() || 'Could not keep this card on the phone. Check device storage before trying again.';
+        feedback.textContent = conflictMessage() || unstoredScores()
+             || 'Could not keep this card on the phone. Check device storage before trying again.';
         return;
     }
     if (!rows.length) {

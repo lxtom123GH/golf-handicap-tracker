@@ -165,6 +165,36 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         endRoundCleanup();
     });
 
+    it.each(['refused', 'draft', 'new'])('warns which %s scores are missing before leaving a full phone', async mode => {
+        const { leaveRoundMessage, openFinishModal, endRoundCleanup } = await import('../../src/oncourse.js');
+        const { localDrafts, useLocalCard } = await import('../../src/persistence.js');
+        if (mode === 'refused') {
+            setDocBehaviour = () => Promise.reject(deny);
+            await save();
+        } else if (mode === 'draft') {
+            AppState.liveRoundGroups = [{ ...self(), scores: { 9: 9 } }];
+            await save();
+            endRoundCleanup();
+            await useLocalCard(localDrafts('u1')[0]);
+        }
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+        const storage = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => { throw Error('full'); });
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: { ...p.scores, 9: 10 } }));
+        const missing = /not stored.*Alex.*hole 9.*10/i;
+        expect(leaveRoundMessage(roundId, 'u1')).toMatch(missing);
+        expect(leaveRoundMessage(roundId, 'u1')).not.toMatch(/kept/i);
+        expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(missing));
+        openFinishModal();
+        expect(warning()).toMatch(missing);
+        await save();
+        expect(warning()).toMatch(missing);
+        storage.mockRestore();
+        setDocBehaviour = () => Promise.resolve();
+        await save();
+        expect(heading()).toMatch(mode === 'draft' ? /Draft kept/ : /Successfully/);
+        endRoundCleanup();
+    });
+
     it('retry reflects the refusal another tab already received without sending it again', async () => {
         const { waitingSave, settleSend } = await import('../../src/persistence.js');
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
