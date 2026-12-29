@@ -317,15 +317,21 @@ const roundDefaults = PERSIST_FIELDS.map(field => [field, structuredClone(AppSta
 
 // Direct hydration also supports loading before the scorer is known.
 export function loadRoundState(uid = AppState.currentUser?.uid) {
-    const saved = readRoundSnapshot();
-    if (!saved?.activeRoundId) return false;
-    if (uid !== undefined && restoreDecision(saved, uid) !== 'present') return false;
+    const active = readRoundSnapshot();
+    if (!active?.activeRoundId) return false;
+    if (uid !== undefined && restoreDecision(active, uid) !== 'present') return false;
+
+    // A protected edit always writes first. The shared slot can still
+    // describe the previous tap if the second write ran out of space.
+    const { activeRoundId: game, roundOwnerUid: owner, draftUid } = active;
+    const item = waitingSave(game, owner);
+    const saved = protectedCard(game, owner, draftUid, item) ?? active;
 
     firstWritePending = false;
     applyingSnapshot = true;
     try {
         roundOwnerUid = saved.roundOwnerUid ?? null;
-        rememberCard(saved, waitingSave(saved.activeRoundId, roundOwnerUid));
+        rememberCard(saved, item);
         for (const field of PERSIST_FIELDS) {
             if (Object.hasOwn(saved, field)) AppState[field] = saved[field];
         }

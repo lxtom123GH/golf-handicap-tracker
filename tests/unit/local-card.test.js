@@ -115,3 +115,25 @@ it('discarding a refusal removes its hidden draft copies too', async () => {
     expect(waitingSave(game, owner)).toBeNull();
     expect(localDrafts(owner)).toEqual([]);
 });
+
+it.each(['draft', 'refusal'])('restores the latest %s if only the protected edit fit', async kind => {
+    const { card, key, refused } = protect(kind);
+    forgetRoundInMemory();
+    await useLocalCard(card, { refused });
+    const write = localStorage.setItem.bind(localStorage);
+    const storage = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation((k, value) => {
+        if (k === 'golf_round_state') throw new DOMException('Full', 'QuotaExceededError');
+        write(k, value);
+    });
+    edit(10);
+    expect(readRoundSnapshot().liveRoundGroups).toEqual(groups(4));
+    const latest = JSON.parse(localStorage.getItem(key));
+    expect((latest.snapshot || latest).liveRoundGroups).toEqual(groups(10));
+    storage.mockRestore();
+    forgetRoundInMemory();
+    expect(loadRoundState(owner)).toBe(true);
+    expect(AppState.liveRoundGroups).toEqual(groups(10));
+    edit(11);
+    expect(window.alert).not.toHaveBeenCalledWith(expect.stringMatching(/another tab/i));
+    expect(readRoundSnapshot().liveRoundGroups).toEqual(groups(11));
+});
