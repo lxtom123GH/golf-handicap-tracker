@@ -645,15 +645,17 @@ function renderUnscoredHoles() {
                 : labels.length ? `no score for holes ${labels.join(', ')} and ${last}.` : `no score for hole ${last}.`;
         lines.push(mine ? text[0].toUpperCase() + text.slice(1) : `${p.name || 'Your playing partner'}: ${text}`);
     }
+    const keepRefusal = !ready.length && waitingSave(AppState.activeRoundId, AppState.currentUser?.uid)?.refused;
     const plan = document.getElementById('oc-save-plan');
     if (plan) plan.textContent = [
         ready.length ? 'Save complete cards: ' + ready.join(', ') + '.' : 'No cards will be sent.',
-        describeDrafts(drafts)
+        keepRefusal ? 'Your changes stay with the refused card.' : describeDrafts(drafts)
     ].filter(Boolean).join(' ');
     const save = document.getElementById('btn-oc-save-whs');
-    if (save) save.textContent = ready.length ? 'Confirm & Save Round' : 'Keep drafts on this phone';
+    if (save) save.textContent = ready.length ? 'Confirm & Save Round'
+        : keepRefusal ? 'Keep changes to refused card' : 'Keep drafts on this phone';
     const blankCard = (AppState.liveRoundGroups || []).some(p => !scoredHoles(p.scores).length);
-    if (lines.length && !blankCard) lines.push('Go back to add a score, or keep a draft.');
+    if (lines.length && !blankCard && !keepRefusal) lines.push('Go back to add a score, or keep a draft.');
     // textContent, never markup: a player name is typed by a golfer.
     box.replaceChildren(...lines.map(line => {
         const row = document.createElement('div');
@@ -2153,7 +2155,7 @@ function renderLocalCards() {
         const { refused } = item;
         row.textContent = (refused ? 'Save refused for this attempt. ' : 'Save not confirmed. ')
             + item.snapshot.currentRoundCourseName + ' · '
-            + item.snapshot.currentRoundDate + ' · ' + item.rows.map(r => r.name).join(', ') + ' ';
+            + item.snapshot.currentRoundDate + ' · ' + item.snapshot.liveRoundGroups.map(p => p.name || p.uid).join(', ') + ' ';
         if (refused) {
             for (const label of ['Edit card', 'Discard refused card']) {
                 const button = document.createElement('button');
@@ -2526,7 +2528,11 @@ async function saveRoundToDatabase() {
     if (!rows.length) {
         lockerGame = game;
         showLockerRoom();
-        sendStatus('Draft kept on this phone', [describeDrafts(drafts), 'Reopen from On Course.'], true);
+        if (intent?.refused) {
+            sendStatus('Changes kept with the refused card', ['Nothing sent. Choose Edit card in On Course to finish.'], true);
+        } else {
+            sendStatus('Draft kept on this phone', [describeDrafts(drafts), 'Reopen from On Course.'], true);
+        }
         return;
     }
 

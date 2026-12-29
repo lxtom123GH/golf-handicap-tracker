@@ -442,14 +442,19 @@ export function prepareSend(game, scorer, holes, drafts, rows) {
         || JSON.stringify(snapshot.liveRoundGroups) !== JSON.stringify(AppState.liveRoundGroups)) {
         throw new Error('The card on this device is not current.');
     }
-    for (const p of drafts) {
-        localStorage.setItem(draftKey(game, scorer, p.uid),
-            JSON.stringify({ ...snapshot, draftUid: p.uid, liveRoundGroups: [p] }));
+    // With no new submission, the editable refusal remains the one card
+    // shown in On Course. Don't put a second draft behind it.
+    const refused = !rows.length && waitingSave(game, scorer)?.refused;
+    if (!refused) {
+        for (const p of drafts) {
+            localStorage.setItem(draftKey(game, scorer, p.uid),
+                JSON.stringify({ ...snapshot, draftUid: p.uid, liveRoundGroups: [p] }));
+        }
     }
     if (!rows.length) {
         editing = null;
         clearRoundState();
-        return;
+        return refused ? { refused: true } : undefined;
     }
     const backup = writeRoundBackup({
         roundId: game, roundOwnerUid: scorer, date: new Date().toISOString(),
@@ -543,10 +548,12 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
             }
             if (refused) {
                 if (!confirm('Discard this refused card from this phone? This cannot be undone.')) return;
+                if (JSON.stringify(latest()) !== JSON.stringify(card)) return;
                 const active = readRoundSnapshot();
-                if (active?.activeRoundId === game && active.roundOwnerUid === scorer) clearRoundState();
+                if (active?.activeRoundId === game && active.roundOwnerUid === scorer
+                    && active.draftUid === card.draftUid) clearRoundState();
+                for (const p of card.liveRoundGroups) localStorage.removeItem(draftKey(game, scorer, p.uid));
                 localStorage.removeItem(sendKey(game, scorer));
-                if (draftUid) localStorage.removeItem(key);
                 return;
             }
             discardDraft(game, scorer, draftUid);
