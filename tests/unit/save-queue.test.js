@@ -39,7 +39,7 @@ it('can save the latest edit after space is freed without reloading', () => {
 });
 
 it('separates blank and partial drafts and limits discovery and discard to the scorer', async () => {
-    const { localDrafts, useDraft } = await import('../../src/persistence.js');
+    const { localDrafts, useLocalCard } = await import('../../src/persistence.js');
     AppState.liveRoundGroups = [...AppState.liveRoundGroups, { uid: 'sam', scores: {} }];
     prepareSend('round_1', 'alex', 9, AppState.liveRoundGroups, []);
     AppState.activeRoundId = null;
@@ -47,8 +47,8 @@ it('separates blank and partial drafts and limits discovery and discard to the s
     expect(cards.map(c => c.draftUid).sort()).toEqual(['alex', 'sam']);
     expect(localDrafts('sam')).toEqual([]);
     vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-    await useDraft(cards[0], true);
+    await useLocalCard(cards[0], { discard: true });
     expect(localDrafts('alex')).toEqual(cards);
-    await useDraft(cards[0], true);
+    await useLocalCard(cards[0], { discard: true });
     expect(localDrafts('alex')).toEqual(cards.slice(1));
 });

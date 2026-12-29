@@ -211,6 +211,7 @@ describe('F-5 a save that is REFUSED never reports success', () => {
     });
 
     it('keeps a late refusal on its own round when a newer round has saved', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<section id="oc-local-cards"></section>');
         const first = roundId;
         AppState.currentLiveCompId = 'test-cup';
         const cup = Promise.withResolvers();
@@ -226,6 +227,11 @@ describe('F-5 a save that is REFUSED never reports success', () => {
             .map(key => JSON.parse(localStorage.getItem(key)));
         expect(backups.find(x => x.roundId === first).synced).toBe(false);
         expect(backups.find(x => x.roundId === roundId).synced).toBe(true);
+        const local = document.querySelector('#oc-local-cards');
+        expect(local.textContent).toContain('Save refused for this attempt');
+        expect(local.textContent).toContain('Edit card');
+        expect(AppState.activeRoundId).toBe(roundId);
+        expect(AppState.activeTab).toBe('oc-locker-room');
     });
 
     it('says Saved Successfully when the write is accepted', async () => {

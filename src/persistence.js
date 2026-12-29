@@ -434,22 +434,28 @@ export function localDrafts(scorer) {
     });
 }
 
-export async function useDraft(card, discard = false) {
+export async function useLocalCard(card, { discard = false, refused } = {}) {
     const { activeRoundId: game, roundOwnerUid: scorer, draftUid } = card;
     if (AppState.activeRoundId || !await claimRoundEditor()) return;
     try {
         const key = draftKey(game, scorer, draftUid);
-        if (AppState.currentUser?.uid !== scorer || waitingSave(game, scorer)
-            || localStorage.getItem(key) !== JSON.stringify(card)) return;
+        if (AppState.currentUser?.uid !== scorer) return;
+        const waiting = waitingSave(game, scorer);
+        if (refused) {
+            if (waiting?.attempt !== refused.attempt) return;
+        } else if (waiting || localStorage.getItem(key) !== JSON.stringify(card)) return;
         if (discard) {
             if (confirm('Discard this draft from this phone? This cannot be undone.')) localStorage.removeItem(key);
             return;
         }
         if (!confirmRoundStart(game)) return;
         writeRoundSnapshot(game, JSON.stringify(card));
-        if (loadRoundState(scorer)) presentRestoredRound(scorer);
+        if (loadRoundState(scorer)) {
+            if (refused) settleSend(refused, false, false);
+            presentRestoredRound(scorer);
+        }
     } catch {
-        alert('Could not open the draft. Check phone storage and try again.');
+        alert('Could not open the card. Check phone storage and try again.');
     } finally {
         if (!AppState.activeRoundId) releaseRoundEditor();
     }

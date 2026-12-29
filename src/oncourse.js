@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { localDrafts, useDraft, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
 import { commitGroup } from './group-save.js';
@@ -2063,6 +2063,8 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
 }
 
 const sending = new Set();
+const refusedAttempts = new Set();
+const recentSaves = [];
 let lockerAttempt = null;
 let lockerGame = null;
 
@@ -2089,6 +2091,12 @@ function renderLocalCards() {
     const list = document.getElementById('oc-local-cards');
     if (!list) return;
     list.replaceChildren();
+    for (const notice of recentSaves) {
+        if (notice.scorer !== AppState.currentUser?.uid) continue;
+        const text = document.createElement('p');
+        text.textContent = notice.text;
+        list.append(text);
+    }
     for (const card of localDrafts(AppState.currentUser?.uid)) {
         const player = card.liveRoundGroups[0];
         const row = document.createElement('p');
@@ -2100,7 +2108,7 @@ function renderLocalCards() {
             button.className = 'btn btn-secondary';
             button.textContent = label;
             button.onclick = async () => {
-                await useDraft(card, label === 'Discard draft');
+                await useLocalCard(card, { discard: label === 'Discard draft' });
                 renderLocalCards();
             };
             row.append(button);
@@ -2109,12 +2117,23 @@ function renderLocalCards() {
     }
     for (const item of queuedSaves(AppState.currentUser?.uid)) {
         const row = document.createElement('p');
-        row.textContent = 'Save not confirmed. ' + item.snapshot.currentRoundCourseName + ' · '
+        const refused = refusedAttempts.has(item.attempt);
+        row.textContent = (refused ? 'Save refused for this attempt. ' : 'Save not confirmed. ')
+            + item.snapshot.currentRoundCourseName + ' · '
             + item.snapshot.currentRoundDate + ' · ' + item.rows.map(r => r.name).join(', ') + ' ';
         const retry = document.createElement('button');
         retry.textContent = 'Check and retry save';
         retry.onclick = () => void deliver(item);
         retry.disabled = sending.has(item.attempt);
+        if (refused) {
+            const edit = document.createElement('button');
+            edit.textContent = 'Edit card';
+            edit.onclick = async () => {
+                await useLocalCard(item.snapshot, { refused: item });
+                renderLocalCards();
+            };
+            row.append(edit);
+        }
         row.append(retry);
         list.append(row);
     }
@@ -2129,6 +2148,7 @@ async function deliver(item) {
     const draftNote = describeDrafts(drafts);
     const partners = rows.filter(r => r.proposal).map(r => r.name);
     const pending = partners.length && 'Cards pending: ' + partners.join(', ') + '.';
+    refusedAttempts.delete(attempt);
     sending.add(attempt);
     renderLocalCards();
     if (foreground()) sendStatus('Save pending', [pending, draftNote]);
@@ -2149,9 +2169,10 @@ async function deliver(item) {
     }
     const saved = result.state === 'saved';
     if (saved || foreground()) settleSend(item, saved, saved && !result.different && !drafts.length);
+    if (!saved && !foreground()) refusedAttempts.add(attempt);
     renderLocalCards();
-    if (!foreground()) return;
     if (!saved) {
+        if (!foreground()) return;
         lockerAttempt = lockerGame = null;
         document.getElementById('oc-locker-room').classList.add('hidden');
         document.getElementById('tab-oncourse').classList.remove('hidden');
@@ -2171,22 +2192,30 @@ async function deliver(item) {
         return;
     }
 
-    _savedRoundId = game;
-    markRoundSaved(game);
     const included = result.data.included;
     const self = included.some(p => p.uid === scorer) && !result.different;
     const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
     const skipped = included.filter(p => result.data.compId && !p.entry);
     const heading = result.different ? 'Different scores already saved'
         : result.earlier ? 'Round was saved earlier' : 'Round Saved Successfully';
-    sendStatus(heading, [
-        result.different && 'This copy did not replace the saved scores.',
+    const notes = [
+        result.different && 'The round was saved earlier. This copy did not replace the saved scores.',
         'Included: ' + included.map(p => p.name).join(', ') + '.',
         result.earlier ? 'This receipt shows the original save. Later changes are not shown.'
             : sent.length && 'Cards sent for approval: ' + sent.map(p => p.name).join(', ') + '.',
         skipped.length && 'No competition entry: ' + skipped.map(p => p.name).join(', ') + '.',
         draftNote, self && rows.find(r => r.round.uid === scorer)?.round.notCountingReason
-    ], true, self);
+    ];
+    if (!foreground()) {
+        recentSaves.unshift({ scorer, text: [snapshot.currentRoundCourseName, snapshot.currentRoundDate,
+            heading, ...notes].filter(Boolean).join(' ') });
+        if (recentSaves.length > 5) recentSaves.pop();
+        renderLocalCards();
+        return;
+    }
+    _savedRoundId = game;
+    markRoundSaved(game);
+    sendStatus(heading, notes, true, self);
 }
 
 function describeDrafts(drafts) {
