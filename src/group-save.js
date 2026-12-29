@@ -22,7 +22,34 @@ async function scoreFingerprint(rows) {
     return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
 }
 
-export async function commitGroup(item, retryConflict = true) {
+// A transaction refusal doesn't identify the failing write. After checking
+// the receipt, look for direct writes the scorer cannot currently make.
+// A failed connection proves nothing. Never probe by writing player data.
+async function blockedPlayers({ scorer, rows }) {
+    let profile, timer;
+    const checks = rows.map(async ({ round, proposal }) => {
+        if (proposal || round.uid === scorer || auth.currentUser?.uid !== scorer) return;
+        try {
+            if (round.guestOwnerUid) {
+                const guest = await getDocFromServer(doc(db, 'guests', round.uid));
+                if (guest.data()?.ownerUid !== scorer) return round.uid;
+            } else {
+                profile ??= getDocFromServer(doc(db, 'users', scorer));
+                if ((await profile).data()?.isAdmin !== true) return round.uid;
+            }
+        } catch (error) {
+            // An owned guest is always readable by its signed-in owner.
+            if (round.guestOwnerUid && error.code === 'permission-denied') return round.uid;
+        }
+    });
+    const ids = await Promise.race([
+        Promise.all(checks), new Promise(resolve => { timer = setTimeout(() => resolve([]), 1000); })
+    ]);
+    clearTimeout(timer);
+    return auth.currentUser?.uid === scorer ? ids.filter(Boolean) : [];
+}
+
+export async function commitGroup(item, retryConflict = true, onRefusal) {
     const { game, scorer, attempt, rows, snapshot } = item;
     if (mainDb.app.options.projectId !== EMULATOR_PROJECT_ID || auth.currentUser?.uid !== scorer) {
         return { state: 'pending' };
@@ -99,8 +126,13 @@ export async function commitGroup(item, retryConflict = true) {
             if (fresh.exists()) return saved(fresh.data(), true);
             // Two queued games can contend for the same competition.
             // Retry a definite abort once, only after observing no receipt.
-            if (retryConflict && error.code === 'aborted') return commitGroup(item, false);
-            if (error.code === 'permission-denied') return { state: 'refused' };
+            if (retryConflict && error.code === 'aborted') return commitGroup(item, false, onRefusal);
+            if (error.code === 'permission-denied') {
+                onRefusal?.();
+                const blockedIds = await blockedPlayers(item);
+                const blocked = rows.filter(row => blockedIds.includes(row.round.uid)).map(row => row.name);
+                return { state: 'refused', blocked, blockedIds };
+            }
         } catch { /* no authoritative answer */ }
         return { state: 'pending' };
     }

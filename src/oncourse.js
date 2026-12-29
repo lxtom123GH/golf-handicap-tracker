@@ -665,13 +665,27 @@ function renderUnscoredHoles() {
     box.classList.toggle('hidden', !lines.length);
 }
 
+// Describe the refused submission, not edits made to it afterwards.
+function refusalMessage(item) {
+    const invalid = item.rows.filter(({ round }) => !(round.adjustedGross > 0 && round.adjustedGross <= 200));
+    const blocked = item.rows.filter((_, i) => item.blocked?.[i] === '1');
+    const names = rows => rows.map(row => row.name).join(', ');
+    return [
+        'Save refused for this attempt.',
+        item.rows.length > 1 && 'This attempt held back the whole group.',
+        invalid.length && names(invalid) + ' — adjusted score must be between 1 and 200.',
+        blocked.length && 'No permission to save directly for ' + names(blocked) + '.',
+        !invalid.length && !blocked.length && item.rows.length > 1 && "We don't know which card caused it."
+    ].filter(Boolean).join(' ');
+}
+
 export function openFinishModal() {
     const modal = document.getElementById('oc-finish-modal');
     if (!modal) return;
     closeMoreSheet();
     const previous = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
     document.getElementById('oc-save-feedback').textContent = previous?.refused
-        ? 'Save refused for this attempt. Edit the card or try again.' : '';
+        ? refusalMessage(previous) + ' Edit the card or try again.' : '';
 
     // Aggregate stats for the player this summary is about
     const me = primaryPlayer();
@@ -2074,7 +2088,7 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
         if (!scorer || auth.currentUser?.uid !== scorer) return;
         const current = waitingSave(lockerGame, scorer);
         if (current?.refused) {
-            sendStatus('Save refused for this attempt', ['Return to On Course and choose Edit card.'], true);
+            sendStatus(refusalMessage(current), ['Return to On Course and choose Edit card.'], true);
         } else if (current?.attempt !== lockerAttempt) {
             sendStatus('Save status changed', ['Check On Course and your record before trying again.'], true);
         } else {
@@ -2153,7 +2167,7 @@ function renderLocalCards() {
     for (const item of queuedSaves(AppState.currentUser?.uid)) {
         const row = document.createElement('p');
         const { refused } = item;
-        row.textContent = (refused ? 'Save refused for this attempt. ' : 'Save not confirmed. ')
+        row.textContent = (refused ? refusalMessage(item) + ' ' : 'Save not confirmed. ')
             + item.snapshot.currentRoundCourseName + ' · '
             + item.snapshot.currentRoundDate + ' · ' + item.snapshot.liveRoundGroups.map(p => p.name || p.uid).join(', ') + ' ';
         if (refused) {
@@ -2196,7 +2210,12 @@ async function deliver(item) {
     let timer;
     const unknown = { state: 'pending' };
     const result = navigator.onLine ? await Promise.race([
-        commitGroup(item).catch(() => unknown),
+        commitGroup(item, true, () => {
+            // Mark the answer before optional permission checks. They must
+            // never turn a definite refusal into a retry on reconnect.
+            clearTimeout(timer);
+            settleSend(item, false, false);
+        }).catch(() => unknown),
         new Promise(resolve => { timer = setTimeout(() => resolve(unknown), 8000); })
     ]) : unknown;
     clearTimeout(timer);
@@ -2205,7 +2224,7 @@ async function deliver(item) {
     // A late answer belongs to the original golfer's slot even if the
     // signed-in account changed. Only update the UI for that golfer.
     const saved = result.state === 'saved';
-    if (result.state !== 'pending') settleSend(item, saved, saved && !result.different && !drafts.length);
+    if (result.state !== 'pending') settleSend(item, saved, saved && !result.different && !drafts.length, result.blockedIds);
     if (AppState.currentUser?.uid !== scorer || auth.currentUser?.uid !== scorer) return;
     if (result.state === 'pending') {
         if (foreground()) sendStatus('Save not confirmed', [

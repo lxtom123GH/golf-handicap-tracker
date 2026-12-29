@@ -130,3 +130,10 @@ describe('identifying blocked direct writes after a refusal', () => {
         expect(tx.set).not.toHaveBeenCalled();
     });
 });
+
+it('does not blame a partner after a lost permission check', async () => {
+    const rows = [{ name: 'Sam', round: { uid: 'sam', adjustedGross: 40 } }];
+    runTransaction.mockRejectedValueOnce(denied);
+    getDocFromServer.mockResolvedValueOnce(missing).mockRejectedValueOnce({ code: 'unavailable' });
+    expect(await commitGroup({ ...request, rows })).toMatchObject({ state: 'refused', blocked: [], blockedIds: [] });
+});

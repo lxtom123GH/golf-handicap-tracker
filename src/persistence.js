@@ -467,7 +467,7 @@ export function prepareSend(game, scorer, holes, drafts, rows) {
     // request until a receipt is read, even if another golfer takes the phone.
     // Reserve the flag now. Recording a refusal takes less space than
     // the request even if the phone fills up during the send.
-    const intent = { game, scorer, refused: false, attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
+    const intent = { game, scorer, refused: false, blocked: '0'.repeat(rows.length), attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
     localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
     rememberCard(snapshot, intent);
     return intent;
@@ -485,12 +485,17 @@ export function queuedSaves(scorer) {
     });
 }
 
-export function settleSend(intent, confirmed, synced) {
+export function settleSend(intent, confirmed, synced, blockedIds) {
     const { game, scorer, backup } = intent;
     const current = waitingSave(game, scorer);
     if (current?.attempt !== intent.attempt) return;
     if (!confirmed) {
-        localStorage.setItem(sendKey(game, scorer), JSON.stringify({ ...current, refused: true }));
+        const refusal = { ...current, refused: true };
+        // The mask is reserved before sending so a full phone can still record the answer.
+        if (blockedIds && current.blocked) {
+            refusal.blocked = current.rows.map(row => blockedIds.includes(row.round.uid) ? '1' : '0').join('');
+        }
+        localStorage.setItem(sendKey(game, scorer), JSON.stringify(refusal));
         return;
     }
     if (editing?.attempt === intent.attempt) editing = null;
