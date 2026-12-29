@@ -2491,6 +2491,14 @@ body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary
     color: #fff;
 }
 
+.map-refusal {
+    display: none;
+}
+
+body.play-mode.round-active:not(.play-sheet-open) .show-card-owner .map-refusal {
+    display: block;
+}
+
 /* Keep the map label outside the layout of the fixed score buttons. */
 body.play-mode.round-active:not(.play-sheet-open) .show-card-owner .oc-card-head {
     position: relative;

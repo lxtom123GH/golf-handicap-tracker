@@ -348,6 +348,35 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         expect(docs.get('comp_rounds/' + roundId + '_u1_u2').ruleCounts.Sand).toBe(7);
     });
 
+    it('names a refused partner on the reopened map without relabelling my incomplete card', async () => {
+        const { forgetRoundInMemory, loadRoundState } = await import('../../src/persistence.js');
+        startRound([{ ...self(), scores: { 1: 5 } }, partner()]);
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        forgetRoundInMemory();
+        expect(loadRoundState('u1')).toBe(true);
+        const style = document.createElement('style');
+        style.textContent = (await import('node:fs')).readFileSync('src/style.css', 'utf8');
+        document.body.append(style);
+        document.body.classList.add('play-mode', 'round-active');
+        try {
+            loadHole();
+            const owner = document.querySelector('.is-primary .oc-card-name');
+            expect(owner.textContent).toContain('Alex');
+            expect(owner.textContent).toContain('Refused: Bob');
+            expect(owner.textContent).not.toContain('Refused: Alex');
+            expect(getComputedStyle(owner).position).toBe('absolute');
+            expect(getComputedStyle(owner).display).not.toBe('none');
+            document.body.classList.add('play-sheet-open');
+            expect(getComputedStyle(owner.querySelector('.map-refusal')).display).toBe('none');
+            expect(document.querySelectorAll('.oc-card-name')[1].textContent).toBe('Refused: Bob');
+        } finally {
+            document.body.classList.remove('play-mode', 'play-sheet-open', 'round-active');
+            style.remove();
+            forgetRoundInMemory();
+        }
+    });
+
     it.each(['solo', 'split', 'missing reply'])('notices a slow %s save without another tap or sending twice', async kind => {
         const { getDoc } = await import('firebase/firestore/lite');
         if (kind === 'split') startRound([self(), guest()]);

@@ -458,7 +458,7 @@ export function loadHole() {
             const girNow = derivedGir({ par: holePar, gross: holeScore, putts: p.simpleStats?.[AppState.currentHole]?.putts });
             const denied = refused.some(row => row.round.uid === p.uid);
             const label = (denied ? 'Refused: ' : '') + (p.name || p.playerName || p.uid);
-            if (saveRepair && isPrimary && (!self || denied)) pDiv.classList.add('show-card-owner');
+            if (saveRepair && isPrimary && (!self || refused.length)) pDiv.classList.add('show-card-owner');
             const owner = saveRepair ? ' aria-describedby="oc-card-owner-' + index + '"' : '';
             nameRow.innerHTML = `
             <span class="oc-card-name"${saveRepair ? ' id="oc-card-owner-' + index + '"' : ''}>${escapeHtml(saveRepair ? label : p.name)}</span>
@@ -466,6 +466,14 @@ export function loadHole() {
             <span class="oc-card-gir">${girNow === true ? 'GIR ✓' : (girNow === false ? 'no GIR' : '')}</span>
             ${isPrimary && blockedReason ? `<span class="oc-card-grossonly" title="${escapeHtml(blockedReason)}">Gross only</span>` : ''}
         `;
+            if (isPrimary && !denied && refused.length) {
+                // The sheet has individual labels. On the map only the
+                // primary card is visible, so identify both roles there.
+                const status = document.createElement('span');
+                status.className = 'map-refusal';
+                status.textContent = 'Refused: ' + refused.map(row => row.name).join(', ');
+                nameRow.querySelector('.oc-card-name').append(status);
+            }
             pDiv.appendChild(nameRow);
 
             const controlRow = document.createElement('div');
