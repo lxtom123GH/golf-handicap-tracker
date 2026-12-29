@@ -39,7 +39,7 @@ function selectEl(container, clubs, current) {
 
 function toPxPair(p, s) { return [p[0] * s, p[1] * s]; }
 
-function drawPanel(canvas, summary, norms) {
+function drawPanel(canvas, norms) {
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     const cssW = canvas.clientWidth || 300;
@@ -57,8 +57,7 @@ function drawPanel(canvas, summary, norms) {
         for (const curve of [n.intended, n.actual]) {
             for (const [x, y] of curve) maxExtent = Math.max(maxExtent, Math.abs(x), Math.abs(y));
         }
-        const f = summary.finish;
-        if (f.meanLongM) maxExtent = Math.max(maxExtent, Math.abs(f.meanLongM));
+        maxExtent = Math.max(maxExtent, Math.abs(n.finish[0]), Math.abs(n.finish[1]));
     }
     const pad = 30;
     const s = Math.min((cssW / 2 - pad) / maxExtent, (cssH - 2 * pad) / maxExtent);
@@ -84,6 +83,7 @@ function drawPanel(canvas, summary, norms) {
         ctx.stroke();
     }
     for (const n of norms) {
+        if (!n.actual.length) continue;
         ctx.strokeStyle = 'rgba(249,115,22,0.35)';
         ctx.lineWidth = 2.5;
         splinePath(ctx, n.actual.map(mapPt));
@@ -91,17 +91,20 @@ function drawPanel(canvas, summary, norms) {
     }
 
     // Mean finish + 1-sd ellipse (dashed).
-    const f = summary.finish;
-    if (f.meanLongM !== null) {
-        const [cx, cy] = mapPt([f.meanRightM, f.meanLongM]);
+    if (norms.length) {
+        const mean = axis => norms.reduce((sum, n) => sum + n.finish[axis], 0) / norms.length;
+        const sd = (axis, centre) => Math.sqrt(norms.reduce((sum, n) => sum + (n.finish[axis] - centre) ** 2, 0) / norms.length);
+        const x = mean(0), y = mean(1);
+        const sdX = sd(0, x), sdY = sd(1, y);
+        const [cx, cy] = mapPt([x, y]);
         ctx.fillStyle = '#f97316';
         ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
-        if (f.sdRightM !== null && f.sdLongM !== null && (f.sdRightM > 0.1 || f.sdLongM > 0.1)) {
+        if (sdX > 0.1 || sdY > 0.1) {
             ctx.strokeStyle = 'rgba(249,115,22,0.8)';
             ctx.lineWidth = 1.5;
             ctx.setLineDash([4, 3]);
             ctx.beginPath();
-            ctx.ellipse(cx, cy, Math.max(f.sdRightM * s, 2), Math.max(f.sdLongM * s, 2), 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, cy, Math.max(sdX * s, 2), Math.max(sdY * s, 2), 0, 0, Math.PI * 2);
             ctx.stroke();
             ctx.setLineDash([]);
         }
@@ -148,7 +151,7 @@ export function renderIntentPanel(container, shots) {
         const summary = summariseClub(clubShots);
         sentence.textContent = summary.sentence;
         const norms = clubShots.map(normaliseToIntent).filter(Boolean);
-        drawPanel(canvas, summary, norms);
+        drawPanel(canvas, norms);
         table.innerHTML = '';
         table.appendChild(el('div', '', `Planned — ${countRow('planned', summary.planned.startLine)} · shapes: ${countRow('shape', summary.planned.shape)}`));
         table.appendChild(el('div', '', `Executed — ${countRow('executed', summary.executed.startLine)} · shapes: ${countRow('shape', summary.executed.shape)}`));
