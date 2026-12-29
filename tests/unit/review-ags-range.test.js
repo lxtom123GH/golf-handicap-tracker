@@ -1,18 +1,18 @@
+import { savedRound, drafts, staged } from '../helpers/save-transaction.js';
 // Review never shows an adjusted score the database refuses: firestore.rules takes 1 to 200.
 // Shipped index.html, real course data and the real save; only Firebase is stubbed.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const cloud = vi.hoisted(() => ({ whs: {} }));
-vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
+vi.mock('../../src/firebase-config.js', () => ({ db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ path: name })), query: vi.fn(c => c), where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(),
     onSnapshot: vi.fn(() => () => {}), serverTimestamp: vi.fn(() => 'TS'),
     doc: vi.fn((_db, col, id) => ({ path: col, id })),
     getDoc: vi.fn(async () => ({ exists: () => false })), getDocs: vi.fn(async () => ({ docs: [], forEach: () => {} })),
     addDoc: vi.fn(async () => ({ id: 'c' })), updateDoc: vi.fn(), deleteDoc: vi.fn(), writeBatch: vi.fn(),
-    setDoc: vi.fn(async (ref, data) => { if (ref.path === 'whs_rounds') cloud.whs[data.uid] = data; }),
+    setDoc: vi.fn(),
 }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
 vi.mock('../../src/notifications.js', () => ({ initNotifications: vi.fn() }));
@@ -28,12 +28,12 @@ let AppState, COURSE_DATA, oc;
 beforeEach(async () => {
     vi.resetModules();
     localStorage.clear();
-    cloud.whs = {};
     Element.prototype.scrollIntoView = () => {};
     window.alert = vi.fn();
     document.body.innerHTML = page.body.innerHTML;
     ({ AppState } = await import('../../src/state.js'));
     ({ COURSE_DATA } = await import('../../src/course-data.js'));
+    await import('../../src/persistence.js');
     AppState.currentUser = { uid: 'u1' };
 });
 
@@ -71,7 +71,7 @@ describe.each([['live', false], ['after a reload', true]])('Review and the range
         ['Keperra Old + North, 3s, DH 0, saved as 9', { holes: 18, dailyHandicap: 0, gross: 3 }, 54, 9, 0],
         // Fallback: the nine has no 18-hole stroke index, so Save keeps the gross.
         ['Keperra West, 23s, DH 10, saved as 18', { holes: 9, dailyHandicap: 10, gross: 23 }, 63, 18, 207],
-    ])('%s: a dash and why, and Save is unchanged', async (_name, round, own, other, sent) => {
+    ])('%s: a dash and why, and Save retains the mismatched card as a draft', async (_name, round, own, other, sent) => {
         await start({ ...round, reloaded });
         expect(await review()).toEqual(shown(own, round.holes));
         oc.openFinishModal();
@@ -84,7 +84,10 @@ describe.each([['live', false], ['after a reload', true]])('Review and the range
         choose(String(other));
         $('btn-oc-save-whs').click();
         await wait();
-        expect(cloud.whs.u1.adjustedGross).toBe(sent);
+        expect(sent < 1 || sent > 200).toBe(true);
+        expect(staged).not.toHaveBeenCalled();
+        expect(drafts()).toEqual(AppState.liveRoundGroups);
+        expect($('locker-room-msg').textContent).toBe('Draft kept on this phone');
     });
 
     it.each([[198, 22], [207, 23]])('West saved as 18, gross %i: only a figure up to 200 is shown', async (total, gross) => {
