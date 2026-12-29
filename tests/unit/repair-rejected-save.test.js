@@ -399,6 +399,43 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it('reads the receipt when a second tab clears the same pending request', async () => {
+        const { getDoc } = await import('firebase/firestore/lite');
+        const { settleSend, waitingSave } = await import('../../src/persistence.js');
+        const held = Promise.withResolvers();
+        setDocBehaviour = () => held.promise;
+        try {
+            await save();
+            const item = waitingSave(roundId, 'u1');
+            const receipt = writes('users')[0][1];
+            settleSend(item, true, true, [], receipt.included);
+            getDoc.mockResolvedValueOnce({ exists: () => true, data: () => receipt });
+            window.dispatchEvent(new StorageEvent('storage', {
+                key: 'golf_sending_' + roundId + '_u1', oldValue: JSON.stringify(item), newValue: null
+            }));
+            await vi.waitFor(() => expect(heading()).toBe('Round was saved earlier'));
+            expect(whsWrites()).toHaveLength(1);
+            expect(document.querySelector('#btn-post-retry').classList.contains('hidden')).toBe(true);
+        } finally {
+            held.resolve();
+        }
+    });
+
+    it('offers the separate copy inside Finish on a refused card', async () => {
+        const { openFinishModal } = await import('../../src/oncourse.js');
+        document.querySelector('#oc-finish-modal').innerHTML = '<section id="oc-refused-copies" class="hidden"></section>';
+        localStorage.setItem('golf_conflict_test', JSON.stringify({ roundOwnerUid: 'u1', liveRoundGroups: [partner()] }));
+        localStorage.setItem('golf_conflict_foreign', JSON.stringify({ roundOwnerUid: 'other', liveRoundGroups: [guest()] }));
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        openFinishModal();
+        const copies = document.querySelector('#oc-refused-copies');
+        expect(copies.classList.contains('hidden')).toBe(false);
+        expect(copies.querySelector('summary').textContent).toContain('Separate copy');
+        expect(copies.textContent).toMatch(/Bob.*Hole 9: 5/);
+        expect(copies.textContent).not.toContain('Dad');
+    });
+
     it.each(['solo', 'split', 'missing reply'])('notices a slow %s save without another tap or sending twice', async kind => {
         const { getDoc } = await import('firebase/firestore/lite');
         if (kind === 'split') startRound([self(), guest()]);

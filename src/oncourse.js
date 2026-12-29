@@ -739,6 +739,12 @@ export function openFinishModal() {
     if (saveRepair) {
         for (const id of ['oc-save-plan', 'oc-save-feedback']) document.getElementById(id)?.classList.remove('hidden');
         const previous = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
+        const copies = document.getElementById('oc-refused-copies');
+        if (copies) {
+            copies.replaceChildren();
+            if (previous?.refused) renderSeparateCopies(copies);
+            copies.classList.toggle('hidden', !copies.childElementCount);
+        }
         document.getElementById('oc-save-feedback').textContent = conflictMessage() || unstoredScores() || (previous?.refused
             ? refusalMessage(previous) + ' Edit the card or try again.' : '');
     }
@@ -2227,17 +2233,7 @@ export function resumeGroupSave(restored = false, reconnect = false) {
 
 if (saveRepair) window.addEventListener('online', () => resumeGroupSave(false, true));
 
-function renderLocalCards() {
-    document.getElementById('oc-local-cards')?.classList.remove('hidden');
-    const list = document.getElementById('oc-local-cards');
-    if (!list) return;
-    list.replaceChildren();
-    for (const notice of recentSaves) {
-        if (notice.scorer !== AppState.currentUser?.uid) continue;
-        const text = document.createElement('p');
-        text.textContent = notice.text;
-        list.append(text);
-    }
+function renderSeparateCopies(list) {
     for (const card of conflictingCards(AppState.currentUser?.uid)) {
         const row = document.createElement('details');
         const title = document.createElement('summary');
@@ -2273,6 +2269,20 @@ function renderLocalCards() {
         }
         list.append(row);
     }
+}
+
+function renderLocalCards() {
+    document.getElementById('oc-local-cards')?.classList.remove('hidden');
+    const list = document.getElementById('oc-local-cards');
+    if (!list) return;
+    list.replaceChildren();
+    for (const notice of recentSaves) {
+        if (notice.scorer !== AppState.currentUser?.uid) continue;
+        const text = document.createElement('p');
+        text.textContent = notice.text;
+        list.append(text);
+    }
+    renderSeparateCopies(list);
     for (const card of localDrafts(AppState.currentUser?.uid)) {
         const player = card.liveRoundGroups[0];
         const row = document.createElement('p');
@@ -2317,6 +2327,27 @@ function renderLocalCards() {
         list.append(row);
     }
 }
+
+// Removal in another tab is a prompt to check, never proof of a save.
+// Only update the locker for this exact request, with a fresh server read.
+if (saveRepair) window.addEventListener('storage', async event => {
+    const scorer = AppState.currentUser?.uid;
+    if (!lockerAttempt || !scorer || event.newValue !== null
+        || event.key !== 'golf_sending_' + lockerGame + '_' + scorer) return;
+    let item;
+    try { item = JSON.parse(event.oldValue); } catch { return; }
+    const current = () => item?.attempt === lockerAttempt && item.game === lockerGame
+        && item.scorer === scorer && AppState.currentUser?.uid === scorer && auth.currentUser?.uid === scorer
+        && AppState.activeTab === 'oc-locker-room' && AppState.activeRoundId === item.game
+        && !waitingSave(item.game, scorer);
+    if (!current() || item.refused) return;
+    sendStatus('Save status changed', ['Checking the receipt. Check your record if this takes too long.'], true);
+    const result = await deliverCards({ ...item, checkOnly: true }).catch(() => null);
+    if (!current()) return;
+    renderLocalCards();
+    if (result?.state === 'saved') showReceipt(item, result, true);
+    else sendStatus('Save not confirmed', ['Check On Course and your record before trying again.'], true);
+});
 
 async function deliver(item) {
     const { game, scorer, attempt, rows, snapshot, holes } = item;
@@ -2424,6 +2455,12 @@ async function deliver(item) {
         return;
     }
 
+    showReceipt(item, result, foreground());
+}
+
+function showReceipt(item, result, foreground) {
+    const { game, scorer, snapshot, rows } = item;
+    const draftNote = describeDrafts(snapshot.liveRoundGroups.filter(p => !rows.some(r => r.round.uid === p.uid)));
     const included = result.data.included;
     const self = included.some(p => p.uid === scorer) && !result.different;
     const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
@@ -2440,7 +2477,7 @@ async function deliver(item) {
         skipped.length && 'No competition entry: ' + skipped.map(p => p.name).join(', ') + '.',
         draftNote, self && rows.find(r => r.round.uid === scorer)?.round.notCountingReason
     ];
-    if (!foreground()) {
+    if (!foreground) {
         recentSaves.unshift({ scorer, text: [snapshot.currentRoundCourseName, snapshot.currentRoundDate,
             heading, ...notes].filter(Boolean).join(' ') });
         if (recentSaves.length > 5) recentSaves.pop();
