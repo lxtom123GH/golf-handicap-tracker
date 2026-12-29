@@ -2241,6 +2241,27 @@ function renderLocalCards() {
             line.textContent = (player.name || player.uid) + ' · ' + Object.entries(player.scores || {})
                 .map(([hole, score]) => 'Hole ' + hole + ': ' + score).join(', ');
             row.append(line);
+            const typed = card.rows?.find(r => r.round.uid === player.uid);
+            const info = document.createElement('div');
+            const details = [];
+            for (const [hole, stats] of Object.entries(player.compStats || {})) {
+                for (const [name, count] of Object.entries(stats || {})) {
+                    details.push('Hole ' + hole + ' · ' + name + ': ' + count);
+                }
+            }
+            if (typed) {
+                const { round, competition } = typed;
+                if (competition) details.push('Rule points: ' + competition.rulePoints + ', total points: ' + competition.totalPoints);
+                details.push('Handicap: ' + (round.dailyHandicap ?? 'unknown'), 'Par: ' + round.par,
+                    'Rating: ' + round.rating + ', slope: ' + round.slope);
+                for (const h of round.holeScores) details.push('Hole ' + h.h + ' · par ' + h.par + ', putts ' + h.putts);
+                details.push('Greens: ' + round.stats.gir + ', fairways: ' + round.stats.fwy);
+                for (const [hole, awards] of Object.entries(round.bbbAwards || {})) {
+                    details.push('Hole ' + hole + ' · ' + Object.keys(awards).join(', '));
+                }
+            }
+            info.textContent = details.join(' · ');
+            row.append(info);
         }
         list.append(row);
     }
@@ -2399,10 +2420,11 @@ async function deliver(item) {
     const self = included.some(p => p.uid === scorer) && !result.different;
     const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
     const skipped = included.filter(p => result.data.compId && !p.entry);
-    const heading = result.different ? 'Different scores already saved'
+    const unreadable = included.some(p => p.mismatch === 'unknown');
+    const heading = unreadable ? 'Could not compare scores' : result.different ? 'Different scores already saved'
         : result.earlier ? 'Round was saved earlier' : 'Round Saved Successfully';
     const notes = [
-        result.different && 'The round was saved earlier. This copy did not replace the saved scores.',
+        !unreadable && result.different && 'The round was saved earlier. This copy did not replace the saved scores.',
         scoreDifferences(included),
         'Included: ' + included.map(p => p.name).join(', ') + '.',
         result.earlier ? 'This receipt shows the original save. Later changes are not shown.'

@@ -185,27 +185,53 @@ async function deliverGroup(item, refused) {
         }
     }
     if (pending) return { state: 'pending' };
-    if (included.length < rows.length) return { state: 'refused', included, blockedIds, different };
+    if (included.length < rows.length) return { state: 'refused', included, blockedIds, different, earlier };
     return { state: 'saved', data: { included, compId: rows[0].competition?.compId }, earlier, different };
 }
 
-// A group receipt has only one fingerprint. On a mismatch compare each
-// destination, without relying on Firestore to preserve object key order.
-// Deleted or inaccessible cards cannot justify a claim about these scores.
+// Keep existing receipt fingerprints compatible. They omit entered values
+// like awards, fairways and handicaps, so check the destinations whenever a
+// different attempt won. Ignore SDK timestamps and proposal-only metadata.
+function stable(value) {
+    return JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
+        ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+}
+
+function matches(saved, expected) {
+    return Object.entries(expected).every(([key, value]) => {
+        if (key !== 'date') return stable(saved[key]) === stable(value);
+        // A picked day survives the local queue as an ISO string.
+        if (!(value instanceof Date) && !(typeof value === 'string' && Number.isFinite(Date.parse(value)))) return true;
+        const actual = saved.date?.toMillis?.() ?? new Date(saved.date).getTime();
+        return actual === new Date(value).getTime();
+    });
+}
+
 export async function deliverCards(item, refused) {
     const result = await deliverGroup(item, refused);
-    if (!result.different) return result;
+    if (!result.different && (!result.earlier || result.data?.attempt === item.attempt)) return result;
     const receipt = result.data || result;
-    const scores = r => JSON.stringify([r.uid, r.totalGross, r.totalStableford, r.adjustedGross,
-        r.holeScores?.map(({ h, par, gross, putts }) => [h, par, gross, putts])]);
     const included = await Promise.all(receipt.included.map(async player => {
         const row = item.rows.find(r => r.round.uid === player.uid);
         if (!row) return player;
+        const different = { ...player, mismatch: 'different' };
+        const unknown = { ...player, mismatch: 'unknown' };
         try {
             const saved = (await getDocFromServer(doc(db, player.destination))).data();
-            if (saved) return scores(saved) === scores(row.round) ? player : { ...player, mismatch: 'different' };
-        } catch { /* keep the local copy for review */ }
-        return { ...player, mismatch: 'unknown' };
+            if (!saved) return unknown;
+            if (!matches(saved, row.round) || row.name !== player.name) return different;
+            if (player.entry) {
+                if (!row.competition) return different;
+                const entry = (await getDocFromServer(doc(db, player.entry))).data();
+                if (!entry) return unknown;
+                if (!matches(entry, row.competition)) return different;
+            } else if (row.competition && result.different) {
+                // No entry exists to verify the typed rule counts against.
+                return unknown;
+            }
+            return player;
+        } catch { return unknown; }
     }));
-    return result.data ? { ...result, data: { ...receipt, included } } : { ...result, included };
+    const different = included.some(p => p.mismatch);
+    return result.data ? { ...result, different, data: { ...receipt, included } } : { ...result, different, included };
 }

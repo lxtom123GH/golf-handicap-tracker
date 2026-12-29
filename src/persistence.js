@@ -578,7 +578,8 @@ export function settleSend(intent, confirmed, synced, blockedIds, included) {
     if (review?.length) {
         const { currentRoundCourseName, currentRoundDate, liveRoundGroups } = current.snapshot;
         const card = { roundOwnerUid: scorer, currentRoundCourseName, currentRoundDate,
-            liveRoundGroups: liveRoundGroups.filter(p => review.some(r => r.uid === p.uid)) };
+            liveRoundGroups: liveRoundGroups.filter(p => review.some(r => r.uid === p.uid)),
+            rows: current.rows.filter(row => review.some(r => r.uid === row.round.uid)) };
         // Never drop the protected request if there is no room for the copy.
         try { localStorage.setItem('golf_conflict_' + intent.attempt, JSON.stringify(card)); }
         catch { return false; }

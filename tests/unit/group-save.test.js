@@ -165,3 +165,25 @@ it.each([0, 1])('catches a difference on split receipt %i without writing either
         .toEqual([rows[index].round.uid]);
     expect(tx.set).not.toHaveBeenCalled();
 });
+
+it.each([
+    ['stats', { gir: 1, fwy: 2, putts: 14 }],
+    ['bbbAwards', { 3: { bingo: 'alex' } }],
+    ['dailyHandicap', 9],
+    ['date', new Date(2026, 5, 1)],
+    ['courseName', 'East'],
+    ['par', 36]
+])('detects a changed %s even with identical holes and competition counts', async (key, value) => {
+    const docs = new Map([['competitions/cup', { ownerId: 'alex' }]]);
+    const read = async path => ({ exists: () => docs.has(path), data: () => docs.get(path) });
+    tx.get.mockReset().mockImplementation(read);
+    getDocFromServer.mockImplementation(read);
+    tx.set.mockImplementation((path, row) => docs.set(path, row));
+    await commitGroup(request);
+    tx.set.mockClear();
+    const rows = request.rows.map((row, i) => i ? row : { ...row, round: { ...row.round, [key]: value } });
+    const result = await deliverCards({ ...request, rows, attempt: 'later' }, vi.fn());
+    expect(result.different).toBe(true);
+    expect(result.data.included.map(p => p.mismatch)).toEqual(['different', undefined]);
+    expect(tx.set).not.toHaveBeenCalled();
+});

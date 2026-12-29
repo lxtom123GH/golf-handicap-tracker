@@ -308,6 +308,46 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it.each(['group', 'split'])('preserves typed competition counts and names only Bob in a %s conflict', async kind => {
+        const { runTransaction, getDoc } = await import('firebase/firestore/lite');
+        const { waitingSave } = await import('../../src/persistence.js');
+        const { deliverCards } = await import('../../src/group-save.js');
+        document.body.insertAdjacentHTML('beforeend', '<section id="oc-local-cards"></section>');
+        const bob = { ...partner(), compStats: { 2: { Sand: 3 } } };
+        startRound(kind === 'group' ? [self(), bob] : [self(), bob, guest()]);
+        AppState.currentLiveCompId = 'cup';
+        AppState.currentLiveCompRules = [{ name: 'Sand', pts: 2 }];
+        const docs = new Map([['competitions/cup', { ownerId: 'u1' }]]);
+        const read = async key => ({ exists: () => docs.has(key), data: () => docs.get(key) });
+        const commit = async (_, callback) => {
+            const batch = new Map();
+            const result = await callback({ get: read, set: (key, data) => batch.set(key, data) });
+            if ([...batch.keys()].some(key => key.endsWith('_guest_dad'))) throw deny;
+            for (const [key, value] of batch) docs.set(key, value);
+            return result;
+        };
+        await getDoc.withImplementation(read, () => runTransaction.withImplementation(commit, async () => {
+            const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+            await save();
+            const first = waitingSave(roundId, 'u1');
+            first.attempt = 'other';
+            const entry = first.rows[1].competition;
+            entry.ruleCounts.Sand = 7;
+            entry.rulePoints += 8;
+            entry.totalPoints += 8;
+            await deliverCards(first, () => {});
+            online.mockReturnValue(true);
+            document.querySelector('#btn-post-retry').click();
+            await settleUi();
+        }));
+        const text = kind === 'split' ? warning() : document.querySelector('#locker-room-note').textContent;
+        expect(text).toContain('Scores differ: Bob.');
+        expect(text).not.toContain('approval: Bob');
+        if (kind === 'split') expect(text).toMatch(/Refused: Dad.*Saved: Alex/);
+        expect(document.querySelector('#oc-local-cards details').textContent).toMatch(/Bob.*Hole 2.*Sand.*3/);
+        expect(docs.get('comp_rounds/' + roundId + '_u1_u2').ruleCounts.Sand).toBe(7);
+    });
+
     it.each(['solo', 'split', 'missing reply'])('notices a slow %s save without another tap or sending twice', async kind => {
         const { getDoc } = await import('firebase/firestore/lite');
         if (kind === 'split') startRound([self(), guest()]);
