@@ -299,16 +299,20 @@ let _lastLoadedHole = null;
 // so the player can retry, and naturally stale once a new round starts.
 let _savedRoundId = null;
 
-/**
- * Has this round already been handed to the save (this session, or before a
- * reload: the end-of-round backup carries its id)? Abandon must not delete a
- * saved round (simplify C21, review P1).
- * @param {string|null} roundId
- * @returns {boolean}
- */
-export function roundAlreadySaved(roundId) {
-    if (!roundId) return false;
-    return _savedRoundId === roundId || lockerGame === roundId || hasRoundBackup(roundId);
+// A queue item outranks the original group's receipt when a player
+// finishes a draft later. Only a confirmed send can report a save.
+export function leaveRoundMessage(game, scorer) {
+    const item = waitingSave(game, scorer);
+    if (item?.refused) return 'Save refused for this attempt. Leave? The card is kept on this phone for you to edit in On Course.';
+    if (item) return 'Save not confirmed. Leave? The card is kept on this phone and will retry when connected.';
+    if (AppState.draftUid && localDrafts(scorer).some(card =>
+        card.activeRoundId === game && card.draftUid === AppState.draftUid)) return null;
+    if (_savedRoundId === game) return 'Save confirmed. Leave this round? Saved scores and logged shots will be left alone.';
+    // Legacy markers and a locker with lost storage cannot prove delivery.
+    if (lockerGame === game || hasRoundBackup(game)) {
+        return 'Leave this round? Any scores already sent to save and any logged shots will be left alone.';
+    }
+    return null;
 }
 /**
  * Owner 2026-10-06: GIR is worked out (on the green with two putts to

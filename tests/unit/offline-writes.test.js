@@ -230,6 +230,21 @@ describe('F-18 Abandon round works offline', () => {
         bindGlobalRoundActions();
     });
 
+    it('names a confirmed save only after acknowledgement, even if phone storage clears', async () => {
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: nineScores(4) }));
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settleUi();
+        expect(document.getElementById('locker-room-msg').textContent).toBe('Round Saved Successfully');
+        localStorage.clear();
+        document.getElementById('btn-oc-exit').click();
+        await settleUi();
+        expect(window.confirm.mock.calls[0][0]).toMatch(/Save confirmed.*Saved scores/);
+        expect(writeBatch).not.toHaveBeenCalled();
+        expect(AppState.activeRoundId).toBeNull();
+    });
+
     it.each(['waiting', 'refused'])('Abandon tells the truth about a %s card and keeps it on the phone', async state => {
         const { waitingSave } = await import('../../src/persistence.js');
         const { discardRound } = await import('../../src/modules/event-binders.js');

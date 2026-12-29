@@ -100,8 +100,8 @@ export function writeRoundBackup(backup) {
 }
 
 /**
- * True when an end-of-round backup exists for this round id, i.e. the round
- * was saved (simplify C21: Abandon must not delete a saved round).
+ * Look for a save marker or synced backup. A preparation backup alone
+ * does not mean any request was made.
  * @param {string} roundId
  * @returns {boolean}
  */
@@ -117,7 +117,8 @@ export function hasRoundBackup(roundId) {
     return listRoundBackups().some(key => {
         try {
             const backup = JSON.parse(localStorage.getItem(key) || 'null');
-            if (backup?.roundId) return backup.roundId === roundId;
+            if (!backup?.synced) return false;
+            if (backup.roundId) return backup.roundId === roundId;
             const savedAt = Number(key.slice(BACKUP_PREFIX.length));
             return Number.isFinite(started) && savedAt >= started;
         } catch {
