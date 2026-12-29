@@ -113,3 +113,20 @@ describe('readable competition entries', () => {
         expect(tx.set).not.toHaveBeenCalled();
     });
 });
+
+describe('identifying blocked direct writes after a refusal', () => {
+    it.each(['guest', 'admin'])('names the player when the %s permission is gone', async mode => {
+        const guest = mode === 'guest';
+        const round = { adjustedGross: 45, uid: guest ? 'guest_sam' : 'sam' };
+        if (guest) round.guestOwnerUid = request.scorer;
+        const rows = [{ round: { uid: 'alex', adjustedGross: 44 }, name: 'Alex' }, { round, name: 'Sam' }];
+        runTransaction.mockRejectedValueOnce(denied);
+        getDocFromServer.mockImplementation(async path => {
+            if (path === 'guests/guest_sam') throw denied;
+            if (path === 'users/alex') return { data: () => ({ isAdmin: false }) };
+            return missing;
+        });
+        expect(await commitGroup({ ...request, rows })).toMatchObject({ state: 'refused', blocked: ['Sam'] });
+        expect(tx.set).not.toHaveBeenCalled();
+    });
+});

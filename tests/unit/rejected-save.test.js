@@ -129,6 +129,71 @@ describe('F-5 a save that is REFUSED never reports success', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
+    it('retry reflects the refusal another tab already received without sending it again', async () => {
+        const { waitingSave, settleSend } = await import('../../src/persistence.js');
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        await save();
+        expect(heading()).toBe('Save not confirmed');
+        settleSend(waitingSave(roundId, 'u1'), false, false);
+        document.getElementById('btn-post-retry').click();
+        await settleUi();
+        expect(warning() + heading()).toMatch(/Save refused/);
+        expect(staged).not.toHaveBeenCalled();
+    });
+
+    it('updates a stale On Course retry button after a background refusal', async () => {
+        const { waitingSave, settleSend } = await import('../../src/persistence.js');
+        document.body.insertAdjacentHTML('beforeend', '<section id="oc-local-cards"></section>');
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        await save();
+        const list = document.querySelector('#oc-local-cards');
+        expect(list.textContent).toContain('Check and retry save');
+        settleSend(waitingSave(roundId, 'u1'), false, false);
+        list.querySelector('button').click();
+        expect(list.textContent).toMatch(/Save refused.*Edit card/);
+        expect(staged).not.toHaveBeenCalled();
+    });
+
+    it('keeps an incomplete refusal as one editable refused card with matching instructions', async () => {
+        const { waitingSave } = await import('../../src/persistence.js');
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        expect(warning()).toMatch(/Save refused/);
+        AppState.liveRoundGroups = [{ ...self(), scores: { 1: 4 } }];
+        staged.mockClear();
+        await save();
+        expect(heading()).toMatch(/refused card/i);
+        expect(document.querySelector('#locker-room-note').textContent).toMatch(/Edit card/);
+        expect(waitingSave(roundId, 'u1').snapshot.liveRoundGroups).toEqual(AppState.liveRoundGroups);
+        expect(Object.keys(localStorage).filter(k => k.startsWith('golf_draft_'))).toEqual([]);
+        expect(staged).not.toHaveBeenCalled();
+    });
+
+    it('never calls a reopened draft Save confirmed because the group already saved', async () => {
+        const { leaveRoundMessage, endRoundCleanup } = await import('../../src/oncourse.js');
+        const { localDrafts, useLocalCard } = await import('../../src/persistence.js');
+        startRound([self(), { ...partner(), scores: { 1: 5 } }]);
+        await save();
+        expect(heading()).toBe('Round Saved Successfully');
+        endRoundCleanup();
+        await useLocalCard(localDrafts('u1')[0]);
+        expect(AppState.draftUid).toBe('u2');
+        expect(leaveRoundMessage(roundId, 'u1')).toBeNull();
+        endRoundCleanup();
+    });
+
+    it.each([201, 45])('only identifies a refused player with evidence (adjusted gross %i)', async gross => {
+        const { convertStablefordToAGS } = await import('../../src/whs.js');
+        startRound([self(), partner()]);
+        convertStablefordToAGS.mockReturnValueOnce(45).mockReturnValueOnce(gross);
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        expect(warning()).toMatch(/Save refused/);
+        if (gross > 200) expect(warning()).toMatch(/Bob.*200/);
+        else expect(warning()).toMatch(/don't know which/i);
+        expect(heading()).not.toMatch(/saved/i);
+    });
+
     it.each(['foreground', 'background', 'switched'])('protects a %s refusal and never resends on connect', async mode => {
         const { waitingSave, queuedSaves, forgetRoundInMemory } = await import('../../src/persistence.js');
         const { auth } = await import('../../src/firebase-config.js');
