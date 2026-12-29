@@ -2,11 +2,10 @@ import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { registerAndVerifySignup, seedPreapprovedEmail, throwawayEmail } from './helpers/emulator.js';
 
-// A config without firestore.rules accepts the guest's empty card, so only the
-// pending half can be checked there. Both tracked configs load the rules.
+// Check the confirmed result against the same rules as the app.
 const rulesLoaded = Boolean(JSON.parse(readFileSync(process.env.EMU_CONFIG || 'firebase.json', 'utf8')).firestore?.rules);
 
-test('landscape Locker Room header stays neutral while offline and after a guest save is refused', async ({ page }) => {
+test('landscape Locker Room header stays neutral while offline and after saving with an unfinished guest', async ({ page }) => {
     test.setTimeout(120_000);
     const email = throwawayEmail('locker');
     await seedPreapprovedEmail(email);
@@ -26,7 +25,7 @@ test('landscape Locker Room header stays neutral while offline and after a guest
     await expect(page.locator('#oc-players-list')).toContainText('Sam');
     await page.locator('#btn-oc-start').click();
 
-    // Leave the guest without a handicap or scores so the emulator refuses that card.
+    // Leave the guest without a handicap or scores so that card stays a draft.
     const mine = page.locator('#oc-group-scores .compact-score-card').first();
     for (let hole = 1; hole <= 9; hole++) {
         for (let stroke = 0; stroke < 4; stroke++) await mine.locator('.btn-grid-plus').click();
@@ -41,19 +40,22 @@ test('landscape Locker Room header stays neutral while offline and after a guest
 
     const subtitle = page.locator('#oc-locker-room .branding p');
     const heading = page.locator('#locker-room-msg');
-    const detail = page.locator('#locker-room-err');
-    await expect(heading).toHaveText('Round Saved Locally');
-    await expect(detail).toContainText('Cloud sync is pending');
+    const detail = page.locator('#locker-room-note');
+    const draft = 'Draft on this phone only, excluded from scoring and competition: Sam.';
+    await expect(heading).toHaveText('Save not confirmed');
+    await expect(detail).toHaveText('Card kept on this phone. Reconnect or check again. ' + draft);
     await expect(subtitle).toBeVisible();
     const pending = await subtitle.innerText();
     expect(pending).toBe('Round finished');
     if (!rulesLoaded) return;
 
     await page.context().setOffline(false);
-    await expect(heading).toHaveText('Round NOT saved to the cloud', { timeout: 30_000 });
-    await expect(detail).toContainText("Could not save Sam's round");
+    await expect(heading).toHaveText('Round Saved Successfully', { timeout: 30_000 });
+    await expect(detail).toHaveText('Included: West Golfer. ' + draft
+        + ' No Daily Handicap is available, so this round is gross-only.'
+        + ' Check your index and handicap category, or enter a known Daily Handicap at Start Round.');
     await expect(subtitle).toBeVisible();
-    expect({ pending, refused: await subtitle.innerText() }).toEqual({
-        pending: 'Round finished', refused: 'Round finished',
+    expect({ pending, confirmed: await subtitle.innerText() }).toEqual({
+        pending: 'Round finished', confirmed: 'Round finished',
     });
 });
