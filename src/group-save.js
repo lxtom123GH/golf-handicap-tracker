@@ -21,12 +21,12 @@ export async function commitGroup({ game, scorer, attempt, rows }) {
     }
     const receipt = doc(db, 'users', scorer, 'prefs', 'save_' + game);
     let fingerprint;
-    const saved = data => ({ state: 'saved', data, different: data.fingerprint !== fingerprint });
+    const saved = (data, earlier) => ({ state: 'saved', data, earlier, different: data.fingerprint !== fingerprint });
     try {
         fingerprint = await scoreFingerprint(rows);
         const result = await runTransaction(db, async tx => {
             const existing = await tx.get(receipt);
-            if (existing.exists()) return existing.data();
+            if (existing.exists()) return saved(existing.data(), true);
 
             const compId = rows[0].competition?.compId;
             let cup;
@@ -41,25 +41,31 @@ export async function commitGroup({ game, scorer, attempt, rows }) {
             }
             const member = uid => cup?.ownerId === uid || cup?.invitedUIDs?.includes(uid);
             const included = [];
-            for (const { round, proposal, name, competition } of rows) {
+            if (auth.currentUser?.uid !== scorer) throw new Error('Scorer changed');
+            for (const row of rows) {
+                const { proposal, name, competition } = row;
+                // JSON turns Dates into strings and loses SDK sentinels.
+                const date = row.round.date;
+                const round = { ...row.round, date: typeof date === 'string' ? new Date(date)
+                    : date instanceof Date ? date : serverTimestamp() };
                 const { uid } = round;
                 const id = uid === scorer ? game + '_' + scorer : game + '_' + scorer + '_' + uid;
                 const destination = (proposal ? 'pending_rounds/' : 'whs_rounds/') + id;
                 tx.set(doc(db, destination), proposal ? proposalData(scorer, uid, name, round) : round);
                 const entry = competition && member(scorer) && member(uid) ? 'comp_rounds/' + id : null;
-                if (entry) tx.set(doc(db, entry), competition);
+                if (entry) tx.set(doc(db, entry), { ...competition, date: serverTimestamp() });
                 included.push({ uid, name, destination, entry });
             }
             const data = { attempt, fingerprint, included, compId: compId || null, time: serverTimestamp() };
             tx.set(receipt, data);
-            return data;
+            return saved(data, false);
         }, { maxAttempts: 1 });
-        return saved(result);
+        return result;
     } catch (error) {
         // Even permission-denied can mean the OTHER copy already succeeded.
         try {
             const fresh = await getDocFromServer(receipt);
-            if (fresh.exists()) return saved(fresh.data());
+            if (fresh.exists()) return saved(fresh.data(), true);
             if (error.code === 'permission-denied') return { state: 'refused' };
         } catch { /* no authoritative answer */ }
         return { state: 'pending' };

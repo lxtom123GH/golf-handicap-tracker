@@ -45,3 +45,11 @@ describe('competition read', () => {
         expect(getDocFromServer).toHaveBeenCalledWith('users/alex/prefs/save_round_42');
     });
 });
+
+it('identifies an earlier receipt after an uncertain reply without rewriting results', async () => {
+    tx.get.mockRejectedValueOnce(denied);
+    runTransaction.mockRejectedValueOnce(denied);
+    getDocFromServer.mockResolvedValueOnce({ exists: () => true, data: () => ({ attempt: 'other' }) });
+    expect(await commitGroup(request)).toMatchObject({ state: 'saved', earlier: true });
+    expect(tx.set).not.toHaveBeenCalled();
+});
