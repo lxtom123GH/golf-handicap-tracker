@@ -445,7 +445,7 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
             if (waiting?.attempt !== refused.attempt) return;
         } else if (waiting || localStorage.getItem(key) !== JSON.stringify(card)) return;
         if (discard) {
-            if (confirm('Discard this draft from this phone? This cannot be undone.')) localStorage.removeItem(key);
+            discardDraft(game, scorer, draftUid);
             return;
         }
         if (!confirmRoundStart(game)) return;
@@ -459,4 +459,13 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
     } finally {
         if (!AppState.activeRoundId) releaseRoundEditor();
     }
+}
+
+// A draft can share a game id with signed cards. Discard only this
+// player's local copy, never the group's shots or results.
+export function discardDraft(game, scorer, uid) {
+    if (waitingSave(game, scorer)) return false;
+    if (!confirm('Discard this draft from this phone? This cannot be undone.')) return false;
+    localStorage.removeItem(draftKey(game, scorer, uid));
+    return true;
 }

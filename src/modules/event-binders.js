@@ -1038,6 +1038,11 @@ export async function discardRound() {
 
 async function discardRoundOnce() {
     const { endRoundCleanup, roundAlreadySaved } = await import('../oncourse.js');
+    if (AppState.draftUid) {
+        const { discardDraft } = await import('../persistence.js');
+        if (discardDraft(AppState.activeRoundId, AppState.currentUser?.uid, AppState.draftUid)) endRoundCleanup();
+        return;
+    }
     // Review P1: saving doesn't end the round (the locker room does), and a
     // reload there restores it as live. Abandoning THAT must never delete the
     // saved handicap round or its shots: leave it, keep the data.

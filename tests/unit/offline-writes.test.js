@@ -373,3 +373,28 @@ describe('F-18 Abandon round works offline', () => {
         expect(doc.mock.calls.filter(c => c[1] === 'whs_rounds')).toHaveLength(0);
     });
 });
+
+it('discarding an open draft never claims it was sent or deletes the original group shots', async () => {
+    localStorage.clear();
+    AppState.activeRoundId = null;
+    roundDom();
+    startRound();
+    const uid = 'u1';
+    AppState.draftUid = uid;
+    const key = 'golf_draft_' + JSON.stringify([roundId, uid, uid]);
+    localStorage.setItem(key, JSON.stringify({ draftUid: uid, roundOwnerUid: uid, activeRoundId: roundId }));
+    localStorage.setItem('golf_last_saved_round', roundId);
+    bindGlobalRoundActions();
+    getDocs.mockClear();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const exit = document.getElementById('btn-oc-exit');
+    exit.click();
+    await settleUi();
+    expect(window.confirm.mock.calls[0][0]).toMatch(/discard.*draft/i);
+    expect(localStorage.getItem(key)).toBeTruthy();
+    exit.click();
+    await settleUi();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(AppState.activeRoundId).toBeNull();
+    expect(getDocs).not.toHaveBeenCalled();
+});
