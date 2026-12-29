@@ -176,11 +176,14 @@ export function saveRoundState() {
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
     const write = () => {
-        // Editing a refusal must survive replacement of the shared slot.
+        // Reopened cards must survive replacement of the shared slot.
         // Teardown clears the group before it releases the active round.
         const item = waitingSave(roundId, roundOwnerUid);
         if (item?.refused && stateToSave.liveRoundGroups.length) {
             localStorage.setItem(sendKey(roundId, roundOwnerUid), JSON.stringify({ ...item, snapshot: stateToSave }));
+        } else if (!item && stateToSave.draftUid && stateToSave.liveRoundGroups.length) {
+            const key = draftKey(roundId, roundOwnerUid, stateToSave.draftUid);
+            if (localStorage.getItem(key)) localStorage.setItem(key, payload);
         }
         writeRoundSnapshot(roundId, payload);
         firstWritePending = false;
