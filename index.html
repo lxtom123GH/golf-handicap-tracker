@@ -632,6 +632,7 @@
 
             <!-- Setup Screen -->
             <div id="oncourse-setup" class="card">
+                <section id="oc-local-cards" aria-live="polite"></section>
                 <h2 style="margin-bottom:20px;">⛳ Start New Round</h2>
                 <div id="oc-round-in-use" class="hidden">
                     <p role="status"></p>
@@ -1361,6 +1362,8 @@
                         <div id="oc-finish-unscored" class="hidden" role="status" style="overflow-wrap:anywhere;"></div>
                     </div>
                     <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px;">
+                        <p id="oc-save-plan" role="status" style="overflow-wrap:anywhere;"></p>
+                        <p id="oc-save-feedback" role="status"></p>
                         <button type="button" id="btn-oc-save-whs" class="btn btn-primary"
                             style="padding:15px; font-size:1.1rem; background-color: var(--success-readable);">Confirm & Save
                             Round</button>
@@ -1494,12 +1497,10 @@
 
             <div class="card" style="text-align:center; padding: 40px 20px; max-width: 600px; margin: 20px auto;">
                 <div style="font-size: 4rem; margin-bottom: 20px;">⛳</div>
-                <h2 id="locker-room-msg" style="color: var(--primary-color); margin-bottom: 10px;">Round Saved
-                    Successfully
-                </h2>
+                <h2 id="locker-room-msg" style="color: var(--primary-color); margin-bottom: 10px;">Save pending</h2>
                 <p id="locker-room-err" class="hidden"
                     style="background: #fee2e2; color: #b91c1c; padding: 10px; border-radius: 8px; font-weight: bold; margin-bottom: 20px; border: 1px solid #fecaca;">
-                    ⚠️ Cloud sync failed. Round saved locally for now.
+                    Save not confirmed.
                 </p>
 
                 <p id="locker-room-note" class="hidden"
@@ -1516,6 +1517,7 @@
                     style="display:flex; flex-direction:column; gap:8px; margin-top:10px; text-align:left;"></div>
 
                 <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 30px;">
+                    <button id="btn-post-retry" class="btn btn-primary hidden">Check and retry save</button>
                     <button id="btn-post-analyze" class="btn btn-primary"
                         style="width:100%; padding: 15px; font-size: 1.1rem;">📊 Run Stat Analysis</button>
                     <button id="btn-post-audio" class="btn btn-secondary"

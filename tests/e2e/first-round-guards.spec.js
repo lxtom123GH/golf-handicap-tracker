@@ -92,7 +92,7 @@ test('first nine: reload partway, finish offline, reconnect, one stored row, the
 
     const heading = page.locator('#locker-room-msg');
     const milestones = page.locator('#locker-milestones');
-    await expect(heading).toHaveText('Round Saved Locally');
+    await expect(heading).toHaveText('Save not confirmed');
     await testInfo.attach('offline-receipt', { body: await page.screenshot(), contentType: 'image/png' });
     await expect(milestones).toContainText('on your record'); // earned, but held back
     await expect(milestones).toBeHidden();

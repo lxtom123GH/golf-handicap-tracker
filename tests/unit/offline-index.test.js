@@ -1,3 +1,4 @@
+import { staged, mountSaveControls } from '../helpers/save-transaction.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { auth } from '../../src/firebase-config.js';
@@ -8,7 +9,7 @@ import { getPlayerHandicap } from '../../src/oncourse.js';
 import { bindCourseSelect, bindStartRound, updateDhPreview } from '../../src/modules/event-binders.js';
 import { setPlayerHandicapCategory } from '../../src/handicap-category.js';
 
-vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: {}, functions: {} }));
+vi.mock('../../src/firebase-config.js', () => ({ db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: {}, functions: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn(), query: vi.fn(), where: vi.fn(), orderBy: vi.fn(), onSnapshot: vi.fn(),
     serverTimestamp: vi.fn(), doc: (_db, ...path) => path.join('/'), getDoc: vi.fn(), updateDoc: vi.fn(), setDoc: vi.fn(async () => {}),
@@ -106,8 +107,10 @@ it('restores the next setup after refusal while the started card saves its origi
     // Four over on SI 4, par elsewhere. DH 2 caps hole one at 7, DH 6 at 8.
     const scores = { 1: 9, 2: 4, 3: 4, 4: 3, 5: 5, 6: 3, 7: 4, 8: 3, 9: 5 };
     mutateList('liveRoundGroups', list => { list[0] = { ...list[0], scores }; });
+    mountSaveControls();
     document.getElementById('btn-oc-save-whs').click();
-    expect(setDoc).toHaveBeenCalledWith(expect.stringMatching(/^whs_rounds\//), expect.objectContaining({
+    await vi.waitFor(() => expect(staged).toHaveBeenCalled());
+    expect(staged).toHaveBeenCalledWith(expect.stringMatching(/^whs_rounds\//), expect.objectContaining({
         dailyHandicap: 2, totalStableford: 18, adjustedGross: 38,
     }));
 });

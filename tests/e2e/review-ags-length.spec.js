@@ -53,7 +53,7 @@ for (const { holes, dh, own, other, changed } of [
     { holes: 9, dh: '10', own: '49', other: '18', changed: '56' },
 ]) {
     for (const reloaded of [false, true]) {
-        test(`a complete ${holes} saved as ${other}${reloaded ? ' after a reload' : ''}: Review says so and matches the stored row`, async ({ page }, testInfo) => {
+        test(`a complete ${holes} with ${other} chosen${reloaded ? ' after a reload' : ''}: Review follows the choice and the draft keeps the original scores`, async ({ page }, testInfo) => {
             test.setTimeout(150_000);
             const email = await start(page, holes, dh);
             const pars = await page.evaluate(() => JSON.parse(localStorage.getItem('golf_round_state')).currentCoursePars);
@@ -84,11 +84,22 @@ for (const { holes, dh, own, other, changed } of [
             await review(changed, other, !reloaded);
             await open(page, '#btn-oc-finish');
             await page.locator('#oc-finish-holes').selectOption(other);
+            await expect(page.locator('#oc-save-plan')).toContainText('Draft on this phone only');
+            await page.locator('#btn-oc-save-whs').dispatchEvent('click');
+            await expect(page.locator('#locker-room-msg')).toHaveText('Draft kept on this phone');
+            const [owner] = await findDocs('users', 'email', email);
+            expect(await findDocs('whs_rounds', 'uid', owner._id)).toEqual([]);
+            await page.locator('#btn-post-home').click();
+            await page.getByText('Reopen draft', { exact: true }).click();
+            await expect(page.locator('#oncourse-hub')).toBeVisible();
+            await open(page, '#btn-oc-finish');
+            await expect(page.locator('#oc-finish-holes')).toHaveValue(String(holes));
             await page.locator('#btn-oc-save-whs').dispatchEvent('click'); // WebKit's smooth scroll may not settle
             await expect(page.locator('#locker-room-msg')).toHaveText('Round Saved Successfully', { timeout: 30_000 });
             const [user] = await findDocs('users', 'email', email);
             const [round] = await findDocs('whs_rounds', 'uid', user._id);
-            expect(String(round.adjustedGross)).toBe(changed);
+            expect(String(round.adjustedGross)).toBe(own);
+            expect(round.holeScores.map(r => r.gross)).toEqual(holes === 9 ? [12, 5, 6, 8, 5, 6, 7, 4, 3] : pars);
         });
     }
 }

@@ -63,7 +63,7 @@ describe('WHS: 14 holes for an 18; unplayed holes are net par', () => {
 
 describe('openFinishModal', () => {
     beforeEach(() => {
-        document.body.innerHTML = `<div id="oc-finish-modal" class="hidden"></div>
+        document.body.innerHTML = `<p id="oc-save-feedback"></p><div id="oc-finish-modal" class="hidden"></div>
             <select id="oc-finish-holes"><option value="9">9</option><option value="18">18</option></select>
             <p id="oc-finish-holes-warn" class="hidden"></p>`;
         UI.ocTeeSelect = { value: '' };
@@ -92,7 +92,7 @@ describe('openFinishModal', () => {
         sel.value = '18';
         sel.dispatchEvent(new Event('change'));
         expect(warn.classList.contains('hidden')).toBe(false);
-        expect(warn.textContent).toBe("You scored 9 holes but chose 18. Fewer than 14 holes won't count as an 18.");
+        expect(warn.textContent).toBe("You scored 9 holes but chose 18. An incomplete 18 stays a draft and won't count.");
         sel.value = '9';
         sel.dispatchEvent(new Event('change'));
         expect(warn.classList.contains('hidden')).toBe(true);
@@ -135,7 +135,7 @@ describe('openFinishModal', () => {
         AppState.liveRoundGroups = [card('me', Array.from({ length: 12 }, (_, i) => i + 1))];
         openFinishModal();
         expect(document.getElementById('oc-finish-holes').value).toBe('18');
-        expect(document.getElementById('oc-finish-holes-warn').textContent).toMatch(/Fewer than 14 holes won't count as an 18/);
+        expect(document.getElementById('oc-finish-holes-warn').textContent).toMatch(/An incomplete 18 stays a draft and won't count/);
     });
 
     it('a full 18 stays 18', () => {

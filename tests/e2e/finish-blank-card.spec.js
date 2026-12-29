@@ -54,7 +54,11 @@ test('nobody has scored: Finish lists it and does not invite a save, live and af
             expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
             await testInfo.attach(`list-${width}-${reloaded}`, { body: await page.screenshot(), contentType: 'image/png' });
             const save = page.locator('#btn-oc-save-whs');
-            await save.scrollIntoViewIfNeeded();
+            await save.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+            await expect(save).toHaveText('Keep drafts on this phone');
+            await expect(page.locator('#oc-save-plan')).toHaveText(
+                `No cards will be sent. Draft on this phone only, excluded from scoring and competition: Display Golfer, ${guest}.`
+            );
             await expect(save).toBeInViewport({ ratio: 1 });
             await expect(save).toBeEnabled();
         }

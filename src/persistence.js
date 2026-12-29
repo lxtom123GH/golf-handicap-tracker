@@ -4,9 +4,9 @@
 // ==========================================
 import { AppState } from './state.js';
 import { claimRoundEditor, releaseRoundEditor, hideRoundNotice } from './round-editor.js';
-import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
+import { loadHole, resumeGpsIfWasOn, resumeGroupSave } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
-import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, writeRoundSnapshot } from './round-snapshot.js';
+import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, confirmRoundStart, writeRoundSnapshot } from './round-snapshot.js';
 
 // Fields we want to persist (Round specific)
 const PERSIST_FIELDS = [
@@ -26,6 +26,7 @@ const PERSIST_FIELDS = [
     'currentLiveCompRules',
     'currentHoleShots',
     'activeRoundId',
+    'draftUid',
     'currentRoundDate',
     'myBag',
     // S5: the per-round GPS bias and its truth pairs — plain JSON, reset in
@@ -99,8 +100,8 @@ export function writeRoundBackup(backup) {
 }
 
 /**
- * True when an end-of-round backup exists for this round id, i.e. the round
- * was saved (simplify C21: Abandon must not delete a saved round).
+ * Look for a save marker or synced backup. A preparation backup alone
+ * does not mean any request was made.
  * @param {string} roundId
  * @returns {boolean}
  */
@@ -116,7 +117,8 @@ export function hasRoundBackup(roundId) {
     return listRoundBackups().some(key => {
         try {
             const backup = JSON.parse(localStorage.getItem(key) || 'null');
-            if (backup?.roundId) return backup.roundId === roundId;
+            if (!backup?.synced) return false;
+            if (backup.roundId) return backup.roundId === roundId;
             const savedAt = Number(key.slice(BACKUP_PREFIX.length));
             return Number.isFinite(started) && savedAt >= started;
         } catch {
@@ -154,6 +156,58 @@ export function markRoundBackupUnsynced(key) {
 let roundOwnerUid = null;
 let firstWritePending = false;
 
+// Web Locks normally admit a single editor. Also check the protected copy
+// before every write, including pagehide and Save, in case a tab outlives
+// its lock. An attempt alone does not identify a revision of the scores.
+let editing = null;
+function rememberCard(snapshot, item) {
+    editing = item || snapshot.draftUid ? {
+        game: snapshot.activeRoundId, draftUid: snapshot.draftUid,
+        attempt: item?.attempt, groups: JSON.stringify(snapshot.liveRoundGroups)
+    } : null;
+}
+
+function cardChanged() {
+    if (!editing) return false;
+    if (editing.conflict) return true;
+    const { game, draftUid } = editing;
+    const item = waitingSave(game, roundOwnerUid);
+    let copy;
+    try {
+        copy = item ? item.snapshot : JSON.parse(localStorage.getItem(draftKey(game, roundOwnerUid, draftUid)));
+    } catch { return true; }
+    return item?.attempt !== editing.attempt || JSON.stringify(copy?.liveRoundGroups) !== editing.groups;
+}
+
+export function conflictingCards(scorer) {
+    if (!scorer) return [];
+    return Object.keys(localStorage).filter(key => key.startsWith('golf_conflict_')).flatMap(key => {
+        try {
+            const card = JSON.parse(localStorage.getItem(key));
+            if (card.roundOwnerUid === scorer) return [card];
+        } catch { /* leave unreadable slots intact */ }
+        return [];
+    });
+}
+
+export function conflictMessage() {
+    if (!cardChanged()) return '';
+    return 'Another tab changed this card. This tab cannot replace it. '
+        + (editing.conflict ? 'Check your separate copy in On Course before editing the latest card.'
+            : 'Open the latest card from On Course.');
+}
+
+function keepSeparateCopy(snapshot, payload) {
+    if (!snapshot.liveRoundGroups.length) return;
+    const groups = JSON.stringify(snapshot.liveRoundGroups);
+    if (groups === editing.groups && !editing.conflict) return;
+    const key = editing.conflict || 'golf_conflict_' + crypto.randomUUID();
+    localStorage.setItem(key, payload);
+    const first = !editing.conflict;
+    editing.conflict = key;
+    if (first) alert(conflictMessage());
+}
+
 /**
  * Save current round state to localStorage
  */
@@ -161,7 +215,7 @@ export function saveRoundState() {
     const roundId = AppState.activeRoundId;
     // A background tab can still receive stateChange or pagehide after the
     // golfer confirmed a replacement elsewhere.
-    if (!roundId || !canSaveRound(roundId, firstWritePending)) return;
+    if (!roundId) return;
 
     const stateToSave = { roundOwnerUid };
     PERSIST_FIELDS.forEach(field => {
@@ -174,6 +228,25 @@ export function saveRoundState() {
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
     const write = () => {
+        if (cardChanged()) return keepSeparateCopy(stateToSave, payload);
+        if (!canSaveRound(roundId, firstWritePending)) {
+            if (editing) keepSeparateCopy(stateToSave, payload);
+            return;
+        }
+        // Reopened cards must survive replacement of the shared slot.
+        // Teardown clears the group before it releases the active round.
+        const item = waitingSave(roundId, roundOwnerUid);
+        if (item?.refused && stateToSave.liveRoundGroups.length) {
+            localStorage.setItem(sendKey(roundId, roundOwnerUid), JSON.stringify({ ...item, snapshot: stateToSave }));
+        } else if (!item && stateToSave.draftUid && stateToSave.liveRoundGroups.length) {
+            const key = draftKey(roundId, roundOwnerUid, stateToSave.draftUid);
+            if (localStorage.getItem(key)) localStorage.setItem(key, payload);
+        }
+        if (item && !item.refused && stateToSave.liveRoundGroups.length) {
+            // A pending request is immutable until its answer arrives.
+            return;
+        }
+        if (editing && stateToSave.liveRoundGroups.length) editing.groups = JSON.stringify(stateToSave.liveRoundGroups);
         writeRoundSnapshot(roundId, payload);
         firstWritePending = false;
     };
@@ -217,6 +290,7 @@ export function loadRoundState(uid = AppState.currentUser?.uid) {
     applyingSnapshot = true;
     try {
         roundOwnerUid = saved.roundOwnerUid ?? null;
+        rememberCard(saved, waitingSave(saved.activeRoundId, roundOwnerUid));
         for (const field of PERSIST_FIELDS) {
             if (Object.hasOwn(saved, field)) AppState[field] = saved[field];
         }
@@ -238,6 +312,7 @@ export function clearRoundState() {
 export function forgetRoundInMemory() {
     applyingSnapshot = true;
     try {
+        editing = null;
         roundOwnerUid = null;
         firstWritePending = false;
         for (const [field, value] of roundDefaults) AppState[field] = structuredClone(value);
@@ -272,7 +347,7 @@ export async function initializeAppRouting() {
  * @param {string} uid - The authenticated, approved user's uid.
  */
 export function presentRestoredRound(uid) {
-    if (!AppState.activeRoundId) return;
+    if (!AppState.activeRoundId) return resumeGroupSave();
 
     const { activeRoundId, liveRoundGroups } = AppState;
     if (restoreDecision({ activeRoundId, roundOwnerUid, liveRoundGroups }, uid) !== 'present') {
@@ -306,6 +381,7 @@ export function presentRestoredRound(uid) {
 
     // Global override for AI Coach redirects
     window.isRestoringRound = true;
+    resumeGroupSave(true);
 }
 
 // F-13 belt and braces: a phone that backgrounds or kills the tab fires
@@ -329,11 +405,13 @@ window.addEventListener('stateChange', (e) => {
     if (property === 'activeRoundId') {
         // Only a new round may create an empty slot. Once persisted, an
         // empty slot means another tab ended the round.
+        const stale = !newValue && cardChanged();
+        editing = null;
         firstWritePending = Boolean(newValue);
         if (!newValue) {
             roundOwnerUid = null;
             try {
-                if (readRoundSnapshot()?.activeRoundId === e.detail.oldValue) clearRoundState();
+                if (!stale && readRoundSnapshot()?.activeRoundId === e.detail.oldValue) clearRoundState();
             } finally {
                 releaseRoundEditor();
             }
@@ -343,3 +421,169 @@ window.addEventListener('stateChange', (e) => {
     }
     if (AppState.activeRoundId) saveRoundState();
 });
+
+// The old app can still read the active card. Keep the send instruction
+// separate and synchronous so closing immediately after the tap is safe.
+function sendKey(game, scorer) {
+    return 'golf_sending_' + game + '_' + scorer;
+}
+
+export function waitingSave(game, scorer) {
+    try { return JSON.parse(localStorage.getItem(sendKey(game, scorer))); }
+    catch { return null; }
+}
+
+export function prepareSend(game, scorer, holes, drafts, rows) {
+    // A quota failure may have left the active snapshot one edit behind.
+    saveRoundState();
+    if (cardChanged()) throw new Error(conflictMessage());
+    const snapshot = readRoundSnapshot();
+    if (snapshot?.activeRoundId !== game || restoreDecision(snapshot, scorer) !== 'present'
+        || JSON.stringify(snapshot.liveRoundGroups) !== JSON.stringify(AppState.liveRoundGroups)) {
+        throw new Error('The card on this device is not current.');
+    }
+    // With no new submission, the editable refusal remains the one card
+    // shown in On Course. Don't put a second draft behind it.
+    const refused = !rows.length && waitingSave(game, scorer)?.refused;
+    if (!refused) {
+        for (const p of drafts) {
+            localStorage.setItem(draftKey(game, scorer, p.uid),
+                JSON.stringify({ ...snapshot, draftUid: p.uid, liveRoundGroups: [p] }));
+        }
+    }
+    if (!rows.length) {
+        editing = null;
+        clearRoundState();
+        return refused ? { refused: true } : undefined;
+    }
+    const backup = writeRoundBackup({
+        roundId: game, roundOwnerUid: scorer, date: new Date().toISOString(),
+        course: snapshot.currentRoundCourseName, players: snapshot.liveRoundGroups,
+        ...(snapshot.currentSideGame === 'bbb' ? { sideGame: 'bbb', bbbAwards: snapshot.bbbAwards || {} } : {}),
+        synced: false
+    });
+    if (!backup) throw new Error('Backup unavailable');
+    // The rolling backups may be pruned. Keep a separate, self-contained
+    // request until a receipt is read, even if another golfer takes the phone.
+    // Reserve the flag now. Recording a refusal takes less space than
+    // the request even if the phone fills up during the send.
+    const intent = { game, scorer, refused: false, blocked: '0'.repeat(rows.length), attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
+    localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
+    rememberCard(snapshot, intent);
+    return intent;
+}
+
+export function queuedSaves(scorer) {
+    if (!scorer) return [];
+    return Object.keys(localStorage).filter(key => key.startsWith('golf_sending_')).flatMap(key => {
+        try {
+            const item = JSON.parse(localStorage.getItem(key));
+            if (item.scorer === scorer && item.snapshot.roundOwnerUid === scorer
+                && key === sendKey(item.game, scorer)) return [item];
+        } catch { /* leave unreadable slots intact */ }
+        return [];
+    });
+}
+
+export function settleSend(intent, confirmed, synced, blockedIds) {
+    const { game, scorer, backup } = intent;
+    const current = waitingSave(game, scorer);
+    if (current?.attempt !== intent.attempt) return;
+    if (!confirmed) {
+        const refusal = { ...current, refused: true };
+        // The mask is reserved before sending so a full phone can still record the answer.
+        if (blockedIds && current.blocked) {
+            refusal.blocked = current.rows.map(row => blockedIds.includes(row.round.uid) ? '1' : '0').join('');
+        }
+        localStorage.setItem(sendKey(game, scorer), JSON.stringify(refusal));
+        return;
+    }
+    if (editing?.attempt === intent.attempt) editing = null;
+    const active = readRoundSnapshot();
+    if (active?.activeRoundId === game && restoreDecision(active, scorer) === 'present') clearRoundState();
+    for (const row of intent.rows) localStorage.removeItem(draftKey(game, scorer, row.round.uid));
+    localStorage.removeItem(sendKey(game, scorer));
+    if (synced) {
+        try {
+            const copy = JSON.parse(localStorage.getItem(backup));
+            if (copy?.roundId === game && copy.roundOwnerUid === scorer) {
+                localStorage.setItem(backup, JSON.stringify({ ...copy, synced: true }));
+            }
+        } catch { /* the server receipt remains authoritative */ }
+    }
+}
+
+function draftKey(game, scorer, uid) {
+    return 'golf_draft_' + JSON.stringify([game, scorer, uid]);
+}
+
+export function localDrafts(scorer) {
+    if (!scorer) return [];
+    return Object.keys(localStorage).filter(key => key.startsWith('golf_draft_')).flatMap(key => {
+        try {
+            const card = JSON.parse(localStorage.getItem(key));
+            if (card.roundOwnerUid === scorer && key === draftKey(card.activeRoundId, scorer, card.draftUid)
+                && !waitingSave(card.activeRoundId, scorer)) return [card];
+        } catch { /* leave unreadable slots intact */ }
+        return [];
+    });
+}
+
+export async function useLocalCard(card, { discard = false, refused } = {}) {
+    const { activeRoundId: game, roundOwnerUid: scorer, draftUid } = card;
+    if (AppState.activeRoundId || !await claimRoundEditor()) return;
+    try {
+        const key = draftKey(game, scorer, draftUid);
+        if (AppState.currentUser?.uid !== scorer) return;
+        // A list button identifies a card. Its scores can be older than
+        // another tab's edits, even when the attempt number hasn't changed.
+        const latest = () => {
+            const waiting = waitingSave(game, scorer);
+            const copy = refused ? waiting?.refused && waiting.snapshot
+                : !waiting && JSON.parse(localStorage.getItem(key));
+            if (copy?.activeRoundId === game && copy.roundOwnerUid === scorer
+                && (refused || copy.draftUid === draftUid)) return copy;
+        };
+        if (!latest()) return;
+        if (discard) {
+            if (JSON.stringify(latest()) !== JSON.stringify(card)
+                || (refused && waitingSave(game, scorer).attempt !== refused.attempt)) {
+                alert('Another tab changed this card. Review it before discarding.');
+                return;
+            }
+            if (refused) {
+                if (!confirm('Discard this refused card from this phone? This cannot be undone.')) return;
+                if (JSON.stringify(latest()) !== JSON.stringify(card)) return;
+                const active = readRoundSnapshot();
+                if (active?.activeRoundId === game && active.roundOwnerUid === scorer
+                    && active.draftUid === card.draftUid) clearRoundState();
+                for (const p of card.liveRoundGroups) localStorage.removeItem(draftKey(game, scorer, p.uid));
+                localStorage.removeItem(sendKey(game, scorer));
+                return;
+            }
+            discardDraft(game, scorer, draftUid);
+            return;
+        }
+        if (!confirmRoundStart(game)) return;
+        const current = latest();
+        if (!current || AppState.currentUser?.uid !== scorer) return;
+        writeRoundSnapshot(game, JSON.stringify(current));
+        if (loadRoundState(scorer)) {
+            presentRestoredRound(scorer);
+        }
+    } catch {
+        alert('Could not open the card. Check phone storage and try again.');
+    } finally {
+        if (!AppState.activeRoundId) releaseRoundEditor();
+    }
+}
+
+// A draft can share a game id with signed cards. Discard only this
+// player's local copy, never the group's shots or results.
+export function discardDraft(game, scorer, uid) {
+    if (waitingSave(game, scorer) || cardChanged()) return false;
+    if (!confirm('Discard this draft from this phone? This cannot be undone.')) return false;
+    editing = null;
+    localStorage.removeItem(draftKey(game, scorer, uid));
+    return true;
+}
