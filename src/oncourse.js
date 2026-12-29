@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { conflictingCards, conflictMessage, localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
 import { commitGroup } from './group-save.js';
@@ -302,6 +302,8 @@ let _savedRoundId = null;
 // A queue item outranks the original group's receipt when a player
 // finishes a draft later. Only a confirmed send can report a save.
 export function leaveRoundMessage(game, scorer) {
+    const conflict = lockerGame !== game && conflictMessage();
+    if (conflict) return conflict + ' Leave this tab’s copy?';
     const item = waitingSave(game, scorer);
     if (item?.refused) return 'Save refused for this attempt. Leave? The card is kept on this phone for you to edit in On Course.';
     if (item) return 'Save not confirmed. Leave? The card is kept on this phone and will retry when connected.';
@@ -2103,6 +2105,20 @@ function renderLocalCards() {
         text.textContent = notice.text;
         list.append(text);
     }
+    for (const card of conflictingCards(AppState.currentUser?.uid)) {
+        const row = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = 'Separate copy from another tab · ' + card.currentRoundCourseName
+            + ' · ' + card.currentRoundDate + ' · Review scores';
+        row.append(title);
+        for (const player of card.liveRoundGroups) {
+            const line = document.createElement('p');
+            line.textContent = (player.name || player.uid) + ' · ' + Object.entries(player.scores || {})
+                .map(([hole, score]) => 'Hole ' + hole + ': ' + score).join(', ');
+            row.append(line);
+        }
+        list.append(row);
+    }
     for (const card of localDrafts(AppState.currentUser?.uid)) {
         const player = card.liveRoundGroups[0];
         const row = document.createElement('p');
@@ -2490,7 +2506,7 @@ async function saveRoundToDatabase() {
     try {
         intent = prepareSend(game, scorer, holesPlayed, drafts, rows);
     } catch {
-        feedback.textContent = 'Could not keep this card on the phone. Check device storage before trying again.';
+        feedback.textContent = conflictMessage() || 'Could not keep this card on the phone. Check device storage before trying again.';
         return;
     }
     if (!rows.length) {
