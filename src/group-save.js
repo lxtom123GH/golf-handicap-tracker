@@ -22,7 +22,8 @@ async function scoreFingerprint(rows) {
     return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
 }
 
-export async function commitGroup({ game, scorer, attempt, rows, snapshot }) {
+export async function commitGroup(item, retryConflict = true) {
+    const { game, scorer, attempt, rows, snapshot } = item;
     if (mainDb.app.options.projectId !== EMULATOR_PROJECT_ID || auth.currentUser?.uid !== scorer) {
         return { state: 'pending' };
     }
@@ -90,6 +91,9 @@ export async function commitGroup({ game, scorer, attempt, rows, snapshot }) {
         try {
             const { existing: fresh } = await lookup(getDocFromServer);
             if (fresh.exists()) return saved(fresh.data(), true);
+            // Two queued games can contend for the same competition.
+            // Retry a definite abort once, only after observing no receipt.
+            if (retryConflict && error.code === 'aborted') return commitGroup(item, false);
             if (error.code === 'permission-denied') return { state: 'refused' };
         } catch { /* no authoritative answer */ }
         return { state: 'pending' };

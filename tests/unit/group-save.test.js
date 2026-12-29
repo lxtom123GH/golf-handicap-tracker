@@ -68,3 +68,22 @@ it('commits only the missing draft and never rewrites the original receipt or si
     ]);
     expect(docs.get('users/alex/prefs/save_round_42')).toBe(main);
 });
+
+it('rechecks the receipt before retrying a transaction lock conflict once', async () => {
+    const conflict = { code: 'aborted' };
+    runTransaction.mockRejectedValueOnce(conflict);
+    tx.get.mockResolvedValueOnce(missing);
+    expect(await commitGroup(request)).toMatchObject({ state: 'saved', earlier: false });
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(getDocFromServer).toHaveBeenCalledExactlyOnceWith('users/alex/prefs/save_round_42');
+    expect(getDocFromServer.mock.invocationCallOrder[0]).toBeLessThan(runTransaction.mock.invocationCallOrder[1]);
+    expect(tx.set).toHaveBeenCalledTimes(3);
+});
+
+it('keeps a repeated conflict pending without an endless loop', async () => {
+    runTransaction.mockRejectedValue({ code: 'aborted' });
+    expect(await commitGroup(request)).toEqual({ state: 'pending' });
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(getDocFromServer).toHaveBeenCalledTimes(2);
+    expect(tx.set).not.toHaveBeenCalled();
+});
