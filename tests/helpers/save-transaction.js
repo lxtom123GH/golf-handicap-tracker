@@ -4,7 +4,8 @@ import { beforeEach, vi } from 'vitest';
 // Capture actual transaction paths and payloads. Per-write gates allow a
 // test to hold the entire commit pending or reject it on a particular row.
 export const staged = vi.fn();
-const missing = { exists: () => false };
+const missing = { exists: () => false, data: () => undefined };
+export const readCompetition = vi.fn();
 vi.mock('firebase/firestore/lite', () => ({
     getFirestore: () => ({}), connectFirestoreEmulator: vi.fn(),
     serverTimestamp: () => 'SERVER_TS',
@@ -14,7 +15,7 @@ vi.mock('firebase/firestore/lite', () => ({
         const writes = [];
         const result = await callback({
             get: async path => path.startsWith('competitions/')
-                ? { data: () => ({ ownerId: 'u1', invitedUIDs: ['guest_dad', 'u2'] }) } : missing,
+                ? { data: () => readCompetition(path) } : missing,
             set: (path, row) => writes.push([path, row])
         });
         await Promise.all(writes.map(([path, row]) => staged(path, row)));
@@ -30,6 +31,7 @@ export const nineScores = gross => Object.fromEntries(Array.from({ length: 9 }, 
 
 beforeEach(() => {
     staged.mockReset();
+    readCompetition.mockReset().mockReturnValue({ ownerId: 'u1', invitedUIDs: [] });
     if (!crypto.subtle) vi.stubGlobal('crypto', webcrypto);
 });
 

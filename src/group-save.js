@@ -64,7 +64,13 @@ export async function commitGroup(item, retryConflict = true) {
                     if (error.code !== 'permission-denied') throw error;
                 }
             }
-            const member = uid => cup?.ownerId === uid || cup?.invitedUIDs?.includes(uid);
+            // A successful parent read establishes canReadCompetition.
+            // Match comp_rounds create for each player. Only consult the
+            // server role when it can admit an otherwise excluded player.
+            const member = uid => cup.ownerId === uid || cup.invitedUIDs?.includes(uid);
+            const allowed = uid => uid === scorer || cup.ownerId === scorer || (member(scorer) && member(uid));
+            const needsRole = cup && rows.some(row => row.competition && !allowed(row.round.uid));
+            const admin = needsRole && (await tx.get(doc(db, 'users', scorer))).data()?.isAdmin === true;
             const included = [];
             if (auth.currentUser?.uid !== scorer) throw new Error('Scorer changed');
             for (const row of rows) {
@@ -77,7 +83,7 @@ export async function commitGroup(item, retryConflict = true) {
                 const id = uid === scorer ? game + '_' + scorer : game + '_' + scorer + '_' + uid;
                 const destination = (proposal ? 'pending_rounds/' : 'whs_rounds/') + id;
                 tx.set(doc(db, destination), proposal ? proposalData(scorer, uid, name, round, serverTimestamp()) : round);
-                const entry = competition && member(scorer) && member(uid) ? 'comp_rounds/' + id : null;
+                const entry = competition && cup && (admin || allowed(uid)) ? 'comp_rounds/' + id : null;
                 if (entry) tx.set(doc(db, entry), { ...competition, date: serverTimestamp() });
                 included.push({ uid, name, destination, entry });
             }

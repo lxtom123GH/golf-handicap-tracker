@@ -1,4 +1,4 @@
-import { staged, writes, mountSaveControls, nineScores } from '../helpers/save-transaction.js';
+import { readCompetition, staged, writes, mountSaveControls, nineScores } from '../helpers/save-transaction.js';
 // A rejected transaction must never look like a success. A fresh server
 // read distinguishes a denial from a missing acknowledgement.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -346,6 +346,17 @@ describe('F-5 a group round does not write documents the rules will refuse', () 
         loadHole();
     });
     afterEach(() => { vi.restoreAllMocks(); });
+
+    it('names the omitted player while still saving both rounds and the public self entry', async () => {
+        AppState.currentLiveCompId = 'public-cup';
+        readCompetition.mockReturnValue({ visibility: 'public', ownerId: 'other', invitedUIDs: ['u2'] });
+        await save();
+        expect(writes('comp_rounds').map(([, row]) => row.uid)).toEqual(['u1']);
+        expect(writes('whs_rounds')).toHaveLength(1);
+        expect(writes('pending_rounds')).toHaveLength(1);
+        expect(document.getElementById('locker-room-note').textContent)
+            .toContain('Cards sent for approval: Bob. No competition entry: Bob.');
+    });
 
     it('writes only the signed-in player to whs_rounds', async () => {
         await save();
