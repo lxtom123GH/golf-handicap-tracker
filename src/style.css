@@ -1213,6 +1213,7 @@ body.round-active .tabs-container {
 
 /* Make the on-course tab fill the full viewport */
 body.round-active #tab-oncourse {
+    --oc-notice-height: 44px;
     position: fixed;
     inset: 0;
     z-index: 500;
@@ -1237,6 +1238,29 @@ body.round-active #tab-oncourse {
     padding: 0 8px 0 4px;
     background: #1e3c72;
     color: white;
+}
+
+/* Use the space between controls on wide cards. On narrow cards the
+   notices have their own row above the scroll area for the entire round. */
+.oc-card-notices {
+    display: flex;
+    align-items: center;
+    /* Leave one share for the course and three for a refusal plus status. */
+    flex: 3;
+    min-width: 0;
+    height: var(--oc-notice-height);
+    pointer-events: none;
+}
+
+@media (width < 700px) {
+    body.round-active:not(.play-mode) #tab-oncourse {
+        top: calc(env(safe-area-inset-top, 0px) + var(--oc-notice-height));
+    }
+
+    .oc-card-notices {
+        position: fixed;
+        inset: env(safe-area-inset-top, 0px) 0 auto;
+    }
 }
 
 .oc-strip-hole {
@@ -1410,7 +1434,9 @@ body.round-active #tab-oncourse {
 }
 
 .compact-score-card .oc-score-value {
-    min-width: 40px;
+    /* Keep minus still when a tenth tap adds a digit. */
+    min-width: max(40px, 2ch);
+    font-variant-numeric: tabular-nums;
     text-align: center;
     font-size: 2rem;
     font-weight: 800;
@@ -3983,7 +4009,7 @@ body.fast-card #tab-oncourse .gps-pill-mode,
 body.fast-card #tab-oncourse #explainer-stats,
 body.fast-card #tab-oncourse #oc-starting-points-container,
 body.fast-card #tab-oncourse #oc-comp-panel,
-body.fast-card #tab-oncourse #oc-past-round-entry,
+body.fast-card.round-active #tab-oncourse #oc-past-round-entry,
 body.fast-card #tab-oncourse .play-only {
     display: none;
 }

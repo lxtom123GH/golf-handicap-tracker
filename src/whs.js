@@ -822,9 +822,10 @@ export function syncStartingIndexButton(calculatedIndex, shownIndex = null, esta
  * @param {boolean} [notCounting=false] - Whether the round is excluded from the handicap index.
  * @param {Object} [opts] - visibility, holesPlayed and the date played.
  * @param {string} [opts.datePlayed] - The YYYY-MM-DD day from the form's Date Played.
- * @returns {Promise<boolean>} Success status.
+ * @param {boolean} [opts.withAnswer] - Return the document id and write promise on dispatch.
+ * @returns {Promise<boolean|{id: string, answer: Promise<void>}>} Dispatch result.
  */
-export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null } = {}) {
+export async function addRound(course, rating, slope, adjustedGross, stats = null, notCounting = false, { visibility = 'private', holesPlayed = 18, datePlayed = null, notCountingReason = null, withAnswer = false } = {}) {
     try {
         // PRODUCT SWEEP 2026-09-10 F-8: the "Log a past round" form has a
         // REQUIRED Date Played that nothing read, and this wrote the moment of
@@ -860,23 +861,12 @@ export async function addRound(course, rating, slope, adjustedGross, stats = nul
         // Same field the On Course save writes: why the app, not the golfer,
         // kept this round out of the index.
         if (notCountingReason) roundData.notCountingReason = notCountingReason;
-        // PRODUCT SWEEP 2026-09-10 SECOND PASS F-9: this used to `await addDoc`.
-        // Under persistentLocalCache an offline write promise NEVER settles —
-        // it does not resolve and it does not reject — so the caller in
-        // app-v4.js parked on this line with the submit button disabled and
-        // reading "Saving…", indefinitely, with no alert and no error. The
-        // natural response is to reload and type the card in again, and because
-        // addDoc mints a new id every time, that produced a DUPLICATE round the
-        // moment signal returned.
-        //
-        // The document is durable in Firestore's own IndexedDB queue the instant
-        // it is handed over, so the honest answer is "saved" as soon as the
-        // write is issued. Minting the id client-side (doc(collection(...)))
-        // needs no network and makes the write idempotent, which is why the
-        // on-course save survives a double tap and this did not.
+        // F-9: dispatch returns promptly even offline. Each call mints a new
+        // id. Only the original write promise reports acceptance or refusal.
         const ref = doc(collection(db, "whs_rounds"));
-        setDoc(ref, roundData).catch(e => console.error("Cloud Save Fail (addRound):", e));
-        return true;
+        const answer = setDoc(ref, roundData);
+        answer.catch(e => console.error("Cloud Save Fail (addRound):", e));
+        return withAnswer ? { id: ref.id, answer } : true;
     } catch (e) {
         console.error("Error adding document: ", e);
         return false;
