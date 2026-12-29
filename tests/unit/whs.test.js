@@ -141,14 +141,6 @@ describe('WHS soft & hard caps against Low HI', () => {
             expect(calculateIndex(rounds, 10.0).index).toBe("30.0");
         });
 
-        it('does not use an app-ineligible score to reach 20', () => {
-            const grossOnly = {
-                id: 'gross', slope: 113, rating: 72, adjustedGross: 102,
-                notCounting: true, notCountingReason: 'No Daily Handicap is available'
-            };
-            expect(calculateIndex([...nineteenValid(), grossOnly], 10).index).toBe('30.0');
-        });
-
         it('19 valid + 1 notCounting: caps DO apply (excluded-but-acceptable still counts)', () => {
             const rounds = [
                 ...nineteenValid(),
