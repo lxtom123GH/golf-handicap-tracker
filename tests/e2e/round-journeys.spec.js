@@ -149,13 +149,17 @@ test('a missing Finish backup and a repeat tap leave one confirmed competition r
         try { button.click(); } finally { Object.defineProperty(window, 'localStorage', original); }
     });
     const results = () => findDocs('comp_rounds', 'compId', cupId);
+    await expect(page.locator('#oc-save-feedback')).toContainText('Check device storage');
+    expect(await results()).toEqual([]);
+    expect(await savedRounds(email)).toEqual([]);
+    await save.click();
     await expect.poll(async () => (await results()).length).toBe(1);
     await save.evaluate(button => button.click());
     await expect.poll(async () => ({
         results: (await results()).map(row => [row.uid, row.netScore]),
         message: await page.locator('#locker-room-msg').textContent(),
-    })).toEqual({ results: [[golfer._id, 36]], message: expect.stringMatching(/saved to the cloud/i) });
-    await expect(page.locator('#locker-room-err')).toContainText(/local backup.*unavailable/i);
+    })).toEqual({ results: [[golfer._id, 36]], message: 'Round Saved Successfully' });
+    expect(await savedRounds(email)).toHaveLength(1);
 });
 
 test('Simple nine-hole round keeps offline strokes and syncs one complete round after reconnect', async ({ page, context }) => {

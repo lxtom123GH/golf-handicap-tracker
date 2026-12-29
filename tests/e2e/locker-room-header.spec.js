@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { registerAndVerifySignup, seedPreapprovedEmail, throwawayEmail } from './helpers/emulator.js';
 
 // firebase.ci.json starts the emulator without firestore.rules, so there the
-// guest's empty card is accepted and only the pending half can be checked.
+// guest's out-of-range card is accepted and only the pending half can be checked.
 // scripts/run-e2e-isolated.mjs loads the rules and checks the refusal too.
 const rulesLoaded = Boolean(JSON.parse(readFileSync(process.env.EMU_CONFIG || 'firebase.json', 'utf8')).firestore?.rules);
 
@@ -27,11 +27,14 @@ test('landscape Locker Room header stays neutral while offline and after a guest
     await expect(page.locator('#oc-players-list')).toContainText('Sam');
     await page.locator('#btn-oc-start').click();
 
-    // Leave the guest without a handicap or scores so the emulator refuses that card.
+    // A full card at gross 201 with no handicap reaches the real denial path.
     const mine = page.locator('#oc-group-scores .compact-score-card').first();
     for (let hole = 1; hole <= 9; hole++) {
         for (let stroke = 0; stroke < 4; stroke++) await mine.locator('.btn-grid-plus').click();
         await expect(mine.locator('.oc-score-value')).toHaveText('4');
+        await page.evaluate(n => {
+            for (let i = 0; i < n; i++) document.querySelectorAll('#oc-group-scores .btn-grid-plus')[1].click();
+        }, hole === 9 ? 25 : 22);
         if (hole < 9) await page.locator('#btn-oc-next-hole').click();
     }
     await page.context().setOffline(true);
@@ -42,19 +45,20 @@ test('landscape Locker Room header stays neutral while offline and after a guest
 
     const subtitle = page.locator('#oc-locker-room .branding p');
     const heading = page.locator('#locker-room-msg');
-    const detail = page.locator('#locker-room-err');
-    await expect(heading).toHaveText('Round Saved Locally');
-    await expect(detail).toContainText('Cloud sync is pending');
+    const detail = page.locator('#locker-room-note');
+    await expect(heading).toHaveText('Save not confirmed');
+    await expect(detail).toContainText('Card kept on this phone');
     await expect(subtitle).toBeVisible();
     const pending = await subtitle.innerText();
     expect(pending).toBe('Round finished');
     if (!rulesLoaded) return;
 
     await page.context().setOffline(false);
-    await expect(heading).toHaveText('Round NOT saved to the cloud', { timeout: 30_000 });
-    await expect(detail).toContainText("Could not save Sam's round");
-    await expect(subtitle).toBeVisible();
-    expect({ pending, refused: await subtitle.innerText() }).toEqual({
-        pending: 'Round finished', refused: 'Round finished',
-    });
+    await expect(page.locator('#oc-save-feedback')).toContainText('Save refused', { timeout: 30_000 });
+    await expect(page.locator('#oc-finish-modal')).toBeVisible();
+    await expect(subtitle).toBeHidden();
+    expect(await subtitle.textContent()).toContain(pending);
+    const snapshot = await page.evaluate(() => JSON.parse(localStorage.golf_round_state));
+    expect(snapshot.liveRoundGroups[1].name).toBe('Sam');
+    expect(Object.values(snapshot.liveRoundGroups[1].scores).reduce((a, b) => a + b)).toBe(201);
 });
