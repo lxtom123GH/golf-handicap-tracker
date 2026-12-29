@@ -23,7 +23,7 @@ const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const scores = holes => Object.fromEntries(holes.map(h => [h, 5]));
 const without = (...gaps) => range(1, 18).filter(h => !gaps.includes(h));
 const OLD = 'Keperra - Old (1-18)', WEST18 = 'Keperra - West (19-9)', WEST9 = 'Keperra – West Course (9 holes)';
-const END = 'Go back to add a score, or save as it is.';
+const END = 'Go back to add a score, or keep a draft.';
 let AppState, COURSE_DATA, oc, unscoredHoles;
 
 beforeEach(async () => {

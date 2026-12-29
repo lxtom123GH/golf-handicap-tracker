@@ -608,18 +608,28 @@ function showSummaryOwner(summary, player) {
     note.classList.toggle('hidden', !name);
 }
 
+// Use one decision for the pre-tap summary and the transaction.
+function finishCard(player, choice) {
+    const played = scoredHoles(player.scores);
+    const continued = choice === 9 && played.length > 9 && player.uid !== AppState.currentUser?.uid;
+    const pHoles = continued ? 18 : choice;
+    const complete = played.length === pHoles && played.every(h => h <= AppState.currentRoundHoles);
+    return { played, pHoles, complete };
+}
+
 /** One neutral line per card with a hole that has no score. Never blocks Finish or changes the choice. */
 function renderUnscoredHoles() {
     const box = document.getElementById('oc-finish-unscored');
     if (!box) return;
     const choice = Number(document.getElementById('oc-finish-holes')?.value) || 18;
     const roundHoles = AppState.currentRoundHoles || (AppState.currentHole > 9 ? 18 : 9);
-    const lines = [];
+    const lines = [], ready = [], drafts = [];
     for (const p of AppState.liveRoundGroups || []) {
         const mine = p.uid === AppState.currentUser?.uid;
-        const count = scoredHoles(p.scores).length;
-        // The hole count Save uses: a partner who played on past nine is saved as an 18.
-        const chosen = choice === 9 && count > 9 && !mine ? 18 : choice;
+        const { played, pHoles: chosen, complete } = finishCard(p, choice);
+        const count = played.length;
+        if (complete) ready.push(p.name || p.uid);
+        else drafts.push(p);
         const holes = unscoredHoles(p.scores, { roundHoles, startHole: AppState.currentRoundStartHole || 1, chosen });
         if (holes && !holes.length) continue;
         const labels = (holes || []).map(h => liveHoleNumber(h));
@@ -629,9 +639,15 @@ function renderUnscoredHoles() {
                 : labels.length ? `no score for holes ${labels.join(', ')} and ${last}.` : `no score for hole ${last}.`;
         lines.push(mine ? text[0].toUpperCase() + text.slice(1) : `${p.name || 'Your playing partner'}: ${text}`);
     }
-    // Nobody is invited to save a card on which a player has no scores at all.
+    const plan = document.getElementById('oc-save-plan');
+    if (plan) plan.textContent = [
+        ready.length ? 'Save complete cards: ' + ready.join(', ') + '.' : 'No cards will be sent.',
+        describeDrafts(drafts)
+    ].filter(Boolean).join(' ');
+    const save = document.getElementById('btn-oc-save-whs');
+    if (save) save.textContent = ready.length ? 'Confirm & Save Round' : 'Keep drafts on this phone';
     const blankCard = (AppState.liveRoundGroups || []).some(p => !scoredHoles(p.scores).length);
-    if (lines.length && !blankCard) lines.push('Go back to add a score, or save as it is.');
+    if (lines.length && !blankCard) lines.push('Go back to add a score, or keep a draft.');
     // textContent, never markup: a player name is typed by a golfer.
     box.replaceChildren(...lines.map(line => {
         const row = document.createElement('div');
@@ -689,10 +705,10 @@ export function openFinishModal() {
             : resolveRoundRatings(AppState.currentRoundCourseName, AppState.currentRoundTee || UI.ocTeeSelect?.value).par;
         const nine = nineOnEighteenReason(holesSel.value, teePar);
         const scoredCount = scoredHoles(me?.scores).length;
-        const tooFew = tooFewForEighteenReason(holesSel.value, scoredCount);
+        const short = holesSel.value === '18' && scoredCount < 18;
         const text = [holesMismatchText(scoredCount, holesSel.value),
             nine ? "Nine holes off an 18-hole tee won't count in your index." : '',
-            tooFew ? "Fewer than 14 holes won't count as an 18." : ''].filter(Boolean).join(' ');
+            short ? "An incomplete 18 stays a draft and won't count." : ''].filter(Boolean).join(' ');
         warn.textContent = text;
         warn.classList.toggle('hidden', !text);
     };
@@ -2270,14 +2286,8 @@ async function saveRoundToDatabase() {
             // is theirs. A round that cannot be scored is recorded as gross
             // and excluded from the index rather than given an AGS derived
             // from data nobody published (F-9/F-4).
-            const played = scoredHoles(p.scores);
-            // The Finish choice is confirmed against YOUR card (codex P2): a
-            // partner who played on past the turn when you stopped at nine is
-            // saved as the 18 they played (the 14-hole rule and net par for
-            // unplayed holes apply), not as a nine that can't count.
-            const pHoles = (holesPlayed === 9 && played.length > 9 && p.uid !== AppState.currentUser?.uid)
-                ? 18 : holesPlayed;
-            if (played.length !== pHoles || played.some(h => h > AppState.currentRoundHoles)) {
+            const { played, pHoles, complete } = finishCard(p, holesPlayed);
+            if (!complete) {
                 drafts.push(p);
                 continue;
             }
