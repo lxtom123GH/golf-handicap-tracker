@@ -224,3 +224,27 @@ it.each(['open', 'list'])('discarding a draft from the %s view leaves no active 
     expect(readRoundSnapshot()).toBeNull();
     expect(loadRoundState(owner)).toBe(false);
 });
+
+it('a late individual refusal cannot mark a newer attempt on the same game', async () => {
+    const { recordPlayerRefusal } = await import('../../src/persistence.js');
+    const { refused } = protect('refusal');
+    edit(6);
+    const fresh = prepareSend(game, owner, 9, [], rows);
+    recordPlayerRefusal(refused, 0);
+    expect(waitingSave(game, owner)).toEqual(JSON.parse(JSON.stringify(fresh)));
+    recordPlayerRefusal(fresh, 0);
+    expect(waitingSave(game, owner).blocked).toBe('2');
+});
+
+it.each(['refusal', 'draft'])('rejects another owner’s protected %s on restore', async kind => {
+    const { card, refused, key } = protect(kind);
+    forgetRoundInMemory();
+    await useLocalCard(card, { refused });
+    forgetRoundInMemory();
+    const item = JSON.parse(localStorage.getItem(key));
+    const other = { ...card, roundOwnerUid: 'blake', liveRoundGroups: groups(9) };
+    localStorage.setItem(key, JSON.stringify(refused ? { ...item, snapshot: other } : other));
+    expect(loadRoundState(owner)).toBe(true);
+    expect(AppState.liveRoundGroups).toEqual(groups(4));
+    expect(readRoundSnapshot().roundOwnerUid).toBe(owner);
+});

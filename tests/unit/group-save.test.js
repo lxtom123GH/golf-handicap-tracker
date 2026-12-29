@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runTransaction, getDoc as getDocFromServer } from 'firebase/firestore/lite';
-import { commitGroup } from '../../src/group-save.js';
+import { commitGroup, deliverCards } from '../../src/group-save.js';
 
 vi.mock('../../src/firebase-config.js', () => ({
     db: { app: { options: { projectId: 'demo-golf-tracker' } } },
@@ -136,4 +136,31 @@ it('does not blame a partner after a lost permission check', async () => {
     runTransaction.mockRejectedValueOnce(denied);
     getDocFromServer.mockResolvedValueOnce(missing).mockRejectedValueOnce({ code: 'unavailable' });
     expect(await commitGroup({ ...request, rows })).toMatchObject({ state: 'refused', blocked: [], blockedIds: [] });
+});
+
+it('keeps a lost individual reply pending even after another player was refused', async () => {
+    runTransaction.mockRejectedValueOnce(denied).mockRejectedValueOnce(denied)
+        .mockRejectedValueOnce({ code: 'unavailable' });
+    const refused = vi.fn();
+    expect(await deliverCards(request, refused)).toEqual({ state: 'pending' });
+    expect(refused).toHaveBeenCalledExactlyOnceWith(0);
+    expect(runTransaction).toHaveBeenCalledTimes(3);
+    expect(getDocFromServer).toHaveBeenCalledTimes(3);
+});
+
+it.each([0, 1])('catches a difference on split receipt %i without writing either card again', async index => {
+    const docs = new Map();
+    const read = async path => ({ exists: () => docs.has(path), data: () => docs.get(path) });
+    tx.get.mockReset().mockImplementation(read);
+    getDocFromServer.mockImplementation(read);
+    tx.set.mockImplementation((path, row) => docs.set(path, row));
+    for (const row of request.rows) await commitGroup({ ...request, rows: [row] });
+    tx.set.mockClear();
+    const rows = request.rows.map((row, i) => i === index
+        ? { ...row, round: { ...row.round, totalGross: 45 } } : row);
+    const result = await deliverCards({ ...request, rows }, vi.fn());
+    expect(result).toMatchObject({ state: 'saved', different: true });
+    expect(result.data.included.filter(p => p.mismatch === 'different').map(p => p.uid))
+        .toEqual([rows[index].round.uid]);
+    expect(tx.set).not.toHaveBeenCalled();
 });
