@@ -4,7 +4,7 @@
 // ==========================================
 import { AppState } from './state.js';
 import { claimRoundEditor, releaseRoundEditor, hideRoundNotice } from './round-editor.js';
-import { loadHole, resumeGpsIfWasOn } from './oncourse.js';
+import { loadHole, resumeGpsIfWasOn, resumeGroupSave } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
 import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, writeRoundSnapshot } from './round-snapshot.js';
 
@@ -306,6 +306,7 @@ export function presentRestoredRound(uid) {
 
     // Global override for AI Coach redirects
     window.isRestoringRound = true;
+    resumeGroupSave();
 }
 
 // F-13 belt and braces: a phone that backgrounds or kills the tab fires

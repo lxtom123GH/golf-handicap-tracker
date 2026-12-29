@@ -3,7 +3,7 @@
 // Live Round Tracking & Shot UI Engine
 // ==========================================
 import { db, auth } from './firebase-config.js';
-import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, setDoc, doc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
+import { collection, query, where, orderBy, onSnapshot, serverTimestamp, doc, getDoc, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { saveRoundAudio } from './round-edits.js';
 import { AppState, mutateList } from './state.js';
 import { buildOnCourseRound, safeSerialize } from './oncourse-round.js';
@@ -30,10 +30,10 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { writeRoundBackup, markRoundBackupUnsynced, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { writeRoundBackup, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
-import { fr, trackWrite } from './diagnostics/recorder.js';
-import { proposeRound } from './pending-rounds.js';
+import { fr } from './diagnostics/recorder.js';
+import { commitGroup } from './group-save.js';
 import { localToday } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints, unscoredHoles } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
@@ -642,6 +642,7 @@ export function openFinishModal() {
     const modal = document.getElementById('oc-finish-modal');
     if (!modal) return;
     closeMoreSheet();
+    document.getElementById('oc-save-feedback').textContent = '';
 
     // Aggregate stats for the player this summary is about
     const me = primaryPlayer();
@@ -2025,51 +2026,34 @@ export function resolveRoundRatings(courseName, teeName) {
     return { rating, slope, par, ratable: false, counting };
 }
 
-// An offline write remains pending until Firestore acknowledges it. Keep each
-// promise attached to its own round, including after the next round starts.
-async function submitRoundWrite(save, { label, submit }) {
-    try {
-        await submit();
-    } catch (err) {
-        console.error(`Cloud Save Fail (${label}):`, err);
-        save.refusals.push(label);
-        markRoundBackupUnsynced(save.backupKey);
+function sendStatus(heading, notes, confirmed = false, self = false) {
+    document.getElementById('locker-room-msg').textContent = heading;
+    const detail = document.getElementById('locker-room-note');
+    detail.textContent = notes.filter(Boolean).join(' ');
+    detail.classList.toggle('hidden', !detail.textContent);
+    document.getElementById('btn-post-home').disabled = !confirmed;
+    for (const id of ['btn-post-audio', 'btn-post-analyze']) {
+        document.getElementById(id).disabled = !self;
     }
-    save.pending--;
-    renderRoundSaveStatus(save);
+    const chips = document.getElementById('locker-milestones');
+    chips.classList.toggle('hidden', !self || !chips.childElementCount);
+    const retry = document.getElementById('btn-post-retry');
+    retry.classList.toggle('hidden', confirmed);
+    retry.onclick = resumeGroupSave;
 }
 
-function renderRoundSaveStatus(save) {
-    if (AppState.activeRoundId !== save.roundId || AppState.activeTab !== 'oc-locker-room') return;
-    let heading;
-    let detail = '';
-    if (save.refusals.length) {
-        heading = 'Round NOT saved to the cloud';
-        detail = `Could not save ${save.refusals.join(', ')}.`;
-    } else if (save.pending) {
-        heading = save.backupKey ? 'Round Saved Locally' : 'Cloud confirmation pending';
-        if (!navigator.onLine) detail = 'Cloud sync is pending until you reconnect.';
-    } else {
-        heading = save.backupKey ? 'Round Saved Successfully' : 'Round saved to the cloud';
-    }
-    if (!save.backupKey) {
-        detail += ' Local backup unavailable.';
-        if (save.pending || save.refusals.length) detail += ' Keep this page open.';
-    } else if (save.refusals.length) {
-        detail += ' Your card is backed up on this device.';
-    }
-    // The milestones say "on your record": true only once every write is confirmed.
-    const milestones = document.getElementById('locker-milestones');
-    const confirmed = !save.pending && !save.refusals.length;
-    milestones?.classList.toggle('hidden', !confirmed || !milestones.childElementCount);
-    const msg = document.getElementById('locker-room-msg');
-    const warning = document.getElementById('locker-room-err');
-    if (msg) msg.textContent = heading;
-    if (warning) {
-        warning.textContent = detail.trim();
-        warning.classList.toggle('hidden', !detail);
-    }
+let sending = false;
+
+export function resumeGroupSave() {
+    if (sending || !AppState.activeRoundId) return;
+    const intent = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
+    if (!intent) return;
+    if (AppState.activeTab !== 'oc-locker-room') openFinishModal();
+    document.getElementById('oc-finish-holes').value = String(intent.holes);
+    void saveRoundToDatabase();
 }
+
+window.addEventListener('online', resumeGroupSave);
 
 /**
  * Par for the holes actually played.
@@ -2115,13 +2099,9 @@ export function parForHolesPlayed(teePar, holesPlayed, played = null) {
  * @returns {Promise<void>}
  */
 async function saveRoundToDatabase() {
-    // F-12: the save button is not disabled and, before the fire-and-forget
-    // change below, every tap parked a run on a never-settling write. Each
-    // stacked run performed its own addDoc into comp_rounds — a NON-idempotent
-    // write — so reconnecting flushed one duplicate competition row per tap.
-    if (_savedRoundId && _savedRoundId === AppState.activeRoundId) return;
-    _savedRoundId = AppState.activeRoundId;
-
+    const game = AppState.activeRoundId;
+    const scorer = auth.currentUser?.uid;
+    if (sending || !game || !scorer || scorer !== AppState.currentUser?.uid || _savedRoundId === game) return;
     const holesPlayedEl = document.getElementById('oc-finish-holes');
     const holesPlayedStr = holesPlayedEl ? holesPlayedEl.value : "9";
     const holesPlayed = parseInt(holesPlayedStr, 10) || 18;
@@ -2143,22 +2123,12 @@ async function saveRoundToDatabase() {
             : resolveRoundRatings(courseName, teeName);
     const teeData = COURSE_DATA[courseName]?.[teeName] || {};
 
-    const save = { roundId: AppState.activeRoundId, pending: 0, refusals: [], backupKey: null };
     // Awards can precede a stroke or be the only entry on a hole.
     const sideGameData = AppState.currentSideGame === 'bbb'
         ? { sideGame: 'bbb', bbbAwards: AppState.bbbAwards || {} } : {};
-    const writes = [];
-    // F-5: whs_rounds allows a create only for your OWN uid
-    // (firestore.rules:315-318), and this loop writes one document per player
-    // in the group. Every partner document was therefore guaranteed to be
-    // refused, and the screen said they had all saved. Writing a document the
-    // rules are certain to reject and calling it a success is the worst of the
-    // available options; the round is written for the signed-in player (or by
-    // an admin, for whom the rule does allow it) and the partners are named on
-    // screen instead.
-    const canWriteForOthers = (typeof window !== 'undefined' && window.currentUserIsAdmin === true);
-    const partnersNotSaved = [];
-    const partnersProposed = [];
+    const rows = [];
+    const drafts = [];
+    const canWriteForOthers = window.currentUserIsAdmin === true;
 
     // The tee's real stroke index, or null. Never the hole number (F-9).
     const strokeIndex = getStrokeIndex(teeData, holesPlayed);
@@ -2184,6 +2154,10 @@ async function saveRoundToDatabase() {
             // unplayed holes apply), not as a nine that can't count.
             const pHoles = (holesPlayed === 9 && played.length > 9 && p.uid !== AppState.currentUser?.uid)
                 ? 18 : holesPlayed;
+            if (played.length !== pHoles || played.some(h => h > AppState.currentRoundHoles)) {
+                drafts.push(p);
+                continue;
+            }
             const pStrokeIndex = pHoles === holesPlayed ? strokeIndex : getStrokeIndex(teeData, pHoles);
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
             const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
@@ -2291,33 +2265,11 @@ async function saveRoundToDatabase() {
                 } catch (e) { console.warn('[Milestones] skipped:', e); }
             }
 
-            // F-12: fire-and-forget. Under persistentLocalCache a write promise
-            // resolves only on the SERVER ack, so awaiting it offline hangs the
-            // whole save forever — no locker room, no local backup, no error.
-            // The write is durable in Firestore's own IndexedDB queue the moment
-            // it is issued and replays on reconnect; the player must not wait.
-            // v6.15.0: predictable ID format {roundId}_{uid} allows later updates
-            // (e.g. audioUrl) and makes the write idempotent across retries.
-            const docId = `${AppState.activeRoundId}_${p.uid}`;
-            const isSelf = p.uid === myUid;
-            const isMyGuest = isGuestId(p.uid);
-
-            if (isSelf || isMyGuest || canWriteForOthers) {
-                const label = isSelf ? 'your round' : `${p.name || (isMyGuest ? 'your guest' : 'a playing partner')}'s round`;
-                writes.push({ label, submit: () => trackWrite(isSelf ? 'round' : 'round-other',
-                    setDoc(doc(db, "whs_rounds", docId), payload)) });
-            } else {
-                // A registered player who is not you. Only they may write their
-                // own handicap record — so the card is PROPOSED to them and
-                // becomes a round when they sign it, which is how a marked card
-                // works on a real course. Fire-and-forget like every other write
-                // here: the player must not wait on it.
-                writes.push({
-                    label: `${p.name || 'a playing partner'}'s card for approval`,
-                    submit: () => proposeRound({ playerUid: p.uid, playerName: p.name, round: payload }),
-                });
-                partnersProposed.push(p.name || 'a playing partner');
-            }
+            const row = {
+                round: payload, name: p.name || p.playerName || p.uid,
+                proposal: p.uid !== scorer && !isGuestId(p.uid) && !canWriteForOthers
+            };
+            rows.push(row);
 
             // If a competition is linked, save to results collection
             if (AppState.currentLiveCompId) {
@@ -2352,13 +2304,7 @@ async function saveRoundToDatabase() {
                 // Inject date AFTER serialization
                 compPayload.date = serverTimestamp();
 
-                // F-12: same fire-and-forget rule. This write is NOT idempotent
-                // — every completed run adds a competition row — so the
-                // re-entry guard above is what stops a second tap duplicating it.
-                writes.push({
-                    label: `${p.name || 'a player'}'s competition card`,
-                    submit: () => addDoc(collection(db, "comp_rounds"), compPayload),
-                });
+                row.competition = compPayload;
             }
         }
     } catch (err) {
@@ -2368,32 +2314,74 @@ async function saveRoundToDatabase() {
         return;
     }
 
-    // Prepare the whole group before submitting anything. From this point a
-    // retry could duplicate a competition result, even if the backup fails.
-    save.pending = writes.length;
-    for (const write of writes) void submitRoundWrite(save, write);
-    markRoundSaved(save.roundId);
-    save.backupKey = writeRoundBackup({
-        roundId: save.roundId,
-        date: new Date().toISOString(),
-        course: AppState.currentRoundCourseName,
-        players: safeSerialize(AppState.liveRoundGroups),
-        ...sideGameData,
-        // The legacy backup flag is optimistic. A refusal corrects this copy.
-        synced: navigator.onLine !== false && !save.refusals.length
+    const draftNote = drafts.length
+        ? 'Draft on this phone only, excluded from scoring and competition: ' + drafts.map(p => p.name || p.uid).join(', ') + '.'
+        : '';
+    let intent;
+    const feedback = document.getElementById('oc-save-feedback');
+    try {
+        intent = prepareSend(game, scorer, holesPlayed, drafts);
+    } catch {
+        feedback.textContent = 'Could not keep this card on the phone. Check device storage before trying again.';
+        return;
+    }
+    if (!rows.length) {
+        feedback.textContent = draftNote;
+        return;
+    }
+
+    sending = true;
+    showLockerRoom();
+    const partners = rows.filter(r => r.proposal).map(r => r.name);
+    sendStatus('Save pending', [partners.length && 'Cards pending: ' + partners.join(', ') + '.', draftNote]);
+    const result = navigator.onLine
+        ? await commitGroup({ game, scorer, attempt: intent.attempt, rows })
+        : { state: 'pending' };
+    sending = false;
+    if (AppState.activeRoundId !== game || AppState.currentUser?.uid !== scorer) return;
+    if (result.state === 'pending') {
+        sendStatus('Save not confirmed', ['Card kept on this phone. Reconnect or check again.',
+            partners.length && 'Cards pending: ' + partners.join(', ') + '.', draftNote]);
+        return;
+    }
+    settleSend(game, scorer, result.state === 'saved');
+    if (result.state === 'refused') {
+        document.getElementById('oc-locker-room').classList.add('hidden');
+        document.getElementById('tab-oncourse').classList.remove('hidden');
+        document.querySelector('.tabs-container').classList.remove('hidden');
+        document.body.classList.add('round-active');
+        for (const id of ['oncourse-hub', 'oc-exit-bar', 'oc-sub-nav']) {
+            document.getElementById(id).classList.remove('hidden');
+        }
+        AppState.activeTab = 'tab-oncourse';
+        openFinishModal();
+        holesPlayedEl.value = String(holesPlayed);
+        feedback.textContent = 'Save refused. No results recorded. Edit the card or try again.';
+        feedback.scrollIntoView({ block: 'center' });
+        return;
+    }
+
+    _savedRoundId = game;
+    markRoundSaved(game);
+    const included = result.data.included;
+    const self = included.some(p => p.uid === scorer) && !result.different;
+    const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
+    const skipped = included.filter(p => result.data.compId && !p.entry);
+    const backup = writeRoundBackup({
+        roundId: game, date: new Date().toISOString(), course: courseName,
+        players: safeSerialize(AppState.liveRoundGroups), ...sideGameData,
+        synced: !result.different && !drafts.length
     });
-    showLockerRoom(scoringNote, partnersNotSaved, partnersProposed);
-    renderRoundSaveStatus(save);
+    sendStatus(result.different ? 'Different scores already saved' : 'Round Saved Successfully', [
+        result.different && 'This copy did not replace the saved scores.',
+        'Included: ' + included.map(p => p.name).join(', ') + '.',
+        sent.length && 'Cards sent for approval: ' + sent.map(p => p.name).join(', ') + '.',
+        skipped.length && 'No competition entry: ' + skipped.map(p => p.name).join(', ') + '.',
+        draftNote, self && scoringNote, !backup && 'Local backup unavailable.'
+    ], true, self);
 }
 
-/**
- * Transitions the UI to the Post-Round Locker Room.
- * @param {string|null} scoringNote - Why this round is gross-only (F-9/F-4).
- * @param {Array<string>} partnersNotSaved - Playing partners whose cards were
- *   NOT written to their handicap record, because only they may write it
- *   (F-5). Silence here is what told a marker that both rounds had saved.
- */
-function showLockerRoom(scoringNote = null, partnersNotSaved = [], partnersProposed = []) {
+function showLockerRoom() {
     // CRITICAL: Remove round-active FIRST to disable the CSS override
     document.body.classList.remove('round-active');
 
@@ -2426,25 +2414,6 @@ function showLockerRoom(scoringNote = null, partnersNotSaved = [], partnersPropo
     const locker = document.getElementById('oc-locker-room');
     if (locker) {
         locker.classList.remove('hidden');
-        // Why this round is gross-only and won't count (F-9/F-4). Silence here
-        // is what let a corrupted Stableford total reach the index unnoticed.
-        const noteDisplay = document.getElementById('locker-room-note');
-        if (noteDisplay) {
-            const notes = [];
-            if (scoringNote) notes.push(scoringNote);
-            if (partnersProposed && partnersProposed.length) {
-                const who = partnersProposed.join(', ');
-                const plural = partnersProposed.length > 1;
-                notes.push(`${who}'s card ${plural ? 'has' : 'has'} been sent to ${plural ? 'them' : 'them'} to approve — it lands on ${plural ? 'their' : 'their'} handicap record as soon as ${plural ? 'they' : 'they'} sign it.`);
-            }
-            if (partnersNotSaved && partnersNotSaved.length) {
-                const who = partnersNotSaved.join(', ');
-                notes.push(`${who}'s ${partnersNotSaved.length > 1 ? 'scores were' : 'score was'} kept for this round only — a handicap record can only be written by the player it belongs to, so ${partnersNotSaved.length > 1 ? 'they each need' : 'they need'} to log the round from their own account.`);
-            }
-            noteDisplay.textContent = notes.join(' ');
-            noteDisplay.classList.toggle('hidden', notes.length === 0);
-        }
-
         // S5: the GPS assist summary — only when the toggle is on and the
         // round actually estimated a bias.
         const gpsLine = document.getElementById('locker-room-gps');
