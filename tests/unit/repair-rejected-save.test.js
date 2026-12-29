@@ -377,6 +377,28 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it('releases manual retry at 28 seconds even if the receipt read hangs', async () => {
+        const { getDoc } = await import('firebase/firestore/lite');
+        const stalled = Promise.withResolvers();
+        getDoc.mockReturnValueOnce(stalled.promise);
+        setDocBehaviour = () => stalled.promise;
+        const retry = document.querySelector('#btn-post-retry');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            document.querySelector('#btn-oc-save-whs').click();
+            await vi.advanceTimersByTimeAsync(27999);
+            expect(retry.disabled).toBe(true);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(heading()).toBe('Save not confirmed');
+            expect(retry.disabled).toBe(false);
+            expect(document.querySelector('#locker-room-note').textContent).toContain('check again');
+        } finally {
+            stalled.resolve({ exists: () => false });
+            vi.useRealTimers();
+            getDoc.mockReset();
+        }
+    });
+
     it.each(['solo', 'split', 'missing reply'])('notices a slow %s save without another tap or sending twice', async kind => {
         const { getDoc } = await import('firebase/firestore/lite');
         if (kind === 'split') startRound([self(), guest()]);

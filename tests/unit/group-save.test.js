@@ -187,3 +187,17 @@ it.each([
     expect(result.data.included.map(p => p.mismatch)).toEqual(['different', undefined]);
     expect(tx.set).not.toHaveBeenCalled();
 });
+
+it('never calls an unreadable card saved when the other copy differs', async () => {
+    const docs = new Map([['competitions/cup', { ownerId: 'alex' }]]);
+    const read = async path => ({ exists: () => docs.has(path), data: () => docs.get(path) });
+    tx.get.mockReset().mockImplementation(read);
+    tx.set.mockImplementation((path, row) => docs.set(path, row));
+    await commitGroup(request);
+    tx.set.mockClear();
+    getDocFromServer.mockImplementation(path => path.startsWith('pending_rounds/') ? Promise.reject(denied) : read(path));
+    const rows = request.rows.map((row, i) => i ? { ...row, round: { ...row.round, totalGross: 45 } } : row);
+    const result = await deliverCards({ ...request, rows, attempt: 'other' }, vi.fn());
+    expect(result.data.included.map(p => p.mismatch)).toEqual([undefined, 'unknown']);
+    expect(tx.set).not.toHaveBeenCalled();
+});

@@ -86,3 +86,21 @@ it('ignores a stale refusal after a corrected send starts', async () => {
     settleSend(old, false, false);
     expect(waitingSave('round_1', 'alex')).toMatchObject({ attempt: next.attempt, refused: false });
 });
+
+it('a full phone retains the typed scores until the separate copy is durable', async () => {
+    const { settleSend, conflictingCards } = await import('../../src/persistence.js');
+    const item = prepareSend('round_1', 'alex', 9, [], [{ round: { uid: 'alex' } }]);
+    const settle = () => settleSend(item, true, false, [], [{ uid: 'alex', mismatch: 'different' }]);
+    const write = localStorage.setItem.bind(localStorage);
+    const full = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation((key, data) => {
+        if (key.startsWith('golf_conflict_')) throw new DOMException('full', 'QuotaExceededError');
+        write(key, data);
+    });
+    expect(settle()).toBe(false);
+    expect(waitingSave('round_1', 'alex').snapshot.liveRoundGroups).toEqual([{ uid: 'alex', scores: { 1: 4 } }]);
+    expect(conflictingCards('alex')).toEqual([]);
+    full.mockRestore();
+    settle();
+    expect(waitingSave('round_1', 'alex')).toBeNull();
+    expect(conflictingCards('alex')[0].liveRoundGroups).toEqual([{ uid: 'alex', scores: { 1: 4 } }]);
+});
