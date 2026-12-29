@@ -319,6 +319,23 @@ document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveOnHide();
 });
 
+// One edit can change several persisted fields. Saving between them could leave
+// a half-applied edit in storage if the phone fills up part way through.
+let batchingSaves = false;
+let savePending = false;
+export function batchRoundSaves(edit) {
+    if (batchingSaves) return edit();
+    batchingSaves = true;
+    try {
+        return edit();
+    } finally {
+        batchingSaves = false;
+        const save = savePending;
+        savePending = false;
+        if (save) saveRoundState();
+    }
+}
+
 // Global listener for state changes
 window.addEventListener('stateChange', (e) => {
     const { property, newValue } = e.detail;
@@ -341,5 +358,7 @@ window.addEventListener('stateChange', (e) => {
         }
         roundOwnerUid = AppState.currentUser?.uid ?? null;
     }
-    if (AppState.activeRoundId) saveRoundState();
+    if (!AppState.activeRoundId) return;
+    if (batchingSaves) savePending = true;
+    else saveRoundState();
 });
