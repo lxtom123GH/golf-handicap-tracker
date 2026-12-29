@@ -670,18 +670,30 @@ function renderUnscoredHoles() {
     box.classList.toggle('hidden', !lines.length);
 }
 
+function scoreDifferences(players) {
+    const names = kind => players.filter(p => p.mismatch === kind).map(p => p.name).join(', ');
+    const changed = names('different');
+    const unknown = names('unknown');
+    return [
+        changed && 'Scores differ: ' + changed + '.',
+        unknown && 'Could not compare scores: ' + unknown + '.',
+        (changed || unknown) && 'Review scores in On Course under Separate copy.'
+    ].filter(Boolean).join(' ');
+}
+
 // Describe the refused submission, not edits made to it afterwards.
 function refusalMessage(item) {
     const invalid = item.rows.filter(({ round }) => !(round.adjustedGross > 0 && round.adjustedGross <= 200));
     const blocked = item.rows.filter((_, i) => item.blocked?.[i] === '1');
     const names = rows => rows.map(row => row.name).join(', ');
-    const included = item.included || [];
+    const included = (item.included || []).filter(p => !p.mismatch);
     const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
     const saved = included.filter(p => !sent.includes(p));
     const skipped = included.filter(p => item.snapshot.currentLiveCompId && !p.entry);
     return [
         'Save refused for this attempt.',
         (item.individual || item.rows.length === 1) && 'Refused: ' + names(item.rows) + '.',
+        scoreDifferences(item.included || []),
         saved.length && 'Saved: ' + names(saved) + '.',
         sent.length && 'Cards sent for approval: ' + names(sent) + '.',
         skipped.length && 'No competition entry: ' + names(skipped) + '.',
@@ -2238,7 +2250,15 @@ async function deliver(item) {
     // signed-in account changed. Only update the UI for that golfer.
     const saved = result.state === 'saved';
     if (result.state !== 'pending') {
-        settleSend(item, saved, saved && !result.different && !drafts.length, result.blockedIds, result.included);
+        const settled = settleSend(item, saved, saved && !result.different && !drafts.length,
+            result.blockedIds, result.data?.included ?? result.included);
+        if (settled === false) {
+            if (foreground() && AppState.currentUser?.uid === scorer) {
+                sendStatus('Could not store separate scores', ['Free up space on this phone and check again.']);
+            }
+            renderLocalCards();
+            return;
+        }
     }
     if (AppState.currentUser?.uid !== scorer || auth.currentUser?.uid !== scorer) return;
     if (result.state === 'pending') {
@@ -2280,6 +2300,7 @@ async function deliver(item) {
         : result.earlier ? 'Round was saved earlier' : 'Round Saved Successfully';
     const notes = [
         result.different && 'The round was saved earlier. This copy did not replace the saved scores.',
+        scoreDifferences(included),
         'Included: ' + included.map(p => p.name).join(', ') + '.',
         result.earlier ? 'This receipt shows the original save. Later changes are not shown.'
             : sent.length && 'Cards sent for approval: ' + sent.map(p => p.name).join(', ') + '.',

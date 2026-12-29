@@ -143,7 +143,7 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
 // Keep the fast, atomic path for a normal group. After a denial, use the
 // same receipt lookup as a late draft. Each transaction reads the original
 // receipt first, so a race with an intact group cannot write a player twice.
-export async function deliverCards(item, refused) {
+async function deliverGroup(item, refused) {
     const { rows, snapshot, blocked } = item;
     if (rows.length === 1) return commitGroup(item, true, refused);
 
@@ -181,4 +181,25 @@ export async function deliverCards(item, refused) {
     if (pending) return { state: 'pending' };
     if (included.length < rows.length) return { state: 'refused', included, blockedIds, different };
     return { state: 'saved', data: { included, compId: rows[0].competition?.compId }, earlier, different };
+}
+
+// A group receipt has only one fingerprint. On a mismatch compare each
+// destination, without relying on Firestore to preserve object key order.
+// Deleted or inaccessible cards cannot justify a claim about these scores.
+export async function deliverCards(item, refused) {
+    const result = await deliverGroup(item, refused);
+    if (!result.different) return result;
+    const receipt = result.data || result;
+    const scores = r => JSON.stringify([r.uid, r.totalGross, r.totalStableford, r.adjustedGross,
+        r.holeScores?.map(({ h, par, gross, putts }) => [h, par, gross, putts])]);
+    const included = await Promise.all(receipt.included.map(async player => {
+        const row = item.rows.find(r => r.round.uid === player.uid);
+        if (!row) return player;
+        try {
+            const saved = (await getDocFromServer(doc(db, player.destination))).data();
+            if (saved) return scores(saved) === scores(row.round) ? player : { ...player, mismatch: 'different' };
+        } catch { /* keep the local copy for review */ }
+        return { ...player, mismatch: 'unknown' };
+    }));
+    return result.data ? { ...result, data: { ...receipt, included } } : { ...result, included };
 }

@@ -195,6 +195,48 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         endRoundCleanup();
     });
 
+    it.each(['split', 'group', 'solo'])('names mismatched scores and keeps a readable copy after a %s save', async mode => {
+        const { runTransaction, getDoc } = await import('firebase/firestore/lite');
+        const { conflictingCards } = await import('../../src/persistence.js');
+        document.body.insertAdjacentHTML('beforeend', '<section id="oc-local-cards"></section>');
+        const players = mode === 'solo' ? [self()] : [self(), partner()];
+        if (mode === 'split') players.push(guest());
+        startRound(players);
+        const docs = new Map();
+        const get = async path => ({ exists: () => docs.has(path), data: () => docs.get(path) });
+        await getDoc.withImplementation(get, () => runTransaction.withImplementation(async (_, callback) => {
+            const batch = new Map();
+            const result = await callback({ get, set: (key, data) => batch.set(key, data) });
+            if ([...batch.keys()].some(path => path.endsWith('_guest_dad'))) throw deny;
+            for (const [key, data] of batch) docs.set(key, data);
+            return result;
+        }, async () => {
+            // An independent editor already saved Alex's 6 and Bob's unchanged card.
+            const { deliverCards } = await import('../../src/group-save.js');
+            vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+            await save();
+            const { waitingSave } = await import('../../src/persistence.js');
+            const first = waitingSave(roundId, 'u1');
+            first.rows[0].round.holeScores[8].gross = 6;
+            first.rows[0].round.totalGross += 2;
+            await deliverCards(first, () => {});
+            vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+            document.querySelector('#btn-post-retry').click();
+            await settleUi();
+        }));
+        const text = mode === 'split' ? warning() : document.querySelector('#locker-room-note').textContent;
+        if (mode === 'split') {
+            expect(text).toContain('Refused: Dad.');
+            expect(text).not.toContain('Saved: Alex');
+            expect(text).toContain('Cards sent for approval: Bob.');
+        }
+        expect(text).toContain('Scores differ: Alex.');
+        expect(text).toContain('Review scores in On Course');
+        expect(conflictingCards('u1').map(c => c.liveRoundGroups)).toEqual([[self()]]);
+        expect(conflictingCards('other')).toEqual([]);
+        expect(document.querySelector('#oc-local-cards details').textContent).toMatch(/Alex.*Hole 9: 4/);
+    });
+
     it('records refusal before optional permission reads finish', async () => {
         const { waitingSave } = await import('../../src/persistence.js');
         const { getDoc } = await import('firebase/firestore/lite');
