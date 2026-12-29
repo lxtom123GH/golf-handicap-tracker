@@ -1,3 +1,4 @@
+import { savedRound } from '../helpers/save-transaction.js';
 // A card with no Daily Handicap, or a tee with no stroke index, has no Stableford
 // points and no adjusted score. Review and Finish must show a dash, not 0 and 53.
 // Shipped index.html, real course data and real scoring code; only Firebase is stubbed.
@@ -6,8 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createWebLocks } from '../../tests/helpers/web-locks.js';
 
-const w = vi.hoisted(() => ({ whs: null, comp: null }));
-vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
+vi.mock('../../src/firebase-config.js', () => ({ db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
     query: vi.fn(c => c), where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), onSnapshot: vi.fn(() => () => {}),
@@ -15,8 +15,7 @@ vi.mock('firebase/firestore', () => ({
     doc: vi.fn((a, col, id) => (typeof col === 'string' ? { _path: `${col}/${id}`, id } : { _path: `${a?._path}/new`, id: 'new' })),
     getDoc: vi.fn(async () => ({ exists: () => true, data: () => ({ handicapIndex: 18 }) })),
     getDocs: vi.fn(async () => ({ forEach: () => {}, docs: [], size: 0 })),
-    addDoc: vi.fn(async (ref, data) => { if (ref._path === 'comp_rounds') w.comp = data; return { id: 'c' }; }),
-    setDoc: vi.fn(async (ref, data) => { if (ref._path.startsWith('whs_rounds')) w.whs = data; }),
+    addDoc: vi.fn(), setDoc: vi.fn(),
     updateDoc: vi.fn(async () => {}), deleteDoc: vi.fn(async () => {}),
     writeBatch: vi.fn(() => ({ delete: vi.fn(), commit: vi.fn(async () => {}) })),
 }));
@@ -40,7 +39,6 @@ beforeEach(async () => {
     Object.defineProperty(navigator, 'locks', { configurable: true, value: createWebLocks() });
     vi.resetModules();
     localStorage.clear();
-    w.whs = w.comp = null;
     Element.prototype.scrollIntoView = () => {};
     window.alert = vi.fn(); window.confirm = vi.fn(() => true);
     document.body.innerHTML = page.body.innerHTML;
@@ -61,6 +59,7 @@ async function card({ course, tee = 'Blue (Men)', dailyHandicap, scores, start =
         liveRoundGroups: [{ uid: 'u1', name: 'Check', dailyHandicap, dailyHandicapHoles: t.pars.length, scores, compStats: {}, simpleStats: {} },
             ...partners.map((p, i) => ({ uid: `guest_${i}`, name: `Partner ${i}`, dailyHandicapHoles: t.pars.length, compStats: {}, simpleStats: {}, ...p }))],
     });
+    await import('../../src/persistence.js');
     AppState.activeRoundId = 'round_check';
     $('oc-stat-par').value = t.par; // filled at setup, read by Review
     const oc = await import('../../src/oncourse.js');
@@ -139,6 +138,6 @@ describe('controls: these pass before and after the change', () => {
     it('a gross-only card still stores its gross, no points, and is excluded', async () => {
         const { oc } = await screens({ course: WEST, dailyHandicap: null, scores: WEST_48 });
         await finishAndSave(oc);
-        expect(w.whs).toMatchObject({ totalGross: 48, adjustedGross: 48, totalStableford: null, notCounting: true });
+        expect(savedRound('u1')).toMatchObject({ totalGross: 48, adjustedGross: 48, totalStableford: null, notCounting: true });
     });
 });
