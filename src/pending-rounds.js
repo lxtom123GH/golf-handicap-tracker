@@ -53,7 +53,12 @@ export async function proposeRound({ playerUid, playerName, round }) {
         // card you have to sign twice.
         return null;
     }
-    const ref = await addDoc(collection(db, 'pending_rounds'), {
+    const ref = await addDoc(collection(db, 'pending_rounds'), proposalData(markerUid, playerUid, playerName, round));
+    return ref.id;
+}
+
+export function proposalData(markerUid, playerUid, playerName, round) {
+    return {
         ...round,
         uid: playerUid,          // whose round it will become
         playerUid,
@@ -62,8 +67,7 @@ export async function proposeRound({ playerUid, playerName, round }) {
         markerName: auth.currentUser?.displayName || null,
         status: PENDING,
         proposedAt: serverTimestamp(),
-    });
-    return ref.id;
+    };
 }
 
 /** Cards waiting for the signed-in player to sign. */
