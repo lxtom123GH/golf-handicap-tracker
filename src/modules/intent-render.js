@@ -8,7 +8,7 @@
  * the one-sentence verdict with the planned/executed count table.
  */
 
-import { summariseClub, normaliseToIntent, MIN_SHOTS_FOR_PATTERN } from '../intent-analysis.js';
+import { summariseClub, normaliseToIntent, landingDispersion, MIN_SHOTS_FOR_PATTERN } from '../intent-analysis.js';
 import { splinePath } from '../hole-overlay.js';
 
 function el(tag, cls, text) {
@@ -39,7 +39,7 @@ function selectEl(container, clubs, current) {
 
 function toPxPair(p, s) { return [p[0] * s, p[1] * s]; }
 
-function drawPanel(canvas, summary, norms) {
+function drawPanel(canvas, landing, norms) {
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     const cssW = canvas.clientWidth || 300;
@@ -57,9 +57,8 @@ function drawPanel(canvas, summary, norms) {
         for (const curve of [n.intended, n.actual]) {
             for (const [x, y] of curve) maxExtent = Math.max(maxExtent, Math.abs(x), Math.abs(y));
         }
-        const f = summary.finish;
-        if (f.meanLongM) maxExtent = Math.max(maxExtent, Math.abs(f.meanLongM));
     }
+    if (landing.y !== null) maxExtent = Math.max(maxExtent, Math.abs(landing.x) + landing.sdX, Math.abs(landing.y) + landing.sdY);
     const pad = 30;
     const s = Math.min((cssW / 2 - pad) / maxExtent, (cssH - 2 * pad) / maxExtent);
     // Normalised frame: x right, y toward the hole → canvas y grows downward,
@@ -91,17 +90,16 @@ function drawPanel(canvas, summary, norms) {
     }
 
     // Mean finish + 1-sd ellipse (dashed).
-    const f = summary.finish;
-    if (f.meanLongM !== null) {
-        const [cx, cy] = mapPt([f.meanRightM, f.meanLongM]);
+    if (landing.y !== null) {
+        const [cx, cy] = mapPt([landing.x, landing.y]);
         ctx.fillStyle = '#f97316';
         ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
-        if (f.sdRightM !== null && f.sdLongM !== null && (f.sdRightM > 0.1 || f.sdLongM > 0.1)) {
+        if (landing.sdX > 0.1 || landing.sdY > 0.1) {
             ctx.strokeStyle = 'rgba(249,115,22,0.8)';
             ctx.lineWidth = 1.5;
             ctx.setLineDash([4, 3]);
             ctx.beginPath();
-            ctx.ellipse(cx, cy, Math.max(f.sdRightM * s, 2), Math.max(f.sdLongM * s, 2), 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, cy, Math.max(landing.sdX * s, 2), Math.max(landing.sdY * s, 2), 0, 0, Math.PI * 2);
             ctx.stroke();
             ctx.setLineDash([]);
         }
@@ -148,7 +146,7 @@ export function renderIntentPanel(container, shots) {
         const summary = summariseClub(clubShots);
         sentence.textContent = summary.sentence;
         const norms = clubShots.map(normaliseToIntent).filter(Boolean);
-        drawPanel(canvas, summary, norms);
+        drawPanel(canvas, landingDispersion(clubShots), norms);
         table.innerHTML = '';
         table.appendChild(el('div', '', `Planned — ${countRow('planned', summary.planned.startLine)} · shapes: ${countRow('shape', summary.planned.shape)}`));
         table.appendChild(el('div', '', `Executed — ${countRow('executed', summary.executed.startLine)} · shapes: ${countRow('shape', summary.executed.shape)}`));
