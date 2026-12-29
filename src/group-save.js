@@ -5,6 +5,7 @@ import {
 } from 'firebase/firestore/lite';
 import { auth, db as mainDb } from './firebase-config.js';
 import { EMULATOR_PROJECT_ID } from './emulator-project.js';
+import { trackWrite } from './diagnostics/recorder.js';
 import { proposalData } from './pending-rounds.js';
 
 // The main client's multi-tab cache can stop processing requests after
@@ -47,7 +48,7 @@ export async function commitGroup({ game, scorer, attempt, rows, snapshot }) {
     const saved = (data, earlier) => ({ state: 'saved', data, earlier, different: data.fingerprint !== fingerprint });
     try {
         fingerprint = await scoreFingerprint(rows);
-        const result = await runTransaction(db, async tx => {
+        const request = runTransaction(db, async tx => {
             const { receipt, existing } = await lookup(ref => tx.get(ref));
             if (existing.exists()) return saved(existing.data(), true);
 
@@ -83,7 +84,7 @@ export async function commitGroup({ game, scorer, attempt, rows, snapshot }) {
             tx.set(receipt, data);
             return saved(data, false);
         }, { maxAttempts: 1 });
-        return result;
+        return await trackWrite('round', request);
     } catch (error) {
         // Even permission-denied can mean the OTHER copy already succeeded.
         try {
