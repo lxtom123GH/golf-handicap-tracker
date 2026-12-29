@@ -30,10 +30,13 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { unstoredScores, conflictingCards, conflictMessage, localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import {
+    loadRoundState, saveRoundState, recordPlayerRefusal, unstoredScores, conflictingCards, conflictMessage,
+    localDrafts, useLocalCard, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved
+} from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
-import { commitGroup } from './group-save.js';
+import { deliverCards } from './group-save.js';
 import { localToday } from './dates.js';
 import { scoredHoles, defaultHolesPlayed, holesMismatchText, nineOnEighteenReason, tooFewForEighteenReason, unplayedNetParPoints, unscoredHoles } from './finish-holes.js';
 import { liveHoleNumber } from './live-hole-number.js';
@@ -672,12 +675,19 @@ function refusalMessage(item) {
     const invalid = item.rows.filter(({ round }) => !(round.adjustedGross > 0 && round.adjustedGross <= 200));
     const blocked = item.rows.filter((_, i) => item.blocked?.[i] === '1');
     const names = rows => rows.map(row => row.name).join(', ');
+    const included = item.included || [];
+    const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
+    const saved = included.filter(p => !sent.includes(p));
+    const skipped = included.filter(p => item.snapshot.currentLiveCompId && !p.entry);
     return [
         'Save refused for this attempt.',
-        item.rows.length > 1 && 'This attempt held back the whole group.',
+        (item.individual || item.rows.length === 1) && 'Refused: ' + names(item.rows) + '.',
+        saved.length && 'Saved: ' + names(saved) + '.',
+        sent.length && 'Cards sent for approval: ' + names(sent) + '.',
+        skipped.length && 'No competition entry: ' + names(skipped) + '.',
         invalid.length && names(invalid) + ' — adjusted score must be between 1 and 200.',
         blocked.length && 'No permission to save directly for ' + names(blocked) + '.',
-        !invalid.length && !blocked.length && item.rows.length > 1 && "We don't know which card caused it."
+        !invalid.length && !blocked.length && item.rows.length > 1 && "We don't know which rule blocked the save."
     ].filter(Boolean).join(' ');
 }
 
@@ -2212,7 +2222,8 @@ async function deliver(item) {
     let timer;
     const unknown = { state: 'pending' };
     const result = navigator.onLine ? await Promise.race([
-        commitGroup(item, true, () => {
+        deliverCards(current, index => {
+            if (index !== undefined) return recordPlayerRefusal(item, index);
             // Mark the answer before optional permission checks. They must
             // never turn a definite refusal into a retry on reconnect.
             clearTimeout(timer);
@@ -2226,7 +2237,9 @@ async function deliver(item) {
     // A late answer belongs to the original golfer's slot even if the
     // signed-in account changed. Only update the UI for that golfer.
     const saved = result.state === 'saved';
-    if (result.state !== 'pending') settleSend(item, saved, saved && !result.different && !drafts.length, result.blockedIds);
+    if (result.state !== 'pending') {
+        settleSend(item, saved, saved && !result.different && !drafts.length, result.blockedIds, result.included);
+    }
     if (AppState.currentUser?.uid !== scorer || auth.currentUser?.uid !== scorer) return;
     if (result.state === 'pending') {
         if (foreground()) sendStatus('Save not confirmed', [
@@ -2237,6 +2250,10 @@ async function deliver(item) {
     renderLocalCards();
     if (!saved) {
         if (!foreground()) return;
+        if (result.included?.length && loadRoundState(scorer, game)) {
+            saveRoundState();
+            loadHole();
+        }
         lockerAttempt = lockerGame = null;
         document.getElementById('oc-locker-room').classList.add('hidden');
         document.getElementById('tab-oncourse').classList.remove('hidden');
@@ -2544,7 +2561,7 @@ async function saveRoundToDatabase() {
         intent = prepareSend(game, scorer, holesPlayed, drafts, rows);
     } catch {
         feedback.textContent = conflictMessage() || unstoredScores()
-             || 'Could not keep this card on the phone. Check device storage before trying again.';
+            || 'Could not keep this card on the phone. Check device storage before trying again.';
         return;
     }
     if (!rows.length) {

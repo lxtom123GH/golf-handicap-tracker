@@ -335,9 +335,9 @@ let applyingSnapshot = false;
 const roundDefaults = PERSIST_FIELDS.map(field => [field, structuredClone(AppState[field])]);
 
 // Direct hydration also supports loading before the scorer is known.
-export function loadRoundState(uid = AppState.currentUser?.uid) {
+export function loadRoundState(uid = AppState.currentUser?.uid, expectedGame) {
     const active = readRoundSnapshot();
-    if (!active?.activeRoundId) return false;
+    if (!active?.activeRoundId || (expectedGame && active.activeRoundId !== expectedGame)) return false;
     if (uid !== undefined && restoreDecision(active, uid) !== 'present') return false;
 
     // A protected edit always writes first. The shared slot can still
@@ -527,7 +527,7 @@ export function prepareSend(game, scorer, holes, drafts, rows) {
     // request until a receipt is read, even if another golfer takes the phone.
     // Reserve the flag now. Recording a refusal takes less space than
     // the request even if the phone fills up during the send.
-    const intent = { game, scorer, refused: false, blocked: '0'.repeat(rows.length), attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
+    const intent = { game, scorer, refused: false, individual: true, blocked: '0'.repeat(rows.length), attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
     localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
     rememberCard(snapshot, intent);
     return intent;
@@ -545,17 +545,38 @@ export function queuedSaves(scorer) {
     });
 }
 
-export function settleSend(intent, confirmed, synced, blockedIds) {
+// Reserve one character per row before sending. A known denial must
+// survive losing a later player's reply, even on a completely full phone.
+export function recordPlayerRefusal({ game, scorer, attempt }, index) {
+    const item = waitingSave(game, scorer);
+    if (item?.attempt !== attempt || item.refused) return;
+    const flags = [...(item.blocked || '0'.repeat(item.rows.length))];
+    flags[index] = '2';
+    localStorage.setItem(sendKey(game, scorer), JSON.stringify({ ...item, blocked: flags.join('') }));
+}
+
+export function settleSend(intent, confirmed, synced, blockedIds, included) {
     const { game, scorer, backup } = intent;
     const current = waitingSave(game, scorer);
     if (current?.attempt !== intent.attempt) return;
     if (!confirmed) {
         const refusal = { ...current, refused: true };
+        if (included?.length) {
+            // A confirmed card is no longer editable. Shrink the protected
+            // copy first so hydration also works after an interrupted update.
+            if (current.refused) return;
+            const done = new Set(included.map(p => p.uid));
+            refusal.rows = current.rows.filter(r => !done.has(r.round.uid));
+            refusal.snapshot = { ...current.snapshot,
+                liveRoundGroups: current.snapshot.liveRoundGroups.filter(p => !done.has(p.uid)) };
+            refusal.included = included;
+        }
         // The mask is reserved before sending so a full phone can still record the answer.
         if (blockedIds && current.blocked) {
-            refusal.blocked = current.rows.map(row => blockedIds.includes(row.round.uid) ? '1' : '0').join('');
+            refusal.blocked = refusal.rows.map(row => blockedIds.includes(row.round.uid) ? '1' : '0').join('');
         }
         localStorage.setItem(sendKey(game, scorer), JSON.stringify(refusal));
+        for (const p of included || []) localStorage.removeItem(draftKey(game, scorer, p.uid));
         return;
     }
     if (editing?.attempt === intent.attempt) editing = null;

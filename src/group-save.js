@@ -60,7 +60,7 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
         db = client;
     }
     const main = doc(db, 'users', scorer, 'prefs', 'save_' + game);
-    const uid = snapshot?.draftUid;
+    const uid = snapshot?.draftUid ?? (rows.length === 1 ? rows[0].round.uid : null);
     if (uid && (rows.length !== 1 || rows[0].round.uid !== uid)) return { state: 'pending' };
     // The first completed card(s) own the original receipt forever. Only
     // a reopened, previously omitted player may use a separate receipt.
@@ -128,7 +128,9 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
             // Retry a definite abort once, only after observing no receipt.
             if (retryConflict && error.code === 'aborted') return commitGroup(item, false, onRefusal);
             if (error.code === 'permission-denied') {
-                onRefusal?.();
+                // A denied group will be checked individually. Only a
+                // single-card denial needs optional permission details.
+                if (onRefusal?.() === false) return { state: 'refused' };
                 const blockedIds = await blockedPlayers(item);
                 const blocked = rows.filter(row => blockedIds.includes(row.round.uid)).map(row => row.name);
                 return { state: 'refused', blocked, blockedIds };
@@ -136,4 +138,47 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
         } catch { /* no authoritative answer */ }
         return { state: 'pending' };
     }
+}
+
+// Keep the fast, atomic path for a normal group. After a denial, use the
+// same receipt lookup as a late draft. Each transaction reads the original
+// receipt first, so a race with an intact group cannot write a player twice.
+export async function deliverCards(item, refused) {
+    const { rows, snapshot, blocked } = item;
+    if (rows.length === 1) return commitGroup(item, true, refused);
+
+    const included = [], blockedIds = [];
+    let earlier = false, different = false, pending = false;
+    if (!blocked?.includes('2')) {
+        const group = await commitGroup(item, true, () => false);
+        if (group.state === 'pending') return group;
+        if (group.state === 'saved') {
+            const original = group.data.included;
+            const covered = rows.filter(r => original.some(p => p.uid === r.round.uid));
+            if (covered.length === rows.length) return group;
+            // A previous split can have committed just the first player
+            // before the browser closed. Check only those scores against it.
+            if (covered.length) {
+                earlier = true;
+                different = await scoreFingerprint(covered) !== group.data.fingerprint;
+                included.push(...original.filter(p => covered.some(r => r.round.uid === p.uid)));
+            }
+        }
+    }
+    for (const [i, row] of rows.entries()) {
+        const uid = row.round.uid;
+        if (blocked?.[i] === '2' || included.some(p => p.uid === uid)) continue;
+        const single = { ...item, rows: [row], snapshot: { ...snapshot, draftUid: uid } };
+        const result = await commitGroup(single, true, () => refused(i));
+        if (result.state === 'pending') pending = true;
+        else if (result.state === 'refused') blockedIds.push(...result.blockedIds);
+        else {
+            earlier ||= result.earlier;
+            different ||= result.different;
+            included.push(result.data.included.find(p => p.uid === uid));
+        }
+    }
+    if (pending) return { state: 'pending' };
+    if (included.length < rows.length) return { state: 'refused', included, blockedIds, different };
+    return { state: 'saved', data: { included, compId: rows[0].competition?.compId }, earlier, different };
 }

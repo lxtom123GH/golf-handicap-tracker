@@ -212,6 +212,54 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it('confirms valid cards once and reopens only the refused guest after losing a reply', async () => {
+        const { getDoc, runTransaction } = await import('firebase/firestore/lite');
+        const { waitingSave, useLocalCard } = await import('../../src/persistence.js');
+        const { endRoundCleanup } = await import('../../src/oncourse.js');
+        const docs = new Map();
+        const committed = [];
+        let refused = true;
+        let lose = true;
+        const read = async path => ({ exists: () => docs.has(path), data: () => docs.get(path) });
+        const commit = async (_, callback) => {
+            const batch = new Map();
+            const answer = await callback({ get: read, set: (path, data) => batch.set(path, data) });
+            if (refused && [...batch.keys()].some(path => path.endsWith('_guest_dad'))) throw deny;
+            for (const [path, value] of batch) {
+                docs.set(path, value);
+                committed.push(path);
+            }
+            if (batch.size && lose) {
+                lose = false;
+                throw { code: 'unavailable' };
+            }
+            return answer;
+        };
+        await getDoc.withImplementation(read, () => runTransaction.withImplementation(commit, async () => {
+            startRound([self(), guest(), partner()]);
+            await save();
+            expect(warning()).toMatch(/Save refused.*Dad/);
+            expect(warning()).toMatch(/Saved: Alex/);
+            expect(warning()).toMatch(/sent for approval: Bob/i);
+            expect(AppState.liveRoundGroups).toEqual([guest()]);
+            const item = waitingSave(roundId, 'u1');
+            expect(item.snapshot.liveRoundGroups).toEqual([guest()]);
+            endRoundCleanup();
+            await useLocalCard(item.snapshot, { refused: item });
+            await save();
+            expect(warning()).toMatch(/Save refused.*Dad/);
+            refused = false;
+            await save();
+            expect(heading()).toMatch(/Successfully/);
+            expect(waitingSave(roundId, 'u1')).toBeNull();
+            expect(committed.filter(path => !path.includes('/prefs/'))).toEqual([
+                'whs_rounds/' + roundId + '_u1', 'pending_rounds/' + roundId + '_u1_u2',
+                'whs_rounds/' + roundId + '_u1_guest_dad'
+            ]);
+            endRoundCleanup();
+        }));
+    });
+
     it('retry reflects the refusal another tab already received without sending it again', async () => {
         const { waitingSave, settleSend } = await import('../../src/persistence.js');
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
