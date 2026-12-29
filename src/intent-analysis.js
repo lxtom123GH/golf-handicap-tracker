@@ -146,6 +146,10 @@ export function sentenceFor(summary) {
     if (!summary || summary.n < MIN_SHOTS_FOR_PATTERN) {
         return `Log ${MIN_SHOTS_FOR_PATTERN} ${summary?.club || 'club'} shots with both lines to see your pattern.`;
     }
+    if (!modeOf(summary.executed.shape) || !modeOf(summary.executed.startLine)
+        || !modeOf(summary.planned.shape) || !modeOf(summary.planned.startLine)) {
+        return 'Log both flight paths to compare your planned and executed shape.';
+    }
     const phrase = (word) => (word === 'hit it straight' ? 'hit it straight' : `${word} it`);
     const pStart = START_WORD[modeOf(summary.planned.startLine)] || 'centre';
     const pShape = SHAPE_WORD[modeOf(summary.planned.shape)] || 'swing it';
