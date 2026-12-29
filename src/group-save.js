@@ -29,7 +29,16 @@ export async function commitGroup({ game, scorer, attempt, rows }) {
             if (existing.exists()) return existing.data();
 
             const compId = rows[0].competition?.compId;
-            const cup = compId && (await tx.get(doc(db, 'competitions', compId))).data();
+            let cup;
+            if (compId) {
+                try {
+                    cup = (await tx.get(doc(db, 'competitions', compId))).data();
+                } catch (error) {
+                    // Private and missing competitions both deny this read.
+                    // A transport error gives no membership answer at all.
+                    if (error.code !== 'permission-denied') throw error;
+                }
+            }
             const member = uid => cup?.ownerId === uid || cup?.invitedUIDs?.includes(uid);
             const included = [];
             for (const { round, proposal, name, competition } of rows) {
