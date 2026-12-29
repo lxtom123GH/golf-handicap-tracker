@@ -2067,7 +2067,18 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
     const retry = document.getElementById('btn-post-retry');
     retry.classList.toggle('hidden', confirmed);
     retry.disabled = sending.has(lockerAttempt);
-    retry.onclick = () => resumeGroupSave();
+    retry.onclick = () => {
+        const scorer = AppState.currentUser?.uid;
+        if (!scorer || auth.currentUser?.uid !== scorer) return;
+        const current = waitingSave(lockerGame, scorer);
+        if (current?.refused) {
+            sendStatus('Save refused for this attempt', ['Return to On Course and choose Edit card.'], true);
+        } else if (current?.attempt !== lockerAttempt) {
+            sendStatus('Save status changed', ['Check On Course and your record before trying again.'], true);
+        } else {
+            resumeGroupSave();
+        }
+    };
 }
 
 const sending = new Set();
@@ -2167,7 +2178,10 @@ function renderLocalCards() {
 async function deliver(item) {
     const { game, scorer, attempt, rows, snapshot, holes } = item;
     const current = waitingSave(game, scorer);
-    if (current?.refused || sending.has(attempt) || current?.attempt !== attempt) return;
+    if (current?.refused || sending.has(attempt) || current?.attempt !== attempt) {
+        renderLocalCards();
+        return;
+    }
     const foreground = () => lockerAttempt === attempt && AppState.activeRoundId === game
         && AppState.activeTab === 'oc-locker-room';
     const drafts = snapshot.liveRoundGroups.filter(p => !rows.some(r => r.round.uid === p.uid));
