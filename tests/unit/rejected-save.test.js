@@ -268,6 +268,42 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it.each(['solo', 'split', 'missing reply'])('notices a slow %s save without another tap or sending twice', async kind => {
+        const { getDoc } = await import('firebase/firestore/lite');
+        if (kind === 'split') startRound([self(), guest()]);
+        const reply = Promise.withResolvers();
+        setDocBehaviour = path => path.endsWith('_guest_dad') ? Promise.reject(deny) : reply.promise;
+        const tick = async ms => {
+            await vi.advanceTimersByTimeAsync(ms);
+            await new Promise(resolve => setImmediate(resolve));
+        };
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            document.querySelector('#btn-oc-save-whs').click();
+            await vi.waitFor(() => expect(staged).toHaveBeenCalled());
+            await tick(8100);
+            expect(heading()).toBe('Save not confirmed');
+            if (kind === 'missing reply') {
+                const receipt = writes('users')[0][1];
+                getDoc.mockResolvedValueOnce({ exists: () => true, data: () => receipt });
+                await tick(10000);
+                await vi.waitFor(() => expect(heading()).toBe('Round was saved earlier'));
+            } else {
+                reply.resolve();
+                await vi.waitFor(() => {
+                    if (kind === 'split') expect(warning()).toMatch(/Refused: Dad.*Saved: Alex/);
+                    else expect(heading()).toBe('Round Saved Successfully');
+                });
+            }
+            await tick(60000);
+            expect(whsWrites().map(([, row]) => row.uid)).toEqual(kind === 'split'
+                ? ['u1', 'guest_dad', 'u1', 'guest_dad'] : ['u1']);
+        } finally {
+            reply.resolve();
+            vi.useRealTimers();
+        }
+    });
+
     it('records refusal before optional permission reads finish', async () => {
         const { waitingSave } = await import('../../src/persistence.js');
         const { getDoc } = await import('firebase/firestore/lite');

@@ -76,6 +76,10 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
     const saved = (data, earlier) => ({ state: 'saved', data, earlier, different: data.fingerprint !== fingerprint });
     try {
         fingerprint = await scoreFingerprint(rows);
+        if (item.checkOnly) {
+            const { existing } = await lookup(getDocFromServer);
+            return existing.exists() ? saved(existing.data(), true) : { state: 'pending' };
+        }
         const request = runTransaction(db, async tx => {
             const { receipt, existing } = await lookup(ref => tx.get(ref));
             if (existing.exists()) return saved(existing.data(), true);
@@ -120,6 +124,7 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
         }, { maxAttempts: 1 });
         return await trackWrite('round', request);
     } catch (error) {
+        if (item.checkOnly) return { state: 'pending' };
         // Even permission-denied can mean the OTHER copy already succeeded.
         try {
             const { existing: fresh } = await lookup(getDocFromServer);

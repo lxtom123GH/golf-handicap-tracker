@@ -2238,7 +2238,18 @@ async function deliver(item) {
     sending.add(attempt);
     renderLocalCards();
     if (foreground()) sendStatus('Save pending', [pending, draftNote]);
-    let timer;
+    const stillHere = () => AppState.currentUser?.uid === scorer && auth.currentUser?.uid === scorer
+        && waitingSave(game, scorer)?.attempt === attempt;
+    const unconfirmed = () => {
+        if (!stillHere()) return;
+        if (foreground()) sendStatus('Save not confirmed', [
+            'Card kept on this phone. Reconnect or check again.', pending, draftNote]);
+        renderLocalCards();
+    };
+    // Eight seconds changes the message, not the lifetime of the answer.
+    // If a response is stuck, check receipts once without starting a write.
+    let check, deadline;
+    const timer = setTimeout(unconfirmed, 8000);
     const unknown = { state: 'pending' };
     const result = navigator.onLine ? await Promise.race([
         deliverCards(current, index => {
@@ -2248,9 +2259,21 @@ async function deliver(item) {
             clearTimeout(timer);
             settleSend(item, false, false);
         }).catch(() => unknown),
-        new Promise(resolve => { timer = setTimeout(() => resolve(unknown), 8000); })
+        new Promise(resolve => {
+            check = setTimeout(async () => {
+                if (!navigator.onLine || !stillHere()) return;
+                const latest = waitingSave(game, scorer);
+                if (!latest || latest.refused) return;
+                const answer = await deliverCards({ ...latest, checkOnly: true }).catch(() => unknown);
+                if (answer.state !== 'pending') resolve(answer);
+            }, 18000);
+            // Restore manual retry even if the read itself hangs.
+            deadline = setTimeout(() => resolve(unknown), 28000);
+        })
     ]) : unknown;
     clearTimeout(timer);
+    clearTimeout(check);
+    clearTimeout(deadline);
     sending.delete(attempt);
     if (waitingSave(game, scorer)?.attempt !== attempt) return;
     // A late answer belongs to the original golfer's slot even if the
@@ -2268,12 +2291,7 @@ async function deliver(item) {
         }
     }
     if (AppState.currentUser?.uid !== scorer || auth.currentUser?.uid !== scorer) return;
-    if (result.state === 'pending') {
-        if (foreground()) sendStatus('Save not confirmed', [
-            'Card kept on this phone. Reconnect or check again.', pending, draftNote]);
-        renderLocalCards();
-        return;
-    }
+    if (result.state === 'pending') return unconfirmed();
     renderLocalCards();
     if (!saved) {
         if (!foreground()) return;
