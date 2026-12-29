@@ -79,6 +79,19 @@ describe('F-13 score taps reach localStorage', () => {
         expect(snapshot().liveRoundGroups[0].scores[1]).toBe(1);
     });
 
+    it('persists an edited par, updates fairway eligibility and leaves the original pars intact', () => {
+        const coursePars = AppState.currentCoursePars;
+        document.getElementById('oc-par-select').innerHTML = '<option>3</option><option>4</option>';
+        bindHoleNav();
+        loadHole();
+        const select = document.getElementById('oc-par-select');
+        select.value = '3';
+        select.dispatchEvent(new Event('change'));
+        expect.soft(snapshot().currentCoursePars[0]).toBe(3);
+        expect.soft(coursePars[0]).toBe(4);
+        expect(document.querySelector('.mini-fw').classList.contains('hidden')).toBe(true);
+    });
+
     it('persists a late-start hole order so a resumed round keeps its route', () => {
         startRound(8, 9);
         AppState.currentRoundStartHole = 8;
