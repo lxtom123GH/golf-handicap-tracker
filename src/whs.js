@@ -231,14 +231,10 @@ export function calculateIndex(rounds, lowHI = null, priorHI = null, established
     const preCap = avg;
     let softCapped = false, hardCapped = false;
 
-    // AUDIT W2 (2026-08-21), REVIEW DEFECT 2 (2026-08-22): Rules 5.7/5.8 gate
-    // the caps on the player having 20 acceptable scores in the RECORD —
-    // which includes excluded (notCounting) rounds but NOT malformed ones,
-    // which are not acceptable scores at all. So the record size is taken
-    // AFTER the W4 validity filter but BEFORE the notCounting filter.
-    // Record size and counting size are different quantities under the rules:
-    // the caps gate on the former, the 5.2 table row on the latter.
-    const recordCount = gaScoreRecord(rounds.filter(isValidRound).map(r => ({ ...r, notCounting: false }))).completed.length;
+    // A voluntary exclusion still belongs to the record. A score the
+    // app ruled ineligible cannot supply either half of the twentieth score.
+    const acceptable = rounds.filter(r => isValidRound(r) && !(r.notCounting && appExcludedReason(r)));
+    const recordCount = gaScoreRecord(acceptable.map(r => ({ ...r, notCounting: false }))).completed.length;
 
     // Soft/hard caps apply only once a Low HI exists (WHS: 20+ scores).
     if (lowHI != null && Number.isFinite(lowHI) && recordCount >= 20) {
