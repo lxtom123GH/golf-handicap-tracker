@@ -1,3 +1,4 @@
+import { mountSaveControls, nineScores, staged } from '../helpers/save-transaction.js';
 // ==========================================
 // offline-writes.test.js
 // F-11 / F-12 / F-18 — flows that await a Firestore write
@@ -17,7 +18,7 @@ let autoId = 0;
 // already handed off, which is the F-12 double-tap guard doing its job.
 let roundId = 'round_1000';
 
-vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
+vi.mock('../../src/firebase-config.js', () => ({ db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
 
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
@@ -130,6 +131,7 @@ describe('F-11 Detailed-mode shots are recorded offline', () => {
         localStorage.clear();
         AppState.activeRoundId = null;
         roundDom();
+        mountSaveControls();
         startRound();
         goOffline();
         AppState.currentShotData = { hole: 1, shotNumber: 2, club: '7 Iron', roundId };
@@ -165,7 +167,9 @@ describe('F-12 Save Round completes offline', () => {
         localStorage.clear();
         AppState.activeRoundId = null;
         roundDom();
+        mountSaveControls();
         startRound();
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: nineScores(4) }));
         goOffline();
         bindHoleNav();
         loadHole();
@@ -192,7 +196,8 @@ describe('F-12 Save Round completes offline', () => {
         document.getElementById('btn-oc-save-whs').click();
         await settleUi();
 
-        expect(document.getElementById('locker-room-msg').textContent).toMatch(/Locally/i);
+        expect(document.getElementById('locker-room-msg').textContent).toBe('Save not confirmed');
+        expect(document.getElementById('locker-room-note').textContent).toContain('Card kept on this phone');
     });
 
     it('a second tap cannot stack a duplicate competition write', async () => {
@@ -203,7 +208,11 @@ describe('F-12 Save Round completes offline', () => {
         await settleUi();
 
         const { addDoc } = await import('firebase/firestore');
-        expect(addDoc.mock.calls.filter(c => c[0]?._path === 'comp_rounds')).toHaveLength(1);
+        expect(addDoc).not.toHaveBeenCalled();
+        expect(staged).not.toHaveBeenCalled();
+        const sends = Object.keys(localStorage).filter(k => k.startsWith('golf_sending_'));
+        expect(sends).toHaveLength(1);
+        expect(JSON.parse(localStorage.getItem(sends[0])).rows.map(r => r.competition.compId)).toEqual(['comp1']);
     });
 });
 
@@ -212,6 +221,7 @@ describe('F-18 Abandon round works offline', () => {
         localStorage.clear();
         AppState.activeRoundId = null;
         roundDom();
+        mountSaveControls();
         startRound();
         goOffline();
         vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -335,6 +345,7 @@ describe('F-18 Abandon round works offline', () => {
     });
 
     it('Save, then ⋯ Abandon in the same session: the saved round is left, not deleted', async () => {
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: nineScores(4) }));
         bindHoleNav();
         document.getElementById('btn-oc-save-whs').click();
         await settleUi();
