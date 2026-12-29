@@ -137,3 +137,32 @@ it.each(['draft', 'refusal'])('restores the latest %s if only the protected edit
     expect(window.alert).not.toHaveBeenCalledWith(expect.stringMatching(/another tab/i));
     expect(readRoundSnapshot().liveRoundGroups).toEqual(groups(11));
 });
+
+it('does not blame another tab if storage cannot be read during Save', async () => {
+    const { conflictMessage } = await import('../../src/persistence.js');
+    const storage = vi.spyOn(Object.getPrototypeOf(localStorage), 'getItem').mockImplementation(() => {
+        throw new DOMException('Unavailable', 'SecurityError');
+    });
+    expect(conflictMessage()).toMatch(/Check device storage/);
+    storage.mockRestore();
+    expect(conflictMessage()).toBe('');
+    expect(readRoundSnapshot().liveRoundGroups).toEqual(groups(4));
+});
+
+it.each([false, true])('protects a new game even after loss of its lock (restored %s)', async restored => {
+    if (restored) {
+        forgetRoundInMemory();
+        expect(loadRoundState(owner)).toBe(true);
+    }
+    const newer = changeInOtherTab('golf_round_state');
+    edit(8);
+    expect(readRoundSnapshot()).toEqual(newer);
+    expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/another tab/i));
+    expect(() => prepareSend(game, owner, 9, [], rows)).toThrow(/another tab/i);
+    const { conflictingCards } = await import('../../src/persistence.js');
+    expect(conflictingCards(owner)).toMatchObject([{ liveRoundGroups: groups(8) }]);
+    AppState.liveRoundGroups = [];
+    AppState.activeRoundId = null;
+    expect(readRoundSnapshot()).toEqual(newer);
+    expect(waitingSave(game, owner)).toBeNull();
+});

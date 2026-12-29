@@ -161,10 +161,10 @@ let firstWritePending = false;
 // its lock. An attempt alone does not identify a revision of the scores.
 let editing = null;
 function rememberCard(snapshot, item) {
-    editing = item || snapshot.draftUid ? {
+    editing = {
         game: snapshot.activeRoundId, draftUid: snapshot.draftUid,
         attempt: item?.attempt, groups: JSON.stringify(snapshot.liveRoundGroups)
-    } : null;
+    };
 }
 
 // Compare with the copy the golfer will actually reopen. A successful
@@ -173,7 +173,13 @@ function protectedCard(game, scorer, draftUid, item) {
     try {
         const copy = item ? item.snapshot : draftUid
             ? JSON.parse(localStorage.getItem(draftKey(game, scorer, draftUid))) : null;
-        if (copy?.activeRoundId === game && copy.roundOwnerUid === scorer && copy.draftUid === draftUid) return copy;
+        if (copy?.activeRoundId !== game || copy.roundOwnerUid !== scorer || copy.draftUid !== draftUid) return;
+        if (copy.liveRoundGroups) return copy;
+        // An id-only draft marker has no scores of its own.
+        if (draftUid && !item) {
+            const active = readRoundSnapshot();
+            if (active?.activeRoundId === game && active.roundOwnerUid === scorer && active.draftUid === draftUid) return active;
+        }
     } catch { /* no readable copy */ }
 }
 
@@ -207,10 +213,15 @@ function cardChanged() {
     if (editing.conflict) return true;
     const { game, draftUid } = editing;
     const item = waitingSave(game, roundOwnerUid);
-    let copy;
-    try {
-        copy = item ? item.snapshot : JSON.parse(localStorage.getItem(draftKey(game, roundOwnerUid, draftUid)));
-    } catch { return true; }
+    if (!editing.attempt && !draftUid && !item) {
+        const active = readRoundSnapshot();
+        if (active?.activeRoundId !== game) return true;
+        // Legacy id-only markers contain no scores to overwrite.
+        if (!active.liveRoundGroups) return false;
+        return (active.roundOwnerUid && active.roundOwnerUid !== roundOwnerUid)
+            || JSON.stringify(active.liveRoundGroups) !== editing.groups;
+    }
+    const copy = protectedCard(game, roundOwnerUid, draftUid, item);
     return item?.attempt !== editing.attempt || JSON.stringify(copy?.liveRoundGroups) !== editing.groups;
 }
 
@@ -227,8 +238,11 @@ export function conflictingCards(scorer) {
 
 export function conflictMessage() {
     if (!cardChanged()) return '';
+    // An inaccessible slot is no evidence of an edit elsewhere.
+    try { localStorage.getItem(GOLF_APP_STATE_KEY); }
+    catch { return 'Cannot check the card on this phone. Keep this page open. Check device storage and try again.'; }
     return 'Another tab changed this card. This tab cannot replace it. '
-        + (editing.conflict ? 'Check your separate copy in On Course before editing the latest card.'
+        + (editing.conflict ? 'Review your separate copy in On Course.'
             : 'Open the latest card from On Course.');
 }
 
@@ -281,8 +295,13 @@ export function saveRoundState() {
             // A pending request is immutable until its answer arrives.
             return;
         }
-        if (editing && stateToSave.liveRoundGroups.length) editing.groups = JSON.stringify(stateToSave.liveRoundGroups);
+        // Never publish the empty group halfway through teardown. Advance
+        // the editor's baseline only after its authoritative write succeeds.
+        if (!stateToSave.liveRoundGroups.length && editing) return;
+        const protectedEdit = item || stateToSave.draftUid;
+        if (protectedEdit) rememberCard(stateToSave, item);
         writeRoundSnapshot(roundId, payload);
+        if (!protectedEdit) rememberCard(stateToSave);
         firstWritePending = false;
     };
     try {
