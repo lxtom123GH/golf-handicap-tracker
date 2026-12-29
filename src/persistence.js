@@ -455,10 +455,23 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
     try {
         const key = draftKey(game, scorer, draftUid);
         if (AppState.currentUser?.uid !== scorer) return;
-        const waiting = waitingSave(game, scorer);
-        if (refused) {
-            if (!waiting?.refused || waiting.attempt !== refused.attempt) return;
-            if (discard) {
+        // A list button identifies a card. Its scores can be older than
+        // another tab's edits, even when the attempt number hasn't changed.
+        const latest = () => {
+            const waiting = waitingSave(game, scorer);
+            const copy = refused ? waiting?.refused && waiting.snapshot
+                : !waiting && JSON.parse(localStorage.getItem(key));
+            if (copy?.activeRoundId === game && copy.roundOwnerUid === scorer
+                && (refused || copy.draftUid === draftUid)) return copy;
+        };
+        if (!latest()) return;
+        if (discard) {
+            if (JSON.stringify(latest()) !== JSON.stringify(card)
+                || (refused && waitingSave(game, scorer).attempt !== refused.attempt)) {
+                alert('Another tab changed this card. Review it before discarding.');
+                return;
+            }
+            if (refused) {
                 if (!confirm('Discard this refused card from this phone? This cannot be undone.')) return;
                 const active = readRoundSnapshot();
                 if (active?.activeRoundId === game && active.roundOwnerUid === scorer) clearRoundState();
@@ -466,13 +479,13 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
                 if (draftUid) localStorage.removeItem(key);
                 return;
             }
-        } else if (waiting || localStorage.getItem(key) !== JSON.stringify(card)) return;
-        if (discard) {
             discardDraft(game, scorer, draftUid);
             return;
         }
         if (!confirmRoundStart(game)) return;
-        writeRoundSnapshot(game, JSON.stringify(card));
+        const current = latest();
+        if (!current || AppState.currentUser?.uid !== scorer) return;
+        writeRoundSnapshot(game, JSON.stringify(current));
         if (loadRoundState(scorer)) {
             presentRestoredRound(scorer);
         }
