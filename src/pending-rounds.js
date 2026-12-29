@@ -57,7 +57,7 @@ export async function proposeRound({ playerUid, playerName, round }) {
     return ref.id;
 }
 
-export function proposalData(markerUid, playerUid, playerName, round) {
+export function proposalData(markerUid, playerUid, playerName, round, proposedAt = serverTimestamp()) {
     return {
         ...round,
         uid: playerUid,          // whose round it will become
@@ -66,7 +66,7 @@ export function proposalData(markerUid, playerUid, playerName, round) {
         markerUid,
         markerName: auth.currentUser?.displayName || null,
         status: PENDING,
-        proposedAt: serverTimestamp(),
+        proposedAt,
     };
 }
 

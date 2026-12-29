@@ -1,10 +1,16 @@
 // Disposable localhost experiment. The private receipt is the only readable
 // missing document and must outlive any signing, edits or deletions.
-import { doc, getDocFromServer, runTransaction, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from './firebase-config.js';
+import {
+    doc, getDoc as getDocFromServer, runTransaction, serverTimestamp, getFirestore, connectFirestoreEmulator
+} from 'firebase/firestore/lite';
+import { auth, db as mainDb } from './firebase-config.js';
 import { EMULATOR_PROJECT_ID } from './emulator-project.js';
 import { proposalData } from './pending-rounds.js';
 
+// The main client's multi-tab cache can stop processing requests after
+// quota exhaustion. Lite shares Auth but has no persistent cache or queue.
+// Its getDoc always reads the server. Never initialise outside the demo.
+let db;
 async function scoreFingerprint(rows) {
     const scores = rows.map(({ round, competition }) => [
         round.uid, round.holeScores, round.totalGross, round.totalStableford,
@@ -16,8 +22,13 @@ async function scoreFingerprint(rows) {
 }
 
 export async function commitGroup({ game, scorer, attempt, rows }) {
-    if (db.app.options.projectId !== EMULATOR_PROJECT_ID || auth.currentUser?.uid !== scorer) {
+    if (mainDb.app.options.projectId !== EMULATOR_PROJECT_ID || auth.currentUser?.uid !== scorer) {
         return { state: 'pending' };
+    }
+    if (!db) {
+        const client = getFirestore(mainDb.app);
+        connectFirestoreEmulator(client, '127.0.0.1', Number(import.meta.env.VITE_EMU_FS_PORT || 8080));
+        db = client;
     }
     const receipt = doc(db, 'users', scorer, 'prefs', 'save_' + game);
     let fingerprint;
@@ -51,7 +62,7 @@ export async function commitGroup({ game, scorer, attempt, rows }) {
                 const { uid } = round;
                 const id = uid === scorer ? game + '_' + scorer : game + '_' + scorer + '_' + uid;
                 const destination = (proposal ? 'pending_rounds/' : 'whs_rounds/') + id;
-                tx.set(doc(db, destination), proposal ? proposalData(scorer, uid, name, round) : round);
+                tx.set(doc(db, destination), proposal ? proposalData(scorer, uid, name, round, serverTimestamp()) : round);
                 const entry = competition && member(scorer) && member(uid) ? 'comp_rounds/' + id : null;
                 if (entry) tx.set(doc(db, entry), { ...competition, date: serverTimestamp() });
                 included.push({ uid, name, destination, entry });

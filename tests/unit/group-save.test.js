@@ -1,15 +1,16 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { runTransaction, getDocFromServer } from 'firebase/firestore';
+import { runTransaction, getDoc as getDocFromServer } from 'firebase/firestore/lite';
 import { commitGroup } from '../../src/group-save.js';
 
 vi.mock('../../src/firebase-config.js', () => ({
     db: { app: { options: { projectId: 'demo-golf-tracker' } } },
     auth: { currentUser: { uid: 'alex' } }
 }));
-vi.mock('firebase/firestore', () => ({
+vi.mock('firebase/firestore/lite', () => ({
+    getFirestore: () => ({}), connectFirestoreEmulator: vi.fn(),
     doc: (_, ...parts) => parts.join('/'), runTransaction: vi.fn(),
-    getDocFromServer: vi.fn(), serverTimestamp: () => 'now'
+    getDoc: vi.fn(), serverTimestamp: () => 'now'
 }));
 const request = {
     game: 'round_42', scorer: 'alex', attempt: 'first',
