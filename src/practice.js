@@ -245,6 +245,7 @@ export function initPractice() {
                 // Reset form
                 saveError?.classList.add('hidden');
                 UI.logPracticeForm.reset();
+                if (dateInput) dateInput.value = localToday();
                 UI.logPracticeContainer.classList.add('hidden');
                 UI.practiceSelect.value = "";
                 currentDrillDefinition = null;
