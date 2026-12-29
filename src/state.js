@@ -49,6 +49,7 @@ const initialState = {
     currentLiveCompRules: [],
     currentHoleShots: [],
     activeRoundId: null,
+    draftUid: null, // Reopened local draft, restricted to this player.
     currentRoundDate: null,
     playerClubs: null,
     // Owner 2026-10-06 (Play mode): { roundId, hole, shotNumber, club,

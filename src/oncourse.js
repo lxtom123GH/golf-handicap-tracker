@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { localDrafts, useDraft, queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
 import { commitGroup } from './group-save.js';
@@ -221,6 +221,7 @@ export function endRoundCleanup() {
     AppState.currentHoleShots = [];
     _lastLoadedHole = null;
     AppState.activeRoundId = null;
+    AppState.draftUid = null;
     AppState.currentRoundDate = null;
 
     // v6.7.0 FIX: Reset ALL round-scoped state to prevent stale data leaking
@@ -2072,6 +2073,24 @@ function renderLocalCards() {
     const list = document.getElementById('oc-local-cards');
     if (!list) return;
     list.replaceChildren();
+    for (const card of localDrafts(AppState.currentUser?.uid)) {
+        const player = card.liveRoundGroups[0];
+        const row = document.createElement('p');
+        row.textContent = 'Draft · ' + (player.name || player.uid) + ' · ' + card.currentRoundCourseName
+            + ' · ' + card.currentRoundDate + ' · ' + scoredHoles(player.scores).length + ' holes scored ';
+        for (const label of ['Reopen draft', 'Discard draft']) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-secondary';
+            button.textContent = label;
+            button.onclick = async () => {
+                await useDraft(card, label === 'Discard draft');
+                renderLocalCards();
+            };
+            row.append(button);
+        }
+        list.append(row);
+    }
     for (const item of queuedSaves(AppState.currentUser?.uid)) {
         const row = document.createElement('p');
         row.textContent = 'Save not confirmed. ' + item.snapshot.currentRoundCourseName + ' · '
@@ -2206,7 +2225,7 @@ export function parForHolesPlayed(teePar, holesPlayed, played = null) {
 async function saveRoundToDatabase() {
     const game = AppState.activeRoundId;
     const scorer = auth.currentUser?.uid;
-    if (lockerGame === game || !game || !scorer || scorer !== AppState.currentUser?.uid || _savedRoundId === game) return;
+    if (lockerGame === game || !game || !scorer || scorer !== AppState.currentUser?.uid || (_savedRoundId === game && !AppState.draftUid)) return;
     const holesPlayedEl = document.getElementById('oc-finish-holes');
     const holesPlayedStr = holesPlayedEl ? holesPlayedEl.value : "9";
     const holesPlayed = parseInt(holesPlayedStr, 10) || 18;
@@ -2426,7 +2445,9 @@ async function saveRoundToDatabase() {
         return;
     }
     if (!rows.length) {
-        feedback.textContent = describeDrafts(drafts);
+        lockerGame = game;
+        showLockerRoom();
+        sendStatus('Draft kept on this phone', [describeDrafts(drafts), 'Reopen from On Course.'], true);
         return;
     }
 

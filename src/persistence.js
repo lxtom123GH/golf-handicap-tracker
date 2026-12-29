@@ -6,7 +6,7 @@ import { AppState } from './state.js';
 import { claimRoundEditor, releaseRoundEditor, hideRoundNotice } from './round-editor.js';
 import { loadHole, resumeGpsIfWasOn, resumeGroupSave } from './oncourse.js';
 import { releaseRecorderStorage } from './diagnostics/recorder.js';
-import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, writeRoundSnapshot } from './round-snapshot.js';
+import { GOLF_APP_STATE_KEY, readRoundSnapshot, restoreDecision, canSaveRound, confirmRoundStart, writeRoundSnapshot } from './round-snapshot.js';
 
 // Fields we want to persist (Round specific)
 const PERSIST_FIELDS = [
@@ -26,6 +26,7 @@ const PERSIST_FIELDS = [
     'currentLiveCompRules',
     'currentHoleShots',
     'activeRoundId',
+    'draftUid',
     'currentRoundDate',
     'myBag',
     // S5: the per-round GPS bias and its truth pairs — plain JSON, reset in
@@ -364,11 +365,14 @@ export function prepareSend(game, scorer, holes, drafts, rows) {
         || JSON.stringify(snapshot.liveRoundGroups) !== JSON.stringify(AppState.liveRoundGroups)) {
         throw new Error('The card on this device is not current.');
     }
-    if (drafts.length) {
-        localStorage.setItem('golf_draft_' + game + '_' + scorer,
-            JSON.stringify({ ...snapshot, liveRoundGroups: drafts }));
+    for (const p of drafts) {
+        localStorage.setItem(draftKey(game, scorer, p.uid),
+            JSON.stringify({ ...snapshot, draftUid: p.uid, liveRoundGroups: [p] }));
     }
-    if (!rows.length) return;
+    if (!rows.length) {
+        clearRoundState();
+        return;
+    }
     const backup = writeRoundBackup({
         roundId: game, roundOwnerUid: scorer, date: new Date().toISOString(),
         course: snapshot.currentRoundCourseName, players: snapshot.liveRoundGroups,
@@ -400,6 +404,9 @@ export function settleSend(intent, confirmed, synced) {
     if (waitingSave(game, scorer)?.attempt !== intent.attempt) return;
     const active = readRoundSnapshot();
     if (confirmed && active?.activeRoundId === game && restoreDecision(active, scorer) === 'present') clearRoundState();
+    if (confirmed) {
+        for (const row of intent.rows) localStorage.removeItem(draftKey(game, scorer, row.round.uid));
+    }
     localStorage.removeItem(sendKey(game, scorer));
     if (synced) {
         try {
@@ -408,5 +415,42 @@ export function settleSend(intent, confirmed, synced) {
                 localStorage.setItem(backup, JSON.stringify({ ...copy, synced: true }));
             }
         } catch { /* the server receipt remains authoritative */ }
+    }
+}
+
+function draftKey(game, scorer, uid) {
+    return 'golf_draft_' + JSON.stringify([game, scorer, uid]);
+}
+
+export function localDrafts(scorer) {
+    if (!scorer) return [];
+    return Object.keys(localStorage).filter(key => key.startsWith('golf_draft_')).flatMap(key => {
+        try {
+            const card = JSON.parse(localStorage.getItem(key));
+            if (card.roundOwnerUid === scorer && key === draftKey(card.activeRoundId, scorer, card.draftUid)
+                && !waitingSave(card.activeRoundId, scorer)) return [card];
+        } catch { /* leave unreadable slots intact */ }
+        return [];
+    });
+}
+
+export async function useDraft(card, discard = false) {
+    const { activeRoundId: game, roundOwnerUid: scorer, draftUid } = card;
+    if (AppState.activeRoundId || !await claimRoundEditor()) return;
+    try {
+        const key = draftKey(game, scorer, draftUid);
+        if (AppState.currentUser?.uid !== scorer || waitingSave(game, scorer)
+            || localStorage.getItem(key) !== JSON.stringify(card)) return;
+        if (discard) {
+            if (confirm('Discard this draft from this phone? This cannot be undone.')) localStorage.removeItem(key);
+            return;
+        }
+        if (!confirmRoundStart(game)) return;
+        writeRoundSnapshot(game, JSON.stringify(card));
+        if (loadRoundState(scorer)) presentRestoredRound(scorer);
+    } catch {
+        alert('Could not open the draft. Check phone storage and try again.');
+    } finally {
+        if (!AppState.activeRoundId) releaseRoundEditor();
     }
 }
