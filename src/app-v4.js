@@ -170,9 +170,16 @@ setupAuthUI(bootstrapApplication);
 // ==========================================
 let roundSaveToastTimer = null;
 
+function dismissRoundSaveToast() {
+    clearTimeout(roundSaveToastTimer);
+    document.getElementById('round-save-toast')?.classList.add('hidden');
+}
+
 function showRoundSaveToast(message) {
     const toast = document.getElementById('round-save-toast');
     if (!toast) return;
+    toast.style.width = 'max-content';
+    toast.style.overflowWrap = 'anywhere';
     toast.textContent = message;
     toast.classList.remove('hidden');
     if (roundSaveToastTimer) clearTimeout(roundSaveToastTimer);
@@ -181,6 +188,9 @@ function showRoundSaveToast(message) {
 
 export function bindWHSForm() {
     let previousRoundEntryPlayerId = null;
+    const btnOpenLogRound = document.getElementById('btn-oc-log-past-round');
+    const refusals = document.createElement('div');
+    const panel = UI.addRoundForm?.closest('.modal-content');
     const dateInput = document.getElementById('date');
     const refreshDate = () => {
         if (!dateInput) return;
@@ -190,6 +200,10 @@ export function bindWHSForm() {
     };
 
     if (UI.addRoundForm) {
+        const form = UI.addRoundForm;
+        let pending = null;
+        let accountVersion = 0;
+        let cardNumber = 0;
         const courseSelect = document.getElementById('course-select');
         // Default to today and cap there, matching the on-course picker. Both
         // read the player's day, not the UTC one (F-7/F-8).
@@ -234,6 +248,7 @@ export function bindWHSForm() {
             courseSelect.appendChild(customOptGroup);
 
             courseSelect.addEventListener('change', (e) => {
+                if (pending) return;
                 let selectedTeeData = null;
                 if (e.target.value === "Custom") {
                     customCourseGroup.classList.remove('hidden');
@@ -266,6 +281,7 @@ export function bindWHSForm() {
         }
 
         modeRadios.forEach(r => r.addEventListener('change', (e) => {
+            if (pending) return;
             modeHoleByHole.classList.add('hidden');
             modeTotalStableford.classList.add('hidden');
             modeManualAgs.classList.add('hidden');
@@ -363,6 +379,9 @@ export function bindWHSForm() {
         let historyChangedDuringLookup = false;
         let indexHistoryLookupSeq = 0;
         const indexNote = document.getElementById('log-round-index-note');
+        // Leaving the date field can restart the lookup between pointer down
+        // and up. Let its status wrap below the entry modes so they stay put.
+        if (indexNote) modeRadios[0]?.closest('.form-row')?.after(indexNote);
         const hasDatedIndex = (h) => Array.isArray(h) && h.some(e => e && Number.isFinite(parseFloat(e.index)));
         function retryIndexHistory() {
             if (indexHistoryLookupFailed) {
@@ -430,7 +449,7 @@ export function bindWHSForm() {
                     : (dated === null
                         ? (formIndexHistory === null
                             ? (indexHistoryLookupFailed
-                                ? "Couldn't look up your index on that date (offline?). It retries when you reconnect; Manual AGS still saves."
+                                ? "Couldn't look up your index on that date (offline?). It retries when you reconnect. You can still enter Manual AGS."
                                 : 'Looking up your index on that date…')
                             : 'No Handicap Index on record here for that date, so only Manual AGS can save this card.')
                         : `Using your index on that date: ${dated.toFixed(1)}`);
@@ -452,10 +471,15 @@ export function bindWHSForm() {
         });
 
         function recalculateAGS() {
+            // A reconnect or an index publication can reach even a closed form.
+            if (pending) return;
             const modeChecked = document.querySelector('input[name="entry-mode"]:checked');
             if (!modeChecked) return;
             const mode = modeChecked.value;
-            if (mode === 'manual-ags') return;
+            if (mode === 'manual-ags') {
+                indexNote?.classList.add('hidden');
+                return;
+            }
 
             const sr = parseFloat(srInput.value);
             const par = parseFloat(parInput.value);
@@ -520,8 +544,205 @@ export function bindWHSForm() {
             scoreInput.value = Math.max(0, calculatedAgs);
         }
 
-        UI.addRoundForm.addEventListener('submit', async (e) => {
+        const intro = form.previousElementSibling;
+        if (intro?.matches('.section-desc')) {
+            intro.textContent = 'Log a round in this app. It does not submit a score to Golf Australia.';
+        }
+        const btn = form.querySelector('button[type="submit"]');
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        const earlier = document.createElement('div');
+        const markers = document.createElement('div');
+        markers.setAttribute('role', 'alert');
+        markers.style.overflowWrap = refusals.style.overflowWrap = 'anywhere';
+        btnOpenLogRound?.after(markers);
+        // The normal opener is inside a sheet-only slot on the map. Use its
+        // space between the rails for a single button, even with the sheet down.
+        const entry = btnOpenLogRound?.closest('#oc-past-round-entry');
+        if (entry) {
+            const tab = entry.closest('#tab-oncourse');
+            const courseLabel = tab?.querySelector('#oc-exit-course-label');
+            const offline = document.getElementById('offline-banner');
+            const summary = document.createElement('button');
+            summary.type = 'button';
+            summary.className = 'btn hidden';
+            summary.setAttribute('aria-haspopup', 'dialog');
+            summary.setAttribute('aria-live', 'polite');
+            summary.addEventListener('click', () => btnOpenLogRound.click());
+            Object.assign(summary.style, {
+                background: '#fffbeb', color: '#78350f', padding: '6px 10px',
+                fontSize: '0.9rem', minHeight: '44px', transition: 'none',
+                width: 'fit-content', margin: '0 auto', zIndex: '31',
+            });
+            entry.before(summary);
+
+            // Both cards share a slot in the strip, even while it is empty.
+            // Keep the existing live regions and their timers. Restore their
+            // normal layout and position in the document when leaving the card.
+            const row = document.createElement('div');
+            row.className = 'oc-card-notices';
+            summary.style.pointerEvents = 'auto';
+            const compact = {
+                position: 'static', transform: 'none', flex: '1', minWidth: '0', maxWidth: '100%',
+                padding: '1px 4px', fontSize: '12px', lineHeight: '14px',
+                maxHeight: '100%', overflow: 'auto', pointerEvents: 'auto',
+            };
+            const messages = [offline, document.getElementById('round-save-toast')].filter(Boolean).map(el => ({
+                el, home: document.createComment(el.id),
+                style: Object.fromEntries(Object.keys(compact).map(key => [key, el.style[key]])),
+            }));
+            function layoutNotices(onCard) {
+                if (onCard === row.isConnected) return;
+                if (onCard) {
+                    courseLabel.before(row);
+                    row.append(summary);
+                    for (const { el, home } of messages) {
+                        el.replaceWith(home);
+                        row.append(el);
+                        Object.assign(el.style, compact);
+                    }
+                } else {
+                    for (const { el, home, style } of messages) {
+                        home.replaceWith(el);
+                        Object.assign(el.style, style);
+                    }
+                    entry.before(summary);
+                    row.remove();
+                }
+            }
+            const syncSummary = () => {
+                const count = markers.childElementCount;
+                const modes = document.body.classList;
+                const active = modes.contains('round-active');
+                const map = modes.contains('play-mode');
+                const live = count > 0 && active;
+                const onCard = active && !map && !!courseLabel
+                    && document.body.dataset.activeTab === 'tab-oncourse';
+                layoutNotices(onCard);
+                // Removing the ordinary opener would shorten a scrolled card
+                // and clamp its scrollTop. Only the map needs that space.
+                entry.classList.toggle('hidden', live && map);
+                markers.classList.toggle('hidden', live);
+                summary.classList.toggle('hidden', !live);
+                if (!live) return;
+                const label = `${count} past round${count === 1 ? '' : 's'} not saved`;
+                if (summary.textContent !== label) summary.textContent = label;
+                summary.style.flex = onCard ? '0 0 110px' : '';
+                summary.style.padding = onCard ? '2px 4px' : '6px 10px';
+                summary.style.position = onCard ? 'static' : 'fixed';
+                if (!map) return;
+                summary.style.left = 'calc(env(safe-area-inset-left, 0px) + 76px)';
+                summary.style.right = 'calc(env(safe-area-inset-right, 0px) + 96px)';
+                const hint = modes.contains('play-quick') && !modes.contains('play-sheet-open');
+                summary.style.top = `calc(env(safe-area-inset-top, 0px) + ${hint ? 132 : 60}px)`;
+            };
+            const observer = new MutationObserver(syncSummary);
+            observer.observe(markers, { childList: true });
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-active-tab'] });
+            syncSummary();
+        }
+        form.prepend(refusals);
+        let currentRefusal = null;
+        const different = document.createElement('button');
+        different.type = 'button';
+        different.className = 'btn btn-secondary hidden';
+        different.textContent = 'Log a different round';
+        btn.before(earlier, status, different);
+
+        function unlockCard() {
+            for (const control of pending?.controls ?? []) control.disabled = false;
+            pending = null;
+            different.classList.add('hidden');
+            btn.textContent = 'Save Round to Profile';
+            status.textContent = '';
+        }
+
+        function clearCard() {
+            unlockCard();
+            currentRefusal = null;
+            form.reset();
+            courseSelect.dispatchEvent(new Event('change'));
+            // reset() already checked the default radio, so click won't fire change.
+            form.querySelector('input[name="entry-mode"]:checked').dispatchEvent(new Event('change'));
+            if (estStablefordDisplay) estStablefordDisplay.textContent = '—';
+            indexNote?.classList.add('hidden');
+            for (const details of form.querySelectorAll('details[open]')) details.open = false;
+            if (panel) panel.scrollTop = 0;
+            refreshDate();
+        }
+
+        // A refusal belongs to one card, even after moving on to another.
+        // Keep both copies through a retry until that particular answer arrives.
+        function showRefusal(attempt) {
+            const message = `Not saved. ${attempt.label}.`;
+            const marker = document.createElement('strong');
+            marker.textContent = message;
+            const line = document.createElement('p');
+            line.append(marker);
+            markers.prepend(line);
+
+            const notice = status.cloneNode();
+            const discard = document.createElement('button');
+            discard.type = 'button';
+            discard.className = 'btn btn-secondary';
+            const keepEarlier = () => {
+                notice.textContent = message + ' Re-enter the round only if it’s still missing. Once it’s saved, discard this notice.';
+                discard.textContent = 'Discard this notice';
+            };
+            const remove = () => {
+                line.remove();
+                notice.remove();
+                discard.remove();
+            };
+            discard.addEventListener('click', () => {
+                remove();
+                if (currentRefusal?.remove === remove) clearCard();
+            });
+            if (attempt.notice) {
+                keepEarlier();
+            } else {
+                currentRefusal = { key: attempt.key, remove, keepEarlier };
+                notice.textContent = message + ' Retry for this round only. Played twice that day? Choose Log a different round.';
+                discard.textContent = 'Discard this card';
+                different.classList.remove('hidden');
+                btn.textContent = 'Retry Save';
+            }
+            refusals.prepend(notice, discard);
+            if (panel) panel.scrollTop = 0;
+            return message;
+        }
+
+        different.addEventListener('click', () => {
+            if (pending) {
+                pending.notice = status.cloneNode();
+                pending.notice.textContent = `Earlier round awaiting confirmation. ${pending.label}.`;
+                earlier.append(pending.notice);
+            } else if (currentRefusal) {
+                currentRefusal.keepEarlier();
+            } else return;
+            clearCard();
+            courseSelect.focus();
+        });
+
+        window.addEventListener('stateChange', ({ detail }) => {
+            const switched = detail.property === 'currentUser' && detail.oldValue?.uid !== detail.newValue?.uid;
+            if (detail.property !== 'viewingPlayerId' && !switched) return;
+            dismissRoundSaveToast();
+            UI.addRoundContainer.classList.add('hidden');
+            if (switched) {
+                accountVersion++;
+                cardNumber = 0;
+                previousRoundEntryPlayerId = null;
+                earlier.textContent = '';
+                markers.replaceChildren();
+                refusals.replaceChildren();
+                clearCard();
+            }
+        });
+
+        form.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (pending || !AppState.currentUser?.uid) return;
 
             if (AppState.viewingPlayerId !== AppState.currentUser.uid) {
                 alert("You can only log rounds for your own account.");
@@ -591,10 +812,6 @@ export function bindWHSForm() {
                 return;
             }
 
-            const btn = e.target.querySelector('button[type="submit"]');
-            btn.disabled = true;
-            btn.textContent = 'Saving...';
-
             // Record the distance, or calculateIndex cannot apply the WHS 5.1b
             // nine-to-eighteen scaling to a hand-entered nine (F-6).
             const holesPlayed = holesForPar(parseFloat(parInput.value));
@@ -607,30 +824,61 @@ export function bindWHSForm() {
                 : `Course rating / slope don't look right for a ${holesPlayed}-hole round`;
             const notCounting = !document.getElementById('is-counting').checked || !!ratingReason;
 
-            const success = await addRound(course, rating, slope, score, stats, notCounting,
-                { holesPlayed, datePlayed, notCountingReason: ratingReason });
-
-            if (!success) {
-                alert("Failed to log round. Ensure fields are filled.");
-            } else {
-                // F-9: the write is queued, not acknowledged. Offline that is
-                // still a save — Firestore replays it on reconnect — but the
-                // player is entitled to know which of the two happened.
-                if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-                    alert("Round saved on this device. It will sync to your record when you're back online — don't enter it again.");
-                }
-                UI.addRoundForm.reset();
-                courseSelect.dispatchEvent(new Event('change'));
-                document.querySelector('input[value="hole-by-hole"]').click(); // Reset to default mode
-                UI.addRoundContainer.classList.add('hidden'); // close the modal after a successful save
-                previousRoundEntryPlayerId = null;
-                showRoundSaveToast(ratingReason
-                    ? `Round saved, but not counted: ${ratingReason}.`
-                    : 'Round saved to your WHS record.');
+            // Match only the refused card still in this form. A corrected
+            // score or stats can change. A different day or tee starts fresh.
+            const golfer = AppState.currentUser;
+            const tee = courseSelect.value;
+            const identity = [golfer.uid, datePlayed, tee, tee === 'Custom' ? customCourseInput.value : course,
+                crInput.value, srInput.value, parInput.value];
+            const key = identity.every(value => value?.trim()) ? JSON.stringify(identity) : null;
+            if (currentRefusal && (!key || currentRefusal.key !== key)) {
+                currentRefusal.keepEarlier();
+                currentRefusal = null;
             }
+            if (!currentRefusal) cardNumber++;
+            const label = `Card ${cardNumber} · ${golfer.displayName || golfer.email || golfer.uid} · ${score} at ${course} on ${datePlayed}`;
+            const controls = [...form.elements].filter(el => el !== different && !el.disabled);
+            const attempt = { accountVersion, label, controls, key, clearRefusal: currentRefusal?.remove };
+            pending = attempt;
+            for (const control of controls) control.disabled = true;
+            btn.textContent = 'Waiting for confirmation…';
+            status.textContent = `Card ${cardNumber}. Not confirmed yet. Leave this page open and keep your scorecard. Starting a different round clears this form.`;
+            different.classList.remove('hidden');
+            if (panel) panel.scrollTop = panel.scrollHeight;
 
-            btn.disabled = false;
-            btn.textContent = 'Save Round to Profile';
+            const write = await addRound(course, rating, slope, score, stats, notCounting,
+                { holesPlayed, datePlayed, notCountingReason: ratingReason, withAnswer: true });
+            const saved = write && await write.answer.then(() => true, () => false);
+            if (attempt.accountVersion !== accountVersion) return;
+
+            // On Course belongs to the signed-in golfer even when closing the
+            // form restored a student in the Handicap selector.
+            const canNotify = AppState.currentUser?.uid === AppState.viewingPlayerId
+                || AppState.activeTab === 'tab-oncourse';
+            const hidden = UI.addRoundContainer.classList.contains('hidden');
+            attempt.clearRefusal?.();
+            if (!saved) {
+                if (attempt.notice) attempt.notice.remove();
+                else unlockCard();
+                const message = showRefusal(attempt);
+                // The live button already reports this refusal. A long toast
+                // would cover the score controls.
+                if (canNotify && hidden && !document.body.classList.contains('round-active')) showRoundSaveToast(message);
+                return;
+            }
+            if (attempt.notice) {
+                // Only update this earlier card, even if several were entered offline.
+                const message = `Earlier round saved. ${label}.${ratingReason ? ' Excluded from your index.' : ''}`;
+                attempt.notice.textContent = message;
+                if (canNotify && hidden) showRoundSaveToast(message);
+                return;
+            }
+            clearCard();
+            UI.addRoundContainer.classList.add('hidden');
+            previousRoundEntryPlayerId = null;
+            if (canNotify) showRoundSaveToast(ratingReason
+                ? `Round saved, but not counted. ${label}. ${ratingReason}.`
+                : `Round saved to your WHS record. ${label}.`);
         });
     }
 
@@ -643,7 +891,8 @@ export function bindWHSForm() {
     if (logRoundModal && logRoundModal.parentElement !== document.body) {
         document.body.appendChild(logRoundModal);
     }
-    const btnOpenLogRound = document.getElementById('btn-oc-log-past-round');
+    const entryNote = document.getElementById('oc-past-round-note');
+    if (entryNote) entryNote.textContent = 'For your scoring record in this app.';
     const btnCloseLogRound = document.getElementById('btn-close-log-round');
     const closeLogRound = () => {
         logRoundModal.classList.add('hidden');
@@ -656,6 +905,7 @@ export function bindWHSForm() {
     if (btnOpenLogRound && logRoundModal) {
         btnOpenLogRound.addEventListener('click', () => {
             if (!AppState.currentUser?.uid) return;
+            dismissRoundSaveToast();
             refreshDate();
             previousRoundEntryPlayerId = AppState.viewingPlayerId;
             if (UI.playerSelect) {
@@ -663,6 +913,7 @@ export function bindWHSForm() {
                 UI.playerSelect.dispatchEvent(new Event('change'));
             }
             logRoundModal.classList.remove('hidden');
+            if (panel && refusals.childElementCount) panel.scrollTop = 0;
         });
     }
     if (btnCloseLogRound && logRoundModal) {
