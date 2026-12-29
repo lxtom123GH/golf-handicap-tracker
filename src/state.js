@@ -49,6 +49,7 @@ const initialState = {
     currentLiveCompRules: [],
     currentHoleShots: [],
     activeRoundId: null,
+    matchOpponentStatus: null, // Local only, from a confirmed two-player receipt.
     draftUid: null, // Reopened local draft, restricted to this player.
     currentRoundDate: null,
     playerClubs: null,

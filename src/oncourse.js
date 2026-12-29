@@ -224,6 +224,7 @@ export function endRoundCleanup() {
     AppState.currentHoleShots = [];
     _lastLoadedHole = null;
     AppState.activeRoundId = null;
+    AppState.matchOpponentStatus = null;
     AppState.draftUid = null;
     AppState.currentRoundDate = null;
 

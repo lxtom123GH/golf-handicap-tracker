@@ -304,6 +304,30 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it.each(['draft', 'refused', 'both drafts'])('explains missing Match Play standings for %s', async kind => {
+        const { endRoundCleanup } = await import('../../src/oncourse.js');
+        const { localDrafts, useLocalCard } = await import('../../src/persistence.js');
+        document.body.insertAdjacentHTML('beforeend',
+            '<table><tbody id="oc-leaderboard-tbody"></tbody></table><div id="oc-side-game-panel"></div>');
+        const incomplete = p => ({ ...p, scores: { 1: 4 } });
+        startRound([kind === 'both drafts' ? incomplete(self()) : self(),
+            kind === 'refused' ? partner() : incomplete(partner())]);
+        AppState.currentSideGame = 'matchplay';
+        setDocBehaviour = path => path.startsWith('pending_rounds/') ? Promise.reject(deny) : Promise.resolve();
+        await save();
+        if (kind !== 'refused') {
+            endRoundCleanup();
+            await useLocalCard(localDrafts('u1').find(card => card.draftUid === 'u2'));
+        }
+        const panel = document.getElementById('oc-side-game-panel');
+        if (kind === 'both drafts') expect(panel.textContent).not.toMatch(/saved/);
+        else {
+            expect(panel.classList.contains('hidden')).toBe(false);
+            expect(panel.textContent).toBe('Match Play standings unavailable. The other card was already saved.');
+        }
+        endRoundCleanup();
+    });
+
     it('records refusal before optional permission reads finish', async () => {
         const { waitingSave } = await import('../../src/persistence.js');
         const { getDoc } = await import('firebase/firestore/lite');

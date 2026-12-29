@@ -26,6 +26,7 @@ const PERSIST_FIELDS = [
     'currentLiveCompRules',
     'currentHoleShots',
     'activeRoundId',
+    'matchOpponentStatus',
     'draftUid',
     'currentRoundDate',
     'myBag',
@@ -559,6 +560,11 @@ export function settleSend(intent, confirmed, synced, blockedIds, included) {
     const { game, scorer, backup } = intent;
     const current = waitingSave(game, scorer);
     if (current?.attempt !== intent.attempt) return;
+    // Only a confirmed result explains why the other Match Play card
+    // is missing. Two separate unfinished drafts are not proof of a save.
+    const match = current.snapshot.currentSideGame === 'matchplay'
+        && current.snapshot.liveRoundGroups.length === 2 && included?.length === 1;
+    const opponent = match && (included[0].destination.startsWith('pending_rounds/') ? 'sent' : 'saved');
     const review = included?.filter(p => p.mismatch);
     if (review?.length) {
         const { currentRoundCourseName, currentRoundDate, liveRoundGroups } = current.snapshot;
@@ -578,6 +584,7 @@ export function settleSend(intent, confirmed, synced, blockedIds, included) {
             refusal.rows = current.rows.filter(r => !done.has(r.round.uid));
             refusal.snapshot = { ...current.snapshot,
                 liveRoundGroups: current.snapshot.liveRoundGroups.filter(p => !done.has(p.uid)) };
+            if (opponent) refusal.snapshot.matchOpponentStatus = opponent;
             refusal.included = included;
         }
         // The mask is reserved before sending so a full phone can still record the answer.
@@ -587,6 +594,16 @@ export function settleSend(intent, confirmed, synced, blockedIds, included) {
         localStorage.setItem(sendKey(game, scorer), JSON.stringify(refusal));
         for (const p of included || []) localStorage.removeItem(draftKey(game, scorer, p.uid));
         return;
+    }
+    if (opponent) {
+        const other = current.snapshot.liveRoundGroups.find(p => p.uid !== included[0].uid);
+        const key = draftKey(game, scorer, other.uid);
+        try {
+            const draft = JSON.parse(localStorage.getItem(key));
+            if (draft?.roundOwnerUid === scorer && draft.activeRoundId === game && draft.draftUid === other.uid) {
+                localStorage.setItem(key, JSON.stringify({ ...draft, matchOpponentStatus: opponent }));
+            }
+        } catch { /* Leave the draft intact if there is no room for the note. */ }
     }
     if (editing?.attempt === intent.attempt) editing = null;
     const active = readRoundSnapshot();

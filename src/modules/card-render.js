@@ -153,6 +153,13 @@ function renderSideGamePanel(strokeIndex) {
 
     const game = AppState.currentSideGame;
     const players = AppState.liveRoundGroups || [];
+    if (game === 'matchplay' && players.length === 1 && AppState.matchOpponentStatus) {
+        panel.textContent = AppState.matchOpponentStatus === 'sent'
+            ? 'Match Play standings unavailable. The other card was sent for approval.'
+            : 'Match Play standings unavailable. The other card was already saved.';
+        panel.classList.remove('hidden');
+        return;
+    }
     if (!game || players.length < 2) {
         panel.classList.add('hidden');
         panel.innerHTML = '';
