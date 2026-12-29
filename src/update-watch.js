@@ -112,7 +112,7 @@ export function showUpdateBanner(remote, { onReload = null, onLater = null, doc 
     const text = doc.getElementById('update-banner-text');
     if (text) {
         const what = remote?.version ? ` (${remote.version} · ${remote.commit})` : '';
-        text.textContent = `New version available${what}. Reload to update, or tap Later to keep this version.`;
+        text.textContent = `New version available${what}. Reload when online to update, or tap Later to keep this version.`;
     }
     _onReload = onReload || (() => location.reload());
     _onLater = onLater || (() => { });

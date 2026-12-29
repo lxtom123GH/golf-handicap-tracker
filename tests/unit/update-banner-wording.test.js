@@ -31,6 +31,6 @@ describe('the update banner claims nothing it does not know', () => {
         arrange();
         const text = bannerText();
         expect(text).not.toMatch(/saved?\b|safe|your round|record|history|won't lose/i);
-        expect(text).toBe('New version available (v7.0.1 · def5678). Reload to update, or tap Later to keep this version.');
+        expect(text).toBe('New version available (v7.0.1 · def5678). Reload when online to update, or tap Later to keep this version.');
     });
 });
