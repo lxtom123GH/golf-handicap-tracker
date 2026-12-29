@@ -192,8 +192,15 @@ function renderSideGamePanel(strokeIndex) {
         const carry = r.carried > 0 ? `<div style="color:#f59e0b; font-size:0.85rem; margin-top:4px;">🔥 ${r.carried} skin${r.carried === 1 ? '' : 's'} carrying to the next hole</div>` : '';
         html = `<h3 style="margin:0 0 8px;">💰 Skins (net)</h3>${rows}${carry}`;
     } else if (game === 'matchplay' && players.length === 2) {
-        const r = computeMatchPlay(players[0], players[1], holes, strokeIndex, holes, order);
-        html = `<h3 style="margin:0 0 8px;">⚔️ Match Play (net)</h3><div style="font-weight:700; font-size:1.05rem;">${escapeHtml(r.statusText)}</div>`;
+        const matchHoles = AppState.currentRoundHoles || holes;
+        const r = computeMatchPlay(players[0], players[1], matchHoles, strokeIndex, holes,
+            holeOrder(matchHoles, AppState.currentRoundStartHole));
+        const allowance = r.shots
+            ? `${r.recipientName} gets ${r.shots} shot${r.shots === 1 ? '' : 's'}.`
+            : 'Neither player gets shots.';
+        html = `<h3 style="margin:0 0 8px;">⚔️ Social match</h3>
+            <div style="font-weight:700; font-size:1.05rem;">${escapeHtml(r.statusText)}</div>
+            ${r.unavailable ? '' : `<div>${escapeHtml(allowance)} Using the card’s stroke index. Match Index unavailable.</div>`}`;
     } else if (game === 'nassau' && players.length === 2) {
         const r = computeNassau(players[0], players[1], holes, strokeIndex, holes, order);
         const seg = (label, m) => m ? `<div style="display:flex; justify-content:space-between; padding:4px 0;"><span>${label}</span><strong>${escapeHtml(m.statusText)}</strong></div>` : '';
