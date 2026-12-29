@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { startWithPastRound } from './helpers/card-notices.js';
 
-test.use({ serviceWorkers: 'block', viewport: { width: 375, height: 667 } });
+test.use({ hasTouch: true, serviceWorkers: 'block', viewport: { width: 375, height: 667 } });
 
 test('a refusal stays reachable on Home after finishing with Fast card on', async ({ page, context }, info) => {
     page.on('dialog', dialog => dialog.accept());

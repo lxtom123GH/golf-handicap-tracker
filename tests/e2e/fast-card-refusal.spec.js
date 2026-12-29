@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { findDocs, registerAndVerifySignup, seedPreapprovedEmail, throwawayEmail } from './helpers/emulator.js';
 
-test.use({ serviceWorkers: 'block', viewport: { width: 375, height: 667 } });
+test.use({ hasTouch: true, serviceWorkers: 'block', viewport: { width: 375, height: 667 } });
 const sizes = [[375, 667, 3], [390, 844, 2], [812, 375, 4]];
 const longName = 'Alexandra ' + 'Longsurname'.repeat(8);
 

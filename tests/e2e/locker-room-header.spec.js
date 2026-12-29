@@ -2,9 +2,8 @@ import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { registerAndVerifySignup, seedPreapprovedEmail, throwawayEmail } from './helpers/emulator.js';
 
-// firebase.ci.json starts the emulator without firestore.rules, so there the
-// guest's empty card is accepted and only the pending half can be checked.
-// scripts/run-e2e-isolated.mjs loads the rules and checks the refusal too.
+// A config without firestore.rules accepts the guest's empty card, so only the
+// pending half can be checked there. Both tracked configs load the rules.
 const rulesLoaded = Boolean(JSON.parse(readFileSync(process.env.EMU_CONFIG || 'firebase.json', 'utf8')).firestore?.rules);
 
 test('landscape Locker Room header stays neutral while offline and after a guest save is refused', async ({ page }) => {

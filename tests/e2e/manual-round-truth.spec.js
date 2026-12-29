@@ -3,7 +3,7 @@ import { findDocs, registerAndVerifySignup, seedPreapprovedEmail, throwawayEmail
 
 // WebKit can bypass request routes under service worker control. Keep the real
 // SDK and its persistent cache, and let Playwright hold just the write channel.
-test.use({ serviceWorkers: 'block' });
+test.use({ hasTouch: true, serviceWorkers: 'block' });
 
 const channel = '**/*Firestore/Write/**';
 const tee = 'Keperra - Old (1-18)|Yellow (Men)';
@@ -112,7 +112,8 @@ test('offline double tap and reopen keep one waiting card until reconnect', asyn
     await open(page);
     await fillCard(page);
     await context.setOffline(true);
-    await submit(page).scrollIntoViewIfNeeded();
+    // Centre it: on a 375x667 phone the bottom tabs cover a button that is only just in view.
+    await submit(page).evaluate(button => button.scrollIntoView({ block: 'center' }));
     const { x, y, width, height } = await submit(page).boundingBox();
     for (let i = 0; i < 2; i++) await page.touchscreen.tap(x + width / 2, y + height / 2);
     await expect(page.locator('#history-tbody td strong')).toHaveText('88');
