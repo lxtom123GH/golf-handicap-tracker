@@ -343,3 +343,38 @@ window.addEventListener('stateChange', (e) => {
     }
     if (AppState.activeRoundId) saveRoundState();
 });
+
+// The old app can still read the active card. Keep the send instruction
+// separate and synchronous so closing immediately after the tap is safe.
+function sendKey(game, scorer) {
+    return 'golf_sending_' + game + '_' + scorer;
+}
+
+export function waitingSave(game, scorer) {
+    try { return JSON.parse(localStorage.getItem(sendKey(game, scorer))); }
+    catch { return null; }
+}
+
+export function prepareSend(game, scorer, holes, drafts) {
+    const snapshot = readRoundSnapshot();
+    if (snapshot?.activeRoundId !== game || restoreDecision(snapshot, scorer) !== 'present'
+        || JSON.stringify(snapshot.liveRoundGroups) !== JSON.stringify(AppState.liveRoundGroups)) {
+        throw new Error('The card on this device is not current.');
+    }
+    if (drafts.length) {
+        localStorage.setItem('golf_draft_' + game + '_' + scorer,
+            JSON.stringify({ ...snapshot, liveRoundGroups: drafts }));
+    }
+    const intent = waitingSave(game, scorer) || { attempt: crypto.randomUUID(), holes };
+    if (!drafts.length || drafts.length < snapshot.liveRoundGroups.length) {
+        localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
+    }
+    return intent;
+}
+
+export function settleSend(game, scorer, confirmed) {
+    // Only remove our own active slot. The in-memory round is still needed by
+    // the diary. canSaveRound prevents pagehide from putting it back.
+    if (confirmed && readRoundSnapshot()?.activeRoundId === game) clearRoundState();
+    localStorage.removeItem(sendKey(game, scorer));
+}
