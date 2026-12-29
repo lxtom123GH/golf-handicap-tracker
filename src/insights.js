@@ -42,16 +42,21 @@ export function computeCategoryInsights(rounds, handicapIndex) {
     const withStats = (rounds || []).filter(isPerformanceRound);
     if (withStats.length < 3) return null;
 
-    let putts18 = 0, girPct = 0, firPct = 0;
-    withStats.forEach(r => {
-        const holes = r.holesPlayed === 9 ? 9 : 18;
-        const scale = 18 / holes;
-        putts18 += (Number(r.stats.putts) || 0) * scale;
-        girPct += ((Number(r.stats.gir) || 0) / holes) * 100;
-        firPct += ((Number(r.stats.fwy) || 0) / holes) * 100;
-    });
+    function average(key, scale) {
+        let total = 0, samples = 0;
+        for (const r of withStats) {
+            const raw = r.stats[key];
+            const value = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+            if (!Number.isFinite(value)) continue;
+            total += value * scale / (r.holesPlayed === 9 ? 9 : 18);
+            samples++;
+        }
+        return samples ? total / samples : null;
+    }
+    const putts18 = average('putts', 18);
+    const girPct = average('gir', 100);
+    const firPct = average('fwy', 100);
     const n = withStats.length;
-    putts18 /= n; girPct /= n; firPct /= n;
 
     const bench = benchmarksFor(handicapIndex);
     const categories = [
@@ -64,12 +69,12 @@ export function computeCategoryInsights(rounds, handicapIndex) {
         },
         {
             key: 'approach', label: 'Greens in regulation', unit: '% of holes',
-            yours: Math.round(girPct), bench: bench.girPct,
+            yours: girPct === null ? null : Math.round(girPct), bench: bench.girPct,
             deltaStrokes: null, betterWhenLower: false
         },
         {
             key: 'driving', label: 'Fairways hit', unit: '% of holes',
-            yours: Math.round(firPct), bench: bench.firPct,
+            yours: firPct === null ? null : Math.round(firPct), bench: bench.firPct,
             deltaStrokes: null, betterWhenLower: false
         }
     ];
@@ -79,7 +84,7 @@ export function computeCategoryInsights(rounds, handicapIndex) {
         const diff = c.betterWhenLower ? (c.yours - c.bench) : (c.bench - c.yours);
         return diff / Math.max(1, Math.abs(c.bench));
     };
-    const focus = [...categories].sort((a, b) => gap(b) - gap(a))[0];
+    const focus = categories.filter(c => c.yours !== null).sort((a, b) => gap(b) - gap(a))[0];
 
     return { categories, focus, roundsUsed: n };
 }
