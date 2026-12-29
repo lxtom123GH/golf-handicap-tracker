@@ -2,6 +2,13 @@
 
 import { isPlausibleRating } from './course-data.js';
 
+// Older round documents may carry numeric strings. Zero is a logged count.
+export function loggedCount(value) {
+    if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 export function isValidRound(round) {
     return !!round
         && typeof round.slope === 'number'
