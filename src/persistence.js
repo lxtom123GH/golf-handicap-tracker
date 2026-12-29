@@ -366,7 +366,7 @@ export function presentRestoredRound(uid) {
     if (hubScreen) hubScreen.classList.remove('hidden');
     if (ocExitBar) ocExitBar.classList.remove('hidden');
     // Keep the standings reachable from More after a reload.
-    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-sub-nav')?.classList.remove('hidden');
+    if (['bbb', 'matchplay'].includes(AppState.currentSideGame)) document.getElementById('oc-sub-nav')?.classList.remove('hidden');
 
     // Switch to the On Course tab (state-driven; nav listeners are bound by
     // now since this runs after initializeAppCallback). The old code clicked

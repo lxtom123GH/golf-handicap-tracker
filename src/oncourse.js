@@ -188,7 +188,7 @@ export function endRoundCleanup() {
     if (exitBar) exitBar.classList.add('hidden');
     const subNav = document.getElementById('oc-sub-nav');
     if (subNav) subNav.classList.add('hidden');
-    if (AppState.currentSideGame === 'bbb') document.getElementById('oc-leaderboard')?.classList.add('hidden');
+    if (['bbb', 'matchplay'].includes(AppState.currentSideGame)) document.getElementById('oc-leaderboard')?.classList.add('hidden');
     const locker = document.getElementById('oc-locker-room');
     if (locker) {
         locker.classList.add('hidden');

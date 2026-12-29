@@ -129,6 +129,42 @@ describe('F-5 a save that is REFUSED never reports success', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
+    it('keeps singles scores and handicaps through refusal, a partner draft and reopening', async () => {
+        const { endRoundCleanup } = await import('../../src/oncourse.js');
+        const { localDrafts, useLocalCard, waitingSave } = await import('../../src/persistence.js');
+        const board = document.createElement('div');
+        board.id = 'oc-leaderboard';
+        document.body.append(board);
+        const bob = { ...partner(), scores: { 1: 5 } };
+        startRound([self(), bob]);
+        AppState.currentSideGame = 'matchplay';
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        const refused = waitingSave(roundId, 'u1');
+        expect(refused.snapshot).toMatchObject({ currentSideGame: 'matchplay', liveRoundGroups: [self(), bob] });
+        endRoundCleanup();
+        expect(board.classList.contains('hidden')).toBe(true);
+        await useLocalCard(refused.snapshot, { refused });
+        expect(AppState.currentSideGame).toBe('matchplay');
+        expect(document.getElementById('oc-sub-nav').classList.contains('hidden')).toBe(false);
+        staged.mockClear();
+        setDocBehaviour = () => Promise.resolve();
+        await save();
+        expect(whsWrites()[0][1]).toMatchObject({ dailyHandicap: 7, totalGross: 36 });
+        endRoundCleanup();
+        await useLocalCard(localDrafts('u1')[0]);
+        expect(AppState.currentSideGame).toBe('matchplay');
+        expect(AppState.liveRoundGroups).toEqual([bob]);
+        AppState.liveRoundGroups = [partner()];
+        await save();
+        expect(whsWrites()).toHaveLength(1);
+        expect(writes('pending_rounds')[0][1]).toMatchObject({
+            dailyHandicap: 12, totalGross: 45, playerUid: 'u2', markerUid: 'u1'
+        });
+        expect(localDrafts('u1')).toEqual([]);
+        endRoundCleanup();
+    });
+
     it('retry reflects the refusal another tab already received without sending it again', async () => {
         const { waitingSave, settleSend } = await import('../../src/persistence.js');
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
