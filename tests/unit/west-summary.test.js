@@ -16,7 +16,7 @@ const si = [7, 1, 5, 2, 4, 3, 8, 9, 6];
 const scores = [11, 5, 5, 6, 6, 5, 4, 5, 4];
 
 beforeEach(() => {
-    document.body.innerHTML = '<p id="oc-save-feedback"></p><div id="oc-finish-modal"></div><input id="oc-finish-holes"><span id="points"></span>';
+    document.body.innerHTML = '<div id="oc-finish-modal"></div><input id="oc-finish-holes"><span id="points"></span>';
     UI.sumTotalPoints = document.getElementById('points');
     UI.ocTeeSelect = { value: '' }; // reset by a reload
     AppState.currentUser = { uid: 'west-player' };

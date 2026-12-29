@@ -1,18 +1,18 @@
-import { savedRound, drafts, staged } from '../helpers/save-transaction.js';
 // Review may show an adjusted score only when it is the one Save would store.
 // Shipped index.html, real course data and the real save; only Firebase is stubbed.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-vi.mock('../../src/firebase-config.js', () => ({ db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
+const cloud = vi.hoisted(() => ({ whs: {} }));
+vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ path: name })), query: vi.fn(c => c), where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(),
     onSnapshot: vi.fn(() => () => {}), serverTimestamp: vi.fn(() => 'TS'),
     doc: vi.fn((_db, col, id) => ({ path: col, id })),
     getDoc: vi.fn(async () => ({ exists: () => false })), getDocs: vi.fn(async () => ({ docs: [], forEach: () => {} })),
     addDoc: vi.fn(async () => ({ id: 'c' })), updateDoc: vi.fn(), deleteDoc: vi.fn(), writeBatch: vi.fn(),
-    setDoc: vi.fn(),
+    setDoc: vi.fn(async (ref, data) => { if (ref.path === 'whs_rounds') cloud.whs[data.uid] = data; }),
 }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
 vi.mock('../../src/notifications.js', () => ({ initNotifications: vi.fn() }));
@@ -28,13 +28,13 @@ let AppState, COURSE_DATA, course;
 beforeEach(async () => {
     vi.resetModules();
     localStorage.clear();
+    cloud.whs = {};
     Element.prototype.scrollIntoView = () => {};
     window.alert = vi.fn();
     document.body.innerHTML = page.body.innerHTML;
     ({ AppState } = await import('../../src/state.js'));
     ({ COURSE_DATA } = await import('../../src/course-data.js'));
     course = 'Keperra - Old (1-18)';
-    await import('../../src/persistence.js');
     AppState.currentUser = { uid: 'u1' };
 });
 
@@ -62,16 +62,7 @@ async function show(counts, { reloaded, holes = 18, dailyHandicap = 5, choice })
     if (choice) $('oc-finish-holes').value = choice;
     $('btn-oc-save-whs').click();
     await wait();
-    const planned = AppState.liveRoundGroups.filter(p => {
-        const n = Object.keys(p.scores).length;
-        const selected = Number($('oc-finish-holes').value);
-        return n !== (p.uid !== 'u1' && n > 9 ? 18 : selected);
-    });
-    expect(drafts()).toHaveLength(planned.length);
-    expect(drafts()).toEqual(expect.arrayContaining(planned));
-    for (const p of planned) expect(savedRound(p.uid)).toBeUndefined();
-    if (planned.length === counts.length) expect(staged).not.toHaveBeenCalled();
-    return { cards, stored: AppState.liveRoundGroups.map(p => savedRound(p.uid)?.adjustedGross) };
+    return { cards, stored: AppState.liveRoundGroups.map(p => cloud.whs[p.uid].adjustedGross) };
 }
 
 describe.each([['before a reload', false], ['after a reload', true]])('Review adjusted score %s', (_n, reloaded) => {
@@ -107,10 +98,8 @@ describe.each([['before a reload', false], ['after a reload', true]])('Review ad
     });
 
     // Save treats a partner with more than nine scores as an 18 whichever is chosen.
-    it.each([['9'], ['18']])('only the complete 18 is sent past nine when you choose %s; one with 9 does not', async choice => {
+    it.each([['9'], ['18']])('partners with 18 and 14 holes show what Save stores when you choose %s; one with 9 does not', async choice => {
         const { cards, stored } = await show([9, 18, 14, 9], { reloaded, choice });
-        expect(stored[1]).toBe(90);
-        expect(stored[2]).toBeUndefined();
-        expect(cards.map(c => c.ags)).toEqual(['—', String(stored[1]), '90', '—']);
+        expect(cards.map(c => c.ags)).toEqual(['—', String(stored[1]), String(stored[2]), '—']);
     });
 });

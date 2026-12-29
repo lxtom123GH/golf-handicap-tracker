@@ -48,7 +48,7 @@ test('the list fits, follows an edit, and leaves Save reachable', async ({ page 
 
     const list = page.locator('#oc-finish-unscored');
     const theirs = `${GUEST}: no score for holes 20, 21, 22, 23, 24, 25, 26 and 27.`;
-    const END = 'Go back to add a score, or keep a draft.';
+    const END = 'Go back to add a score, or save as it is.';
     await expect(list.locator('div')).toHaveText(['No score for holes 20 and 27.', theirs, END]);
 
     const save = page.locator('#btn-oc-save-whs');
@@ -76,9 +76,7 @@ test('the list fits, follows an edit, and leaves Save reachable', async ({ page 
     await expect(list.locator('div')).toHaveText(['No score for hole 27.', theirs, END]);
 
     await save.dispatchEvent('click'); // tapping it is checked above; WebKit's smooth scroll never settles here
-    await expect(page.locator('#locker-room-msg')).toHaveText('Draft kept on this phone', { timeout: 30_000 });
+    await expect(page.locator('#locker-room-msg')).toHaveText('Round Saved Successfully', { timeout: 30_000 });
     const [user] = await findDocs('users', 'email', email);
-    expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(0);
-    await page.locator('#btn-post-home').click();
-    await expect(page.getByRole('button', { name: 'Reopen draft' })).toHaveCount(2);
+    expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(1);
 });

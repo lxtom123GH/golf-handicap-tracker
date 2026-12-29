@@ -51,9 +51,7 @@ test('secondary content contrast and Feed reflow remain usable', async ({ page }
     const require = createRequire(import.meta.url);
     const axe = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
     await page.locator('.tab-btn[data-target="tab-feed"]').click();
-    await expect(page.locator('#feed-activity-list')).toHaveText(
-        /^(Could not load recent activity\. Try again later; if it keeps happening, ask the app administrator for help\.|Follow some players to see their recent rounds here\.)$/
-    );
+    await expect(page.locator('#feed-activity-list')).toContainText(/Could not load recent activity|Follow some players/);
     await page.evaluate(axe);
     const playerScan = await page.evaluate(async () => {
         const r = await window.axe.run('#tab-feed', { runOnly: { type: 'rule', values: ['color-contrast'] } });

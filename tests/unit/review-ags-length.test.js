@@ -1,18 +1,18 @@
-import { savedRound, drafts, staged } from '../helpers/save-transaction.js';
 // Review says which length its adjusted score is for, and follows the 9/18 choice at Finish.
 // Shipped index.html, real course data and the real save; only Firebase is stubbed.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-vi.mock('../../src/firebase-config.js', () => ({ db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
+const cloud = vi.hoisted(() => ({ whs: {} }));
+vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {} }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ path: name })), query: vi.fn(c => c), where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(),
     onSnapshot: vi.fn(() => () => {}), serverTimestamp: vi.fn(() => 'TS'),
     doc: vi.fn((_db, col, id) => ({ path: col, id })),
     getDoc: vi.fn(async () => ({ exists: () => false })), getDocs: vi.fn(async () => ({ docs: [], forEach: () => {} })),
     addDoc: vi.fn(async () => ({ id: 'c' })), updateDoc: vi.fn(), deleteDoc: vi.fn(), writeBatch: vi.fn(),
-    setDoc: vi.fn(),
+    setDoc: vi.fn(async (ref, data) => { if (ref.path === 'whs_rounds') cloud.whs[data.uid] = data; }),
 }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
 vi.mock('../../src/notifications.js', () => ({ initNotifications: vi.fn() }));
@@ -28,12 +28,12 @@ let AppState, COURSE_DATA, oc;
 beforeEach(async () => {
     vi.resetModules();
     localStorage.clear();
+    cloud.whs = {};
     Element.prototype.scrollIntoView = () => {};
     window.alert = vi.fn();
     document.body.innerHTML = page.body.innerHTML;
     ({ AppState } = await import('../../src/state.js'));
     ({ COURSE_DATA } = await import('../../src/course-data.js'));
-    await import('../../src/persistence.js');
     AppState.currentUser = { uid: 'u1' };
 });
 
@@ -68,11 +68,11 @@ const card = (ags, holes) => ({ ags: String(ags), length: `Adjusted score: ${ags
 async function save() {
     $('btn-oc-save-whs').click();
     await wait();
-    return AppState.liveRoundGroups.map(p => savedRound(p.uid)?.adjustedGross);
+    return AppState.liveRoundGroups.map(p => cloud.whs[p.uid].adjustedGross);
 }
 
 describe.each([['live', false], ['after a reload', true]])('Review says which length the adjusted score is for, %s', (_n, reloaded) => {
-    it.each([[18, 9], [9, 18]])('a complete %i, selecting %i instead keeps the draft', async (holes, other) => {
+    it.each([[18, 9], [9, 18]])('a complete %i, saved as %i instead', async (holes, other) => {
         await start([holes], { reloaded, holes });
         // A blow-up hole, so the gross is not the adjusted score.
         AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: { ...p.scores, 1: 12 } }));
@@ -89,10 +89,7 @@ describe.each([['live', false], ['after a reload', true]])('Review says which le
         oc.openFinishModal(); // opening Finish goes back to the default length
         expect(await review()).toEqual([own]);
         choose(String(other));
-        expect(await save()).toEqual([undefined]);
-        expect(staged).not.toHaveBeenCalled();
-        expect(drafts()).toEqual(AppState.liveRoundGroups);
-        expect($('locker-room-msg').textContent).toBe('Draft kept on this phone');
+        expect(await save()).toEqual([Number(changed.ags)]);
     });
 
     it.each([[18, 5], [18, 0], [18, -2], [9, 5]])('a complete %i left alone, Daily Handicap %i', async (holes, dailyHandicap) => {
@@ -103,18 +100,13 @@ describe.each([['live', false], ['after a reload', true]])('Review says which le
         expect(shown).toEqual([card(stored, holes)]);
     });
 
-    it.each([['9'], ['18']])('only a complete partner 18 is saved past nine when you choose %s', async choice => {
+    it.each([['9'], ['18']])('a partner past nine is saved as an 18 when you choose %s', async choice => {
         await start([18, 18, 14, 9], { reloaded });
         oc.openFinishModal();
         choose(choice);
         const shown = await review();
         const stored = await save();
-        expect(stored).toEqual(choice === '9' ? [undefined, 90, undefined, 50] : [90, 90, undefined, undefined]);
-        const omitted = choice === '9' ? [0, 2] : [2, 3];
-        expect(drafts()).toEqual(expect.arrayContaining(omitted.map(i => AppState.liveRoundGroups[i])));
-        expect(drafts()).toHaveLength(2);
-        expect(shown).toEqual([card(choice === '9' ? 36 : 90, choice), card(stored[1], 18),
-            card(90, 18), { ags: '—', length: null }]);
+        expect(shown).toEqual([card(stored[0], choice), card(stored[1], 18), card(stored[2], 18), { ags: '—', length: null }]);
     });
 });
 

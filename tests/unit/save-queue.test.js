@@ -1,3 +1,4 @@
+import '../helpers/enable-save-repair.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AppState } from '../../src/state.js';
 import { prepareSend, waitingSave, pruneRoundBackups, forgetRoundInMemory } from '../../src/persistence.js';

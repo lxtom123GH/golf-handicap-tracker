@@ -61,11 +61,6 @@ test('Review shows the shot history and Stat Analysis finishes', async ({ page }
     await expect(page.locator('#review-content details')).toContainText('H19 S1');
     await testInfo.attach('review', { body: await page.screenshot(), contentType: 'image/png' });
     await page.locator('#btn-review-finished').click();
-    // Keep the logged shot and complete the other eight holes before Save.
-    for (let h = 2; h <= 9; h++) {
-        await page.locator('#btn-oc-next-hole').click();
-        await page.locator('#oc-group-scores .btn-grid-plus').first().evaluate(b => b.click());
-    }
     await open(page, '#btn-oc-finish');
     await page.locator('#btn-oc-save-whs').click();
     await expect(page.locator('#locker-room-msg')).toHaveText('Round Saved Successfully', { timeout: 30_000 });

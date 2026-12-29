@@ -62,23 +62,6 @@ for (const [holes, choice, stored] of [[9, '9', 36], [14, '18', 72]]) {
         await check('after reload');
         await open(page, '#btn-oc-finish');
         await expect(page.locator('#oc-finish-holes')).toHaveValue(choice);
-        if (holes === 14) {
-            await expect(page.locator('#oc-save-plan')).toContainText('Draft on this phone only');
-            await page.locator('#btn-oc-save-whs').click();
-            await expect(page.locator('#locker-room-msg')).toHaveText('Draft kept on this phone');
-            const [user] = await findDocs('users', 'email', email);
-            expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(0);
-            await page.locator('#btn-post-home').click();
-            await page.getByText('Reopen draft', { exact: true }).click();
-            await expect(page.locator('#oncourse-hub')).toBeVisible();
-            const round = await page.evaluate(() => JSON.parse(localStorage.golf_round_state));
-            expect(Object.values(round.liveRoundGroups[0].scores)).toEqual(round.currentCoursePars.slice(0, 14));
-            for (const par of round.currentCoursePars.slice(14)) {
-                await page.locator('#btn-oc-next-hole').click();
-                for (let i = 0; i < par; i++) await page.locator('#oc-group-scores .btn-grid-plus').first().click();
-            }
-            await open(page, '#btn-oc-finish');
-        }
         await page.locator('#btn-oc-save-whs').click();
         await expect(page.locator('#locker-room-msg')).toHaveText('Round Saved Successfully', { timeout: 30_000 });
         const [user] = await findDocs('users', 'email', email);

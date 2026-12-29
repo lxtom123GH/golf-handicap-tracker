@@ -14,7 +14,7 @@ beforeEach(() => {
         <button id="btn-oc-more" aria-expanded="true"></button>
         <div id="oc-more-sheet" class="oc-more-sheet"></div>
         <div id="oncourse-setup" class="hidden"></div><div id="oncourse-hub"></div>
-        <p id="oc-save-feedback"></p><div id="oc-finish-modal" class="hidden"></div>
+        <div id="oc-finish-modal" class="hidden"></div>
         <select id="oc-finish-holes"><option value="9">9</option><option value="18">18</option></select>`;
     UI.ocTeeSelect = { value: '' };
     AppState.currentUser = { uid: 'me' };

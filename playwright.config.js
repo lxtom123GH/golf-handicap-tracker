@@ -45,10 +45,14 @@ const DENY_EXTERNAL = { launchOptions: { args: [DENY_EXTERNAL_HOSTS_ARG] } };
 // Keperra GC, Brisbane — near the clubhouse/1st tee.
 const KEPERRA_FIRST_TEE = { latitude: -27.4136, longitude: 152.9465 };
 
+// Run the paired Save journeys against the opt-in local build with
+// VITE_SAVE_REPAIR=1. The default suite uses Stage 7's original specs.
+const repair = process.env.VITE_SAVE_REPAIR === '1';
 export default defineConfig({
     testDir: 'tests/e2e',
     // Opt-in screenshots seed fixed personas; keep them out of shared journeys.
-    testIgnore: '**/ux-harness.spec.js',
+    testIgnore: repair ? '**/ux-harness.spec.js' : ['**/ux-harness.spec.js', '**/repair-*.spec.js'],
+    ...(repair ? { testMatch: '**/repair-*.spec.js' } : {}),
     globalSetup: './tests/e2e/helpers/install-webkit.js',
     timeout: 60_000,
     expect: { timeout: 10_000 },
@@ -97,7 +101,7 @@ export default defineConfig({
             // The test:e2e runner starts this GPS project in its own
             // Playwright process after Chromium projects have stopped.
             name: 'iphone-webkit',
-            testMatch: '**/keperra-west-round.spec.js',
+            testMatch: repair ? '**/repair-keperra-west-round.spec.js' : '**/keperra-west-round.spec.js',
             use: {
                 ...devices['iPhone SE (3rd gen)'],
                 browserName: 'webkit',

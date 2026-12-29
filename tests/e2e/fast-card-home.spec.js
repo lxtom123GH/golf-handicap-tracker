@@ -14,11 +14,8 @@ test('a refusal stays reachable on Home after finishing with Fast card on', asyn
     await page.locator('#btn-oc-more').click();
     await page.locator('#btn-oc-finish').click();
     await page.locator('#btn-oc-save-whs').click();
-    await expect(page.locator('#locker-room-msg')).toHaveText('Draft kept on this phone', { timeout: 30000 });
-    await expect(page.locator('#locker-room-note')).toHaveText(
-        'Draft on this phone only, excluded from scoring and competition: Robin Golfer, Kit Guest. Reopen from On Course.');
+    await expect(page.locator('#locker-room-msg')).toHaveText('Round Saved Successfully', { timeout: 30000 });
     await page.locator('#btn-post-home').click();
-    await expect(page.getByRole('button', { name: 'Reopen draft' })).toHaveCount(2);
     await expect(page.locator('body')).not.toHaveClass(/round-active/);
     await expect(page.locator('#btn-oc-setup-fast-card')).toHaveAttribute('aria-pressed', 'true');
     const warning = page.locator('#oc-past-round-entry strong');

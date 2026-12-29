@@ -23,7 +23,7 @@ const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const scores = holes => Object.fromEntries(holes.map(h => [h, 5]));
 const without = (...gaps) => range(1, 18).filter(h => !gaps.includes(h));
 const OLD = 'Keperra - Old (1-18)', WEST9 = 'Keperra – West Course (9 holes)';
-const END = 'Go back to add a score, or keep a draft.';
+const END = 'Go back to add a score, or save as it is.';
 let AppState, COURSE_DATA, oc;
 
 beforeEach(async () => {
@@ -66,8 +66,6 @@ describe('a card with no scores at all', () => {
         finish(course, players);
         if (zeros) { AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: zeros })); oc.openFinishModal(); }
         expect(lines()).toEqual(expected);
-        expect($('oc-save-plan').textContent).toContain('Draft on this phone only');
-        expect($('oc-save-plan').textContent).toContain(players.at(-1)[1]);
         const before = $('oc-finish-holes').value;
         choose('18');
         expect(lines()).toEqual(expected);

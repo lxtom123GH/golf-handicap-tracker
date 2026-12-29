@@ -1,3 +1,4 @@
+import { saveRepair } from './save-mode.js';
 // ==========================================
 // persistence.js
 // LocalStorage Persistence for AppState
@@ -26,8 +27,7 @@ const PERSIST_FIELDS = [
     'currentLiveCompRules',
     'currentHoleShots',
     'activeRoundId',
-    'matchOpponentStatus',
-    'draftUid',
+    ...(saveRepair ? ['matchOpponentStatus', 'draftUid'] : []),
     'currentRoundDate',
     'myBag',
     // S5: the per-round GPS bias and its truth pairs — plain JSON, reset in
@@ -118,8 +118,8 @@ export function hasRoundBackup(roundId) {
     return listRoundBackups().some(key => {
         try {
             const backup = JSON.parse(localStorage.getItem(key) || 'null');
-            if (!backup?.synced) return false;
-            if (backup.roundId) return backup.roundId === roundId;
+            if (saveRepair && !backup?.synced) return false;
+            if (backup?.roundId) return backup.roundId === roundId;
             const savedAt = Number(key.slice(BACKUP_PREFIX.length));
             return Number.isFinite(started) && savedAt >= started;
         } catch {
@@ -265,7 +265,7 @@ export function saveRoundState() {
     const roundId = AppState.activeRoundId;
     // A background tab can still receive stateChange or pagehide after the
     // golfer confirmed a replacement elsewhere.
-    if (!roundId) return;
+    if (!roundId || (!saveRepair && !canSaveRound(roundId, firstWritePending))) return;
 
     const stateToSave = { roundOwnerUid };
     PERSIST_FIELDS.forEach(field => {
@@ -278,6 +278,11 @@ export function saveRoundState() {
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
     const write = () => {
+        if (!saveRepair) {
+            writeRoundSnapshot(roundId, payload);
+            firstWritePending = false;
+            return;
+        }
         if (cardChanged()) return keepSeparateCopy(stateToSave, payload);
         if (!canSaveRound(roundId, firstWritePending)) {
             if (editing) keepSeparateCopy(stateToSave, payload);
@@ -323,7 +328,8 @@ export function saveRoundState() {
             write();
         } catch (e2) {
             console.error("[Persistence] Round state STILL not saved — device storage is full.", e2);
-            alert("Your phone's storage is full. " + (unstoredScores() || 'Could not update the active round. Free up space.'));
+            if (!saveRepair) alert("Your phone's storage is full, so this round can no longer be saved automatically. Finish and save the round, or free up space.");
+            else alert("Your phone's storage is full. " + (unstoredScores() || 'Could not update the active round. Free up space.'));
             return;
         }
     }
@@ -345,13 +351,16 @@ export function loadRoundState(uid = AppState.currentUser?.uid, expectedGame) {
     // describe the previous tap if the second write ran out of space.
     const { activeRoundId: game, roundOwnerUid: owner, draftUid } = active;
     const item = waitingSave(game, owner);
-    const saved = protectedCard(game, owner, draftUid, item) ?? active;
+    // A repair draft or pending/refused request has its own durable slot.
+    // Leave it for that writer. Replaying it with Stage 7 could double-send.
+    if (!saveRepair && (item || draftUid)) return false;
+    const saved = saveRepair ? protectedCard(game, owner, draftUid, item) ?? active : active;
 
     firstWritePending = false;
     applyingSnapshot = true;
     try {
         roundOwnerUid = saved.roundOwnerUid ?? null;
-        rememberCard(saved, item);
+        if (saveRepair) rememberCard(saved, item);
         for (const field of PERSIST_FIELDS) {
             if (Object.hasOwn(saved, field)) AppState[field] = saved[field];
         }
@@ -408,7 +417,7 @@ export async function initializeAppRouting() {
  * @param {string} uid - The authenticated, approved user's uid.
  */
 export function presentRestoredRound(uid) {
-    if (!AppState.activeRoundId) return resumeGroupSave();
+    if (!AppState.activeRoundId) return saveRepair ? resumeGroupSave() : undefined;
 
     const { activeRoundId, liveRoundGroups } = AppState;
     if (restoreDecision({ activeRoundId, roundOwnerUid, liveRoundGroups }, uid) !== 'present') {
@@ -427,7 +436,7 @@ export function presentRestoredRound(uid) {
     if (hubScreen) hubScreen.classList.remove('hidden');
     if (ocExitBar) ocExitBar.classList.remove('hidden');
     // Keep the standings reachable from More after a reload.
-    if (['bbb', 'matchplay'].includes(AppState.currentSideGame)) document.getElementById('oc-sub-nav')?.classList.remove('hidden');
+    if (AppState.currentSideGame === 'bbb' || (saveRepair && AppState.currentSideGame === 'matchplay')) document.getElementById('oc-sub-nav')?.classList.remove('hidden');
 
     // Switch to the On Course tab (state-driven; nav listeners are bound by
     // now since this runs after initializeAppCallback). The old code clicked
@@ -442,7 +451,7 @@ export function presentRestoredRound(uid) {
 
     // Global override for AI Coach redirects
     window.isRestoringRound = true;
-    resumeGroupSave(true);
+    if (saveRepair) resumeGroupSave(true);
 }
 
 // F-13 belt and braces: a phone that backgrounds or kills the tab fires

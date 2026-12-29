@@ -1,4 +1,3 @@
-import { staged, writes, drafts, savedRound, mountSaveControls } from '../helpers/save-transaction.js';
 // ==========================================================================
 // unscorable-tee.test.js
 // F-9 — refuse to score rather than invent a stroke index
@@ -23,10 +22,10 @@ import { staged, writes, drafts, savedRound, mountSaveControls } from '../helper
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-
+let lastSetDoc = null;
 
 vi.mock('../../src/firebase-config.js', () => ({
-    db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {}
+    db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {}
 }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
@@ -36,7 +35,7 @@ vi.mock('firebase/firestore', () => ({
     getDoc: vi.fn(async () => ({ exists: () => false, data: () => ({}) })),
     getDocs: vi.fn(async () => ({ forEach: () => { }, size: 0 })),
     addDoc: vi.fn(async () => ({ id: 'r' })),
-    setDoc: vi.fn(),
+    setDoc: vi.fn(async (ref, data) => { lastSetDoc = { ref, data }; }),
     updateDoc: vi.fn(async () => { }), deleteDoc: vi.fn(async () => { }),
     writeBatch: vi.fn(() => ({ delete: vi.fn(), commit: vi.fn(async () => { }) }))
 }));
@@ -106,7 +105,6 @@ const roundDom = () => {
  */
 async function playNine({ course, dailyHandicap = 7 }) {
     const { AppState } = await import('../../src/state.js');
-    await import('../../src/persistence.js');
     AppState.currentUser = { uid: 'u1' };
     AppState.currentCoursePars = PARS;
     AppState.currentRoundHoles = 9;
@@ -131,19 +129,8 @@ const settle = () => new Promise(r => setTimeout(r, 20));
 // jsdom implements no scrollIntoView, and the hole jumper calls it.
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => { };
 
-// A module reset models a fresh page. Prior persistence listeners would
-// otherwise repopulate the empty slot with the previous test's game.
-beforeEach(() => {
-    vi.resetModules();
-    localStorage.clear();
-    roundDom();
-    mountSaveControls();
-    vi.spyOn(window, 'addEventListener');
-});
-afterEach(() => {
-    for (const args of window.addEventListener.mock.calls) window.removeEventListener(...args);
-    vi.restoreAllMocks();
-});
+beforeEach(() => { vi.resetModules(); localStorage.clear(); lastSetDoc = null; roundDom(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 // --------------------------------------------------------------------------
 
@@ -181,8 +168,8 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         document.getElementById('btn-oc-save-whs').click();
         await settle();
 
-        expect(savedRound('u1'), 'the round should still be recorded').toBeTruthy();
-        const p = savedRound('u1');
+        expect(lastSetDoc, 'the round should still be recorded').toBeTruthy();
+        const p = lastSetDoc.data;
         expect(p.totalGross).toBe(45);      // bogey on all nine
         expect(p.totalStableford).toBeNull();
         expect(p.adjustedGross).toBe(45);   // the gross, not a number invented from SI = hole
@@ -197,8 +184,8 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         document.getElementById('btn-oc-save-whs').click();
         await settle();
 
-        expect(savedRound('u1').notCounting).toBe(true);
-        expect(String(savedRound('u1').notCountingReason)).toMatch(/stroke index/i);
+        expect(lastSetDoc.data.notCounting).toBe(true);
+        expect(String(lastSetDoc.data.notCountingReason)).toMatch(/stroke index/i);
     });
 
     it('still scores a tee that DOES publish a stroke index', async () => {
@@ -212,9 +199,9 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
 
         // DH 7 over nine: strokes on SI 1-7, bogey everywhere → 7 holes at 2
         // points and 2 at 1 = 16 points; AGS = 36 + 7 - (16 - 18) = 45.
-        expect(savedRound('u1').totalStableford).toBe(16);
-        expect(savedRound('u1').adjustedGross).toBe(45);
-        expect(savedRound('u1').notCounting).toBe(false);
+        expect(lastSetDoc.data.totalStableford).toBe(16);
+        expect(lastSetDoc.data.adjustedGross).toBe(45);
+        expect(lastSetDoc.data.notCounting).toBe(false);
     });
 
     // Simplify C20 (review P1): the Finish screen now defaults a planned 18
@@ -231,9 +218,9 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         document.getElementById('btn-oc-save-whs').click();
         await settle();
 
-        expect(savedRound('u1').holesPlayed).toBe(9);
-        expect(savedRound('u1').notCounting).toBe(true);
-        expect(String(savedRound('u1').notCountingReason)).toMatch(/no nine-hole Course Rating/);
+        expect(lastSetDoc.data.holesPlayed).toBe(9);
+        expect(lastSetDoc.data.notCounting).toBe(true);
+        expect(String(lastSetDoc.data.notCountingReason)).toMatch(/no nine-hole Course Rating/);
         expect(document.getElementById('oc-locker-room').textContent).toMatch(/not counted/);
     });
 
@@ -245,11 +232,10 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         AppState.currentRoundTee = 'White (Men)';
         AppState.currentCoursePars = PARS_18;
         AppState.currentRoundRatings = { rating: 72, slope: 125, par: 74, counting: true };
-        AppState.currentRoundHoles = 18;
         // Bogey on each back-nine hole, nothing on the front.
         const scores = {};
         PARS_18.slice(9).forEach((p, i) => { scores[i + 10] = p + 1; });
-        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores }));
+        AppState.liveRoundGroups[0].scores = scores;
         const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');
         const { convertStablefordToAGS } = await import('../../src/whs.js');
         bindHoleNav();
@@ -258,7 +244,7 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         document.getElementById('btn-oc-save-whs').click();
         await settle();
 
-        const d = savedRound('u1');
+        const d = lastSetDoc.data;
         expect(d.holesPlayed).toBe(9);
         expect(d.totalGross).toBe(38 + 9);
         expect(d.adjustedGross).toBe(convertStablefordToAGS(d.totalStableford, 7, 38, 9));
@@ -275,7 +261,7 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         AppState.currentRoundRatings = { rating: 72, slope: 125, par: 74, counting: true };
         const scores = {};
         PARS_18.slice(0, holesScored).forEach((p, i) => { scores[i + 1] = p + 1; });
-        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores }));
+        AppState.liveRoundGroups[0].scores = scores;
         const sel = document.getElementById('oc-finish-holes');
         sel.innerHTML = '<option value="9">9</option><option value="18">18</option>';
         sel.value = '18';
@@ -284,18 +270,17 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         loadHole();
         document.getElementById('btn-oc-save-whs').click();
         await settle();
-        return savedRound('u1');
+        return lastSetDoc.data;
     };
 
-    it('an 18 walked in after 15 holes is a draft, even though the net-par formula still exists', async () => {
+    it('an 18 walked in after 15 holes counts, with the 3 missing holes at net par', async () => {
         const { convertStablefordToAGS } = await import('../../src/whs.js');
-        const { unplayedNetParPoints } = await import('../../src/finish-holes.js');
-        expect(await playEighteen(15)).toBeUndefined();
-        expect(staged).not.toHaveBeenCalled();
-        expect(drafts().map(p => Object.keys(p.scores).length)).toEqual([15]);
-        const extra = unplayedNetParPoints(18, 15);
-        expect(extra).toBe(6);
-        expect(convertStablefordToAGS(22 + extra, 7, 74, 18)).toBe(convertStablefordToAGS(22, 7, 74, 18) - 6);
+        const d = await playEighteen(15);
+        expect(d.holesPlayed).toBe(18);
+        expect(d.notCounting).toBe(false);
+        // Bogeys with DH 7 on SI 1-18: the points from 15 holes, plus 2 a hole for 16-18.
+        expect(d.adjustedGross).toBe(convertStablefordToAGS(d.totalStableford + 6, 7, 74, 18));
+        expect(d.adjustedGross).toBe(convertStablefordToAGS(d.totalStableford, 7, 74, 18) - 6);
     });
 
     it('a full 18 is unchanged (no net-par points added)', async () => {
@@ -305,14 +290,20 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(d.adjustedGross).toBe(convertStablefordToAGS(d.totalStableford, 7, 74, 18));
     });
 
-    it('18 chosen with only 12 holes scored stays a local draft', async () => {
-        expect(await playEighteen(12)).toBeUndefined();
-        expect(staged).not.toHaveBeenCalled();
-        expect(drafts().map(p => Object.keys(p.scores).length)).toEqual([12]);
-        expect(document.getElementById('oc-locker-room').textContent).toMatch(/excluded from scoring/);
+    it('18 chosen with only 12 holes scored is saved but not counted', async () => {
+        const d = await playEighteen(12);
+        expect(d.holesPlayed).toBe(18);
+        expect(d.notCounting).toBe(true);
+        expect(String(d.notCountingReason)).toMatch(/at least 14 holes/);
+        expect(document.getElementById('oc-locker-room').textContent).toMatch(/not counted/);
     });
 
-    it('a partner with 16 holes stays a draft when the scorer completes nine', async () => {
+    // Codex P2: the Finish choice is confirmed against your own card. You
+    // stopped at the turn (9), a partner played 16 holes: the partner is saved
+    // as the 18 they played, counting, with holes 17-18 at net par.
+    it('a partner who played on past your nine is saved as an 18, not a nine', async () => {
+        const fs = await import('firebase/firestore');
+        const { convertStablefordToAGS } = await import('../../src/whs.js');
         const AppState = await playNine({ course: 'Test Eighteen' });
         AppState.currentRoundTee = 'White (Men)';
         AppState.currentCoursePars = PARS_18;
@@ -329,16 +320,23 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         sel.value = '9';
         window.currentUserIsAdmin = true; // the rules let an admin write a partner's round
         try {
+            fs.setDoc.mockClear();
             const { bindHoleNav, loadHole } = await import('../../src/oncourse.js');
             bindHoleNav();
             loadHole();
             document.getElementById('btn-oc-save-whs').click();
             await settle();
-            expect(writes('whs_rounds')).toHaveLength(1);
-            expect(savedRound('u1')).toMatchObject({ holesPlayed: 9, notCounting: true });
-            expect(savedRound('pal')).toBeUndefined();
-            expect(drafts()).toEqual([AppState.liveRoundGroups[1]]);
-            expect(drafts()[0].scores).toEqual(theirs);
+            const saved = fs.setDoc.mock.calls
+                .filter(([ref]) => String(ref?._path).startsWith('whs_rounds'))
+                .map(([, data]) => data);
+            const me = saved.find(d => d.uid === 'u1');
+            const pal = saved.find(d => d.uid === 'pal');
+            expect(me.holesPlayed).toBe(9);
+            expect(me.notCounting).toBe(true);
+            expect(pal.holesPlayed).toBe(18);
+            expect(pal.notCounting).toBe(false);
+            expect(pal.course).toMatch(/\(18H\)$/);
+            expect(pal.adjustedGross).toBe(convertStablefordToAGS(pal.totalStableford + 4, 10, 74, 18));
         } finally {
             delete window.currentUserIsAdmin;
         }
@@ -353,10 +351,10 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         document.getElementById('btn-oc-save-whs').click();
         await settle();
 
-        expect(savedRound('u1').totalStableford).toBeNull();
-        expect(savedRound('u1').adjustedGross).toBe(45);
-        expect(savedRound('u1').notCounting).toBe(true);
-        expect(String(savedRound('u1').notCountingReason)).toMatch(/No Daily Handicap is available/i);
+        expect(lastSetDoc.data.totalStableford).toBeNull();
+        expect(lastSetDoc.data.adjustedGross).toBe(45);
+        expect(lastSetDoc.data.notCounting).toBe(true);
+        expect(String(lastSetDoc.data.notCountingReason)).toMatch(/No Daily Handicap is available/i);
     });
 });
 

@@ -223,8 +223,8 @@ test('Sunday: 9 holes Keperra West (19-27) — mapping, F/M/B, scoring, reload, 
     expect(summaryPoints).toBe(16);
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     await page.locator('#btn-oc-save-whs').click();
-    await expect(page.locator('#locker-room-msg')).toHaveText('Save not confirmed', { timeout: 15_000 });
-    await expect(page.locator('#locker-room-msg')).not.toContainText(/saved|sent|refused/i);
+    await expect(page.locator('#locker-room-msg')).toHaveText('Round Saved Locally', { timeout: 15_000 });
+    await expect(page.locator('#locker-room-msg')).not.toContainText(/NOT/);
     const backup = await page.evaluate(() => {
         const key = Object.keys(localStorage).find(k => k.startsWith('round_backup_'));
         return key ? JSON.parse(localStorage.getItem(key)) : null;

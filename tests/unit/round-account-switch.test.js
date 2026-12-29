@@ -3,7 +3,7 @@ import { AppState } from '../../src/state.js';
 import { forgetRoundInMemory, loadRoundState, presentRestoredRound } from '../../src/persistence.js';
 import { loadHole } from '../../src/oncourse.js';
 
-vi.mock('../../src/oncourse.js', () => ({ loadHole: vi.fn(), resumeGpsIfWasOn: vi.fn(), resumeGroupSave: vi.fn() }));
+vi.mock('../../src/oncourse.js', () => ({ loadHole: vi.fn(), resumeGpsIfWasOn: vi.fn() }));
 
 const key = 'golf_round_state';
 

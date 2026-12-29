@@ -1,4 +1,5 @@
 // @vitest-environment node
+import '../helpers/enable-save-repair.js';
 import { it, vi, expect } from 'vitest';
 import { trackWrite } from '../../src/diagnostics/recorder.js';
 import { commitGroup } from '../../src/group-save.js';

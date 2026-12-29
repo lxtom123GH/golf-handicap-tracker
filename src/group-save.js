@@ -4,7 +4,7 @@ import {
     doc, getDoc as getDocFromServer, runTransaction, serverTimestamp, getFirestore, connectFirestoreEmulator
 } from 'firebase/firestore/lite';
 import { auth, db as mainDb } from './firebase-config.js';
-import { EMULATOR_PROJECT_ID } from './emulator-project.js';
+import { saveRepair } from './save-mode.js';
 import { trackWrite } from './diagnostics/recorder.js';
 import { proposalData } from './pending-rounds.js';
 
@@ -51,7 +51,7 @@ async function blockedPlayers({ scorer, rows }) {
 
 export async function commitGroup(item, retryConflict = true, onRefusal) {
     const { game, scorer, attempt, rows, snapshot } = item;
-    if (mainDb.app.options.projectId !== EMULATOR_PROJECT_ID || auth.currentUser?.uid !== scorer) {
+    if (!saveRepair || auth.currentUser?.uid !== scorer) {
         return { state: 'pending' };
     }
     if (!db) {

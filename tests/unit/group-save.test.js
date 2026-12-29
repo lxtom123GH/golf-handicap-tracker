@@ -1,4 +1,5 @@
 // @vitest-environment node
+import '../helpers/enable-save-repair.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runTransaction, getDoc as getDocFromServer } from 'firebase/firestore/lite';
 import { commitGroup, deliverCards } from '../../src/group-save.js';

@@ -1,10 +1,9 @@
-import { staged, mountSaveControls, nineScores } from '../helpers/save-transaction.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 let writeRound = () => Promise.resolve();
 
 vi.mock('../../src/firebase-config.js', () => ({
-    db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {},
+    db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {},
 }));
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn((_db, name) => ({ _path: name })),
@@ -37,12 +36,11 @@ const box = () => document.getElementById('locker-milestones');
 const shown = () => !box().classList.contains('hidden');
 const golfer = (uid) => ({
     uid, name: uid, dailyHandicap: 7, dailyHandicapHoles: 9,
-    scores: nineScores(4), compStats: {}, simpleStats: {},
+    scores: { 1: 4 }, compStats: {}, simpleStats: {},
 });
 
 let round = 0;
 function startRound(players = [golfer('u1')]) {
-    AppState.activeRoundId = null;
     AppState.currentUser = { uid: 'u1' };
     AppState.viewingPlayerId = 'u1';
     AppState.currentRounds = [];
@@ -78,8 +76,6 @@ describe('the milestone line agrees with the save heading', () => {
                 <p id="locker-room-note" class="hidden"></p>
                 <div id="locker-milestones" class="hidden"></div>
             </div>`;
-        mountSaveControls();
-        staged.mockImplementation((path, data) => path.startsWith('whs_rounds/') ? writeRound({ _path: path }, data) : undefined);
         startRound();
         bindHoleNav();
         loadHole();
@@ -90,7 +86,7 @@ describe('the milestone line agrees with the save heading', () => {
         const answer = Promise.withResolvers();
         writeRound = () => answer.promise;
         await save();
-        expect(heading()).toBe('Save pending');
+        expect(heading()).toBe('Round Saved Locally');
         expect(box().textContent).toContain('on your record');
         expect(shown()).toBe(false);
         answer.resolve();
@@ -100,10 +96,9 @@ describe('the milestone line agrees with the save heading', () => {
     });
 
     it('stays hidden when the write is refused', async () => {
-        writeRound = () => Promise.reject({ code: 'permission-denied' });
+        writeRound = () => Promise.reject(new Error('permission-denied'));
         await save();
-        expect(document.getElementById('oc-save-feedback').textContent).toMatch(/Save refused/);
-        expect(document.getElementById('oc-locker-room').classList.contains('hidden')).toBe(true);
+        expect(heading()).toBe('Round NOT saved to the cloud');
         expect(shown()).toBe(false);
     });
 
@@ -121,12 +116,11 @@ describe('the milestone line agrees with the save heading', () => {
         expect(shown()).toBe(true);
     });
 
-    it('stays hidden when one row causes the transaction to be refused', async () => {
+    it('stays hidden when one write is refused and the rest are confirmed', async () => {
         startRound([golfer('u1'), golfer('guest_dad')]);
-        writeRound = (ref) => (ref._path.endsWith('_u1') ? Promise.resolve() : Promise.reject({ code: 'permission-denied' }));
+        writeRound = (ref) => (ref._path.endsWith('_u1') ? Promise.resolve() : Promise.reject(new Error('permission-denied')));
         await save();
-        expect(document.getElementById('oc-save-feedback').textContent).toMatch(/Save refused/);
-        expect(document.getElementById('oc-locker-room').classList.contains('hidden')).toBe(true);
+        expect(heading()).toBe('Round NOT saved to the cloud');
         expect(shown()).toBe(false);
     });
 
