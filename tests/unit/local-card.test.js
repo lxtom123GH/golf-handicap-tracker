@@ -1,0 +1,117 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { AppState } from '../../src/state.js';
+import {
+    prepareSend, waitingSave, settleSend, forgetRoundInMemory,
+    useLocalCard, localDrafts, loadRoundState
+} from '../../src/persistence.js';
+import { readRoundSnapshot } from '../../src/round-snapshot.js';
+
+vi.mock('../../src/oncourse.js', () => ({
+    loadHole: vi.fn(), resumeGpsIfWasOn: vi.fn(), resumeGroupSave: vi.fn()
+}));
+
+const game = 'round_7';
+const owner = 'alex';
+const groups = score => [{ uid: 'sam', scores: { 1: score } }];
+const rows = [{ round: { uid: 'sam' } }];
+const edit = score => { AppState.liveRoundGroups = groups(score); };
+
+beforeEach(() => {
+    vi.restoreAllMocks();
+    forgetRoundInMemory();
+    localStorage.clear();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(window, 'alert').mockImplementation(() => {});
+    AppState.currentUser = { uid: owner };
+    edit(4);
+    AppState.activeRoundId = game;
+});
+
+function protect(kind) {
+    if (kind === 'refusal') {
+        const refused = prepareSend(game, owner, 9, [], rows);
+        settleSend(refused, false, false);
+        return { card: refused.snapshot, refused, key: 'golf_sending_round_7_alex' };
+    }
+    prepareSend(game, owner, 9, AppState.liveRoundGroups, []);
+    return { card: localDrafts(owner)[0], key: Object.keys(localStorage).find(k => k.startsWith('golf_draft_')) };
+}
+
+function changeInOtherTab(key) {
+    const item = JSON.parse(localStorage.getItem(key));
+    const card = item.snapshot || item;
+    card.liveRoundGroups = groups(6);
+    localStorage.setItem(key, JSON.stringify(item));
+    return card;
+}
+
+for (const kind of ['refusal', 'draft']) {
+    it('opens the newest ' + kind + ' even from an older button', async () => {
+        const { card, refused, key } = protect(kind);
+        forgetRoundInMemory();
+        changeInOtherTab(key);
+        await useLocalCard(card, { refused });
+        expect(AppState.liveRoundGroups).toEqual(groups(6));
+        expect(readRoundSnapshot().liveRoundGroups).toEqual(groups(6));
+    });
+
+    it('blocks an older ' + kind + ' editor and preserves both scores across reload', async () => {
+        const { card, refused, key } = protect(kind);
+        forgetRoundInMemory();
+        await useLocalCard(card, { refused });
+        const newer = changeInOtherTab(key);
+        localStorage.setItem('golf_round_state', JSON.stringify(newer));
+        edit(8);
+        expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/another tab/i));
+        expect(() => prepareSend(game, owner, 9, [], rows)).toThrow();
+        window.dispatchEvent(new Event('pagehide'));
+        forgetRoundInMemory();
+        expect(loadRoundState(owner)).toBe(true);
+        expect(AppState.liveRoundGroups).toEqual(groups(6));
+        const item = JSON.parse(localStorage.getItem(key));
+        expect((item.snapshot || item).liveRoundGroups).toEqual(groups(6));
+        const { conflictingCards } = await import('../../src/persistence.js');
+        expect(conflictingCards(owner)).toMatchObject([{ activeRoundId: game, liveRoundGroups: groups(8) }]);
+        expect(conflictingCards('blake')).toEqual([]);
+    });
+}
+
+it('protects each reopened draft edit through reload and replacement by Blake', async () => {
+    const { card } = protect('draft');
+    forgetRoundInMemory();
+    await useLocalCard(card);
+    for (const score of [5, 7]) {
+        edit(score);
+        expect(localDrafts(owner)[0].liveRoundGroups).toEqual(groups(score));
+        forgetRoundInMemory();
+        expect(loadRoundState(owner)).toBe(true);
+    }
+    forgetRoundInMemory();
+    AppState.currentUser = { uid: 'blake' };
+    expect(localDrafts('blake')).toEqual([]);
+    const { confirmRoundStart } = await import('../../src/round-snapshot.js');
+    expect(confirmRoundStart('round_8')).toBe(true);
+    AppState.activeRoundId = 'round_8';
+    AppState.activeRoundId = null;
+    expect(localDrafts(owner)[0].liveRoundGroups).toEqual(groups(7));
+});
+
+it('Discard refused card leaves another golfer’s active scores intact', async () => {
+    const { card, refused } = protect('refusal');
+    forgetRoundInMemory();
+    const blake = { ...card, roundOwnerUid: 'blake', activeRoundId: 'round_8', liveRoundGroups: groups(9) };
+    localStorage.setItem('golf_round_state', JSON.stringify(blake));
+    await useLocalCard(card, { refused, discard: true });
+    expect(waitingSave(game, owner)).toBeNull();
+    expect(readRoundSnapshot()).toEqual(blake);
+});
+
+it('discarding a refusal removes its hidden draft copies too', async () => {
+    const { card, refused } = protect('refusal');
+    const shadow = { ...card, draftUid: 'sam' };
+    localStorage.setItem('golf_draft_' + JSON.stringify([game, owner, 'sam']), JSON.stringify(shadow));
+    forgetRoundInMemory();
+    await useLocalCard(card, { refused, discard: true });
+    expect(waitingSave(game, owner)).toBeNull();
+    expect(localDrafts(owner)).toEqual([]);
+});
