@@ -15,7 +15,7 @@ const PARS = [4, 3, 5, 4, 4, 3, 4, 5, 4];
 
 beforeEach(() => {
     document.body.innerHTML = `
-        <div id="oc-finish-modal" class="hidden"></div>
+        <p id="oc-save-feedback"></p><div id="oc-finish-modal" class="hidden"></div>
         <select id="oc-finish-holes"><option value="9">9</option><option value="18">18</option></select>
         <span id="sum-fir"></span>
         <div id="oc-hole-editor-modal" class="hidden">

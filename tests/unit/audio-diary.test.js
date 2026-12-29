@@ -153,7 +153,7 @@ it('finishes Stop with the captured audio when the recorder already stopped itse
 async function bindReturnHome() {
     document.body.insertAdjacentHTML('beforeend', `
         <div id="oncourse-setup" class="hidden"></div>
-        <div id="oc-finish-modal"><select id="oc-finish-holes"></select></div>
+        <p id="oc-save-feedback"></p><div id="oc-finish-modal"><select id="oc-finish-holes"></select></div>
         <button id="btn-post-home">Return to Home</button>
     `);
     const { openFinishModal } = await import('../../src/oncourse.js');
