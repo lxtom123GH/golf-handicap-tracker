@@ -1,0 +1,39 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { AppState } from '../../src/state.js';
+import { prepareSend, waitingSave, pruneRoundBackups, forgetRoundInMemory } from '../../src/persistence.js';
+
+vi.mock('../../src/oncourse.js', () => ({}));
+
+function start(uid, game) {
+    AppState.currentUser = { uid };
+    AppState.liveRoundGroups = [{ uid, scores: { 1: 4 } }];
+    AppState.activeRoundId = game;
+}
+beforeEach(() => {
+    forgetRoundInMemory();
+    localStorage.clear();
+    start('alex', 'round_1');
+});
+
+it('retains the full request across logout, replacement and backup pruning', () => {
+    const rows = [{ round: { uid: 'alex', totalGross: 4 } }];
+    prepareSend('round_1', 'alex', 9, [], rows);
+    expect(Object.keys(localStorage).some(k => k.startsWith('round_backup_'))).toBe(true);
+    AppState.activeRoundId = null;
+    start('blake', 'round_2');
+    pruneRoundBackups(0);
+    expect(waitingSave('round_1', 'blake')).toBeNull();
+    expect(waitingSave('round_1', 'alex')).toMatchObject({
+        rows, snapshot: { roundOwnerUid: 'alex', liveRoundGroups: [{ uid: 'alex', scores: { 1: 4 } }] }
+    });
+});
+
+it('can save the latest edit after space is freed without reloading', () => {
+    const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => { throw Error('quota'); });
+    vi.spyOn(window, 'alert').mockImplementation(() => {});
+    AppState.liveRoundGroups = [{ uid: 'alex', scores: { 1: 10 } }];
+    expect(() => prepareSend('round_1', 'alex', 9, [], [{}])).toThrow();
+    write.mockRestore();
+    prepareSend('round_1', 'alex', 9, [], [{}]);
+    expect(waitingSave('round_1', 'alex').snapshot.liveRoundGroups[0].scores[1]).toBe(10);
+});

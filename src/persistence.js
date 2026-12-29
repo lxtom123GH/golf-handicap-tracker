@@ -356,7 +356,9 @@ export function waitingSave(game, scorer) {
     catch { return null; }
 }
 
-export function prepareSend(game, scorer, holes, drafts) {
+export function prepareSend(game, scorer, holes, drafts, rows) {
+    // A quota failure may have left the active snapshot one edit behind.
+    saveRoundState();
     const snapshot = readRoundSnapshot();
     if (snapshot?.activeRoundId !== game || restoreDecision(snapshot, scorer) !== 'present'
         || JSON.stringify(snapshot.liveRoundGroups) !== JSON.stringify(AppState.liveRoundGroups)) {
@@ -366,16 +368,45 @@ export function prepareSend(game, scorer, holes, drafts) {
         localStorage.setItem('golf_draft_' + game + '_' + scorer,
             JSON.stringify({ ...snapshot, liveRoundGroups: drafts }));
     }
-    const intent = waitingSave(game, scorer) || { attempt: crypto.randomUUID(), holes };
-    if (!drafts.length || drafts.length < snapshot.liveRoundGroups.length) {
-        localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
-    }
+    if (!rows.length) return;
+    const backup = writeRoundBackup({
+        roundId: game, roundOwnerUid: scorer, date: new Date().toISOString(),
+        course: snapshot.currentRoundCourseName, players: snapshot.liveRoundGroups,
+        ...(snapshot.currentSideGame === 'bbb' ? { sideGame: 'bbb', bbbAwards: snapshot.bbbAwards || {} } : {}),
+        synced: false
+    });
+    if (!backup) throw new Error('Backup unavailable');
+    // The rolling backups may be pruned. Keep a separate, self-contained
+    // request until a receipt is read, even if another golfer takes the phone.
+    const intent = { game, scorer, attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
+    localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
     return intent;
 }
 
-export function settleSend(game, scorer, confirmed) {
-    // Only remove our own active slot. The in-memory round is still needed by
-    // the diary. canSaveRound prevents pagehide from putting it back.
-    if (confirmed && readRoundSnapshot()?.activeRoundId === game) clearRoundState();
+export function queuedSaves(scorer) {
+    if (!scorer) return [];
+    return Object.keys(localStorage).filter(key => key.startsWith('golf_sending_')).flatMap(key => {
+        try {
+            const item = JSON.parse(localStorage.getItem(key));
+            if (item.scorer === scorer && item.snapshot.roundOwnerUid === scorer
+                && key === sendKey(item.game, scorer)) return [item];
+        } catch { /* leave unreadable slots intact */ }
+        return [];
+    });
+}
+
+export function settleSend(intent, confirmed, synced) {
+    const { game, scorer, backup } = intent;
+    if (waitingSave(game, scorer)?.attempt !== intent.attempt) return;
+    const active = readRoundSnapshot();
+    if (confirmed && active?.activeRoundId === game && restoreDecision(active, scorer) === 'present') clearRoundState();
     localStorage.removeItem(sendKey(game, scorer));
+    if (synced) {
+        try {
+            const copy = JSON.parse(localStorage.getItem(backup));
+            if (copy?.roundId === game && copy.roundOwnerUid === scorer) {
+                localStorage.setItem(backup, JSON.stringify({ ...copy, synced: true }));
+            }
+        } catch { /* the server receipt remains authoritative */ }
+    }
 }

@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { writeRoundBackup, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
 import { commitGroup } from './group-save.js';
@@ -2320,7 +2320,7 @@ async function saveRoundToDatabase() {
     let intent;
     const feedback = document.getElementById('oc-save-feedback');
     try {
-        intent = prepareSend(game, scorer, holesPlayed, drafts);
+        intent = prepareSend(game, scorer, holesPlayed, drafts, rows);
     } catch {
         feedback.textContent = 'Could not keep this card on the phone. Check device storage before trying again.';
         return;
@@ -2344,7 +2344,7 @@ async function saveRoundToDatabase() {
             partners.length && 'Cards pending: ' + partners.join(', ') + '.', draftNote]);
         return;
     }
-    settleSend(game, scorer, result.state === 'saved');
+    settleSend(intent, result.state === 'saved', result.state === 'saved' && !result.different && !drafts.length);
     if (result.state === 'refused') {
         document.getElementById('oc-locker-room').classList.add('hidden');
         document.getElementById('tab-oncourse').classList.remove('hidden');
@@ -2367,17 +2367,12 @@ async function saveRoundToDatabase() {
     const self = included.some(p => p.uid === scorer) && !result.different;
     const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
     const skipped = included.filter(p => result.data.compId && !p.entry);
-    const backup = writeRoundBackup({
-        roundId: game, date: new Date().toISOString(), course: courseName,
-        players: safeSerialize(AppState.liveRoundGroups), ...sideGameData,
-        synced: !result.different && !drafts.length
-    });
     sendStatus(result.different ? 'Different scores already saved' : 'Round Saved Successfully', [
         result.different && 'This copy did not replace the saved scores.',
         'Included: ' + included.map(p => p.name).join(', ') + '.',
         sent.length && 'Cards sent for approval: ' + sent.map(p => p.name).join(', ') + '.',
         skipped.length && 'No competition entry: ' + skipped.map(p => p.name).join(', ') + '.',
-        draftNote, self && scoringNote, !backup && 'Local backup unavailable.'
+        draftNote, self && scoringNote
     ], true, self);
 }
 
