@@ -2193,14 +2193,14 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
     };
 }
 
-const sending = new Set();
+const sending = new Map();
 const recentSaves = [];
 let lockerAttempt = null;
 let lockerGame = null;
 
 // Only a freshly restored active game may open the locker. Older games
 // finish in the background without changing tabs or touching live scoring.
-export function resumeGroupSave(restored = false) {
+export function resumeGroupSave(restored = false, reconnect = false) {
     const scorer = AppState.currentUser?.uid;
     if (!scorer || auth.currentUser?.uid !== scorer) return;
     for (const item of queuedSaves(scorer)) {
@@ -2211,12 +2211,13 @@ export function resumeGroupSave(restored = false) {
             lockerAttempt = item.attempt;
             lockerGame = item.game;
         }
-        void deliver(item);
+        if (reconnect && sending.has(item.attempt)) void sending.get(item.attempt)();
+        else void deliver(item);
     }
     renderLocalCards();
 }
 
-if (saveRepair) window.addEventListener('online', () => resumeGroupSave());
+if (saveRepair) window.addEventListener('online', () => resumeGroupSave(false, true));
 
 function renderLocalCards() {
     document.getElementById('oc-local-cards')?.classList.remove('hidden');
@@ -2301,7 +2302,17 @@ async function deliver(item) {
     const draftNote = describeDrafts(drafts);
     const partners = rows.filter(r => r.proposal).map(r => r.name);
     const pending = partners.length && 'Cards pending: ' + partners.join(', ') + '.';
-    sending.add(attempt);
+    // Join reconnects to the current deadline. Flapping signal must not
+    // stack retries or let a late lookup revive a superseded request.
+    let finishCheck, reconnecting = false;
+    const answer = new Promise(resolve => { finishCheck = resolve; });
+    const reconnect = async () => {
+        if (reconnecting) return;
+        reconnecting = true;
+        try { await checkReceipt(true); }
+        finally { reconnecting = false; }
+    };
+    sending.set(attempt, reconnect);
     renderLocalCards();
     if (foreground()) sendStatus('Save pending', [pending, draftNote]);
     const stillHere = () => AppState.currentUser?.uid === scorer && auth.currentUser?.uid === scorer
@@ -2309,34 +2320,35 @@ async function deliver(item) {
     const unconfirmed = () => {
         if (!stillHere()) return;
         if (foreground()) sendStatus('Save not confirmed', [
-            'Card kept on this phone. Reconnect or check again.', pending, draftNote]);
+            sending.has(attempt) ? 'Card kept on this phone. Waiting for confirmation. We’ll check automatically.'
+                : 'Card kept on this phone. Reconnect or check again.', pending, draftNote]);
         renderLocalCards();
     };
-    // Eight seconds changes the message, not the lifetime of the answer.
-    // If a response is stuck, check receipts once without starting a write.
-    let check, deadline;
-    const timer = setTimeout(unconfirmed, 8000);
+    // The scheduled check only reads. On reconnect, resend after a
+    // definite absence. The transaction rechecks each receipt atomically.
     const unknown = { state: 'pending' };
-    const result = navigator.onLine ? await Promise.race([
-        deliverCards(current, index => {
-            if (index !== undefined) return recordPlayerRefusal(item, index);
-            // Mark the answer before optional permission checks. They must
-            // never turn a definite refusal into a retry on reconnect.
-            clearTimeout(timer);
-            settleSend(item, false, false);
-        }).catch(() => unknown),
-        new Promise(resolve => {
-            check = setTimeout(async () => {
-                if (!navigator.onLine || !stillHere()) return;
-                const latest = waitingSave(game, scorer);
-                if (!latest || latest.refused) return;
-                const answer = await deliverCards({ ...latest, checkOnly: true }).catch(() => unknown);
-                if (answer.state !== 'pending') resolve(answer);
-            }, 18000);
-            // Restore manual retry even if the read itself hangs.
-            deadline = setTimeout(() => resolve(unknown), 28000);
-        })
-    ]) : unknown;
+    const timer = setTimeout(unconfirmed, 8000);
+    const check = setTimeout(() => checkReceipt(false), 18000);
+    const deadline = setTimeout(() => finishCheck(unknown), 28000);
+    const send = request => deliverCards(request, index => {
+        if (index !== undefined) return recordPlayerRefusal(item, index);
+        // Mark the answer before optional permission checks.
+        clearTimeout(timer);
+        settleSend(item, false, false);
+    }).catch(() => unknown);
+    async function checkReceipt(resend) {
+        const active = () => navigator.onLine && stillHere() && sending.get(attempt) === reconnect;
+        if (!active()) return;
+        const latest = waitingSave(game, scorer);
+        if (!latest || latest.refused) return;
+        let result = await deliverCards({ ...latest, checkOnly: true }).catch(() => unknown);
+        if (resend && result.missing && active()) {
+            const retry = waitingSave(game, scorer);
+            if (retry && !retry.refused) result = await send(retry);
+        }
+        if (result.state !== 'pending') finishCheck(result);
+    }
+    const result = navigator.onLine ? await Promise.race([send(current), answer]) : unknown;
     clearTimeout(timer);
     clearTimeout(check);
     clearTimeout(deadline);

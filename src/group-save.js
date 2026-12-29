@@ -78,7 +78,7 @@ export async function commitGroup(item, retryConflict = true, onRefusal) {
         fingerprint = await scoreFingerprint(rows);
         if (item.checkOnly) {
             const { existing } = await lookup(getDocFromServer);
-            return existing.exists() ? saved(existing.data(), true) : { state: 'pending' };
+            return existing.exists() ? saved(existing.data(), true) : { state: 'pending', missing: true };
         }
         const request = runTransaction(db, async tx => {
             const { receipt, existing } = await lookup(ref => tx.get(ref));
@@ -175,6 +175,7 @@ async function deliverGroup(item, refused) {
         if (blocked?.[i] === '2' || included.some(p => p.uid === uid)) continue;
         const single = { ...item, rows: [row], snapshot: { ...snapshot, draftUid: uid } };
         const result = await commitGroup(single, true, () => refused(i));
+        if (item.checkOnly && result.missing) return result;
         if (result.state === 'pending') pending = true;
         else if (result.state === 'refused') blockedIds.push(...result.blockedIds);
         else {

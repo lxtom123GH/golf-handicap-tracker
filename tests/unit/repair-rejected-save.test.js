@@ -269,6 +269,45 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         }
     });
 
+    it.each(['missing', 'landed', 'unreadable'])('checks on reconnect while stuck with a %s receipt', async kind => {
+        const { getDoc, runTransaction } = await import('firebase/firestore/lite');
+        const first = Promise.withResolvers();
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+        runTransaction.mockClear();
+        getDoc.mockClear();
+        setDocBehaviour = () => first.promise;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            document.querySelector('#btn-oc-save-whs').click();
+            await vi.waitFor(() => expect(writes('users')).toHaveLength(1));
+            const receipt = writes('users')[0][1];
+            online.mockReturnValue(false);
+            await vi.advanceTimersByTimeAsync(kind === 'missing' ? 13000 : 21000);
+            expect(document.querySelector('#btn-post-retry').disabled).toBe(true);
+            expect.soft(document.querySelector('#locker-room-note').textContent).not.toMatch(/or check again/);
+            setDocBehaviour = () => Promise.resolve();
+            if (kind === 'unreadable') getDoc.mockRejectedValueOnce(deny);
+            else getDoc.mockResolvedValueOnce({ exists: () => kind === 'landed', data: () => receipt });
+            online.mockReturnValue(true);
+            window.dispatchEvent(new Event('online'));
+            window.dispatchEvent(new Event('online'));
+            await vi.waitFor(() => expect(getDoc).toHaveBeenCalledTimes(1));
+            if (kind === 'unreadable') {
+                await vi.advanceTimersByTimeAsync(8000);
+                expect(heading()).toBe('Save not confirmed');
+            } else {
+                await vi.waitFor(() => expect(heading()).toMatch(/saved/i));
+            }
+            expect(runTransaction).toHaveBeenCalledTimes(kind === 'missing' ? 2 : 1);
+            if (kind === 'missing') {
+                expect(getDoc.mock.invocationCallOrder[0]).toBeLessThan(runTransaction.mock.invocationCallOrder[1]);
+            }
+        } finally {
+            first.resolve();
+            vi.useRealTimers();
+        }
+    });
+
     it.each(['solo', 'split', 'missing reply'])('notices a slow %s save without another tap or sending twice', async kind => {
         const { getDoc } = await import('firebase/firestore/lite');
         if (kind === 'split') startRound([self(), guest()]);
