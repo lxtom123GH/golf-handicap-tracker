@@ -175,6 +175,12 @@ export function saveRoundState() {
     // stale end-of-round backups (the things filling the quota) and retry once.
     const payload = JSON.stringify(stateToSave);
     const write = () => {
+        // Editing a refusal must survive replacement of the shared slot.
+        // Teardown clears the group before it releases the active round.
+        const item = waitingSave(roundId, roundOwnerUid);
+        if (item?.refused && stateToSave.liveRoundGroups.length) {
+            localStorage.setItem(sendKey(roundId, roundOwnerUid), JSON.stringify({ ...item, snapshot: stateToSave }));
+        }
         writeRoundSnapshot(roundId, payload);
         firstWritePending = false;
     };
@@ -382,7 +388,9 @@ export function prepareSend(game, scorer, holes, drafts, rows) {
     if (!backup) throw new Error('Backup unavailable');
     // The rolling backups may be pruned. Keep a separate, self-contained
     // request until a receipt is read, even if another golfer takes the phone.
-    const intent = { game, scorer, attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
+    // Reserve the flag now. Recording a refusal takes less space than
+    // the request even if the phone fills up during the send.
+    const intent = { game, scorer, refused: false, attempt: crypto.randomUUID(), holes, snapshot, rows, backup };
     localStorage.setItem(sendKey(game, scorer), JSON.stringify(intent));
     return intent;
 }
@@ -401,12 +409,15 @@ export function queuedSaves(scorer) {
 
 export function settleSend(intent, confirmed, synced) {
     const { game, scorer, backup } = intent;
-    if (waitingSave(game, scorer)?.attempt !== intent.attempt) return;
-    const active = readRoundSnapshot();
-    if (confirmed && active?.activeRoundId === game && restoreDecision(active, scorer) === 'present') clearRoundState();
-    if (confirmed) {
-        for (const row of intent.rows) localStorage.removeItem(draftKey(game, scorer, row.round.uid));
+    const current = waitingSave(game, scorer);
+    if (current?.attempt !== intent.attempt) return;
+    if (!confirmed) {
+        localStorage.setItem(sendKey(game, scorer), JSON.stringify({ ...current, refused: true }));
+        return;
     }
+    const active = readRoundSnapshot();
+    if (active?.activeRoundId === game && restoreDecision(active, scorer) === 'present') clearRoundState();
+    for (const row of intent.rows) localStorage.removeItem(draftKey(game, scorer, row.round.uid));
     localStorage.removeItem(sendKey(game, scorer));
     if (synced) {
         try {
@@ -442,7 +453,15 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
         if (AppState.currentUser?.uid !== scorer) return;
         const waiting = waitingSave(game, scorer);
         if (refused) {
-            if (waiting?.attempt !== refused.attempt) return;
+            if (!waiting?.refused || waiting.attempt !== refused.attempt) return;
+            if (discard) {
+                if (!confirm('Discard this refused card from this phone? This cannot be undone.')) return;
+                const active = readRoundSnapshot();
+                if (active?.activeRoundId === game && active.roundOwnerUid === scorer) clearRoundState();
+                localStorage.removeItem(sendKey(game, scorer));
+                if (draftUid) localStorage.removeItem(key);
+                return;
+            }
         } else if (waiting || localStorage.getItem(key) !== JSON.stringify(card)) return;
         if (discard) {
             discardDraft(game, scorer, draftUid);
@@ -451,7 +470,6 @@ export async function useLocalCard(card, { discard = false, refused } = {}) {
         if (!confirmRoundStart(game)) return;
         writeRoundSnapshot(game, JSON.stringify(card));
         if (loadRoundState(scorer)) {
-            if (refused) settleSend(refused, false, false);
             presentRestoredRound(scorer);
         }
     } catch {

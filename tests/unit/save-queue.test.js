@@ -10,6 +10,7 @@ function start(uid, game) {
     AppState.activeRoundId = game;
 }
 beforeEach(() => {
+    vi.restoreAllMocks();
     forgetRoundInMemory();
     localStorage.clear();
     start('alex', 'round_1');
@@ -51,4 +52,36 @@ it('separates blank and partial drafts and limits discovery and discard to the s
     expect(localDrafts('alex')).toEqual(cards);
     await useLocalCard(cards[0], { discard: true });
     expect(localDrafts('alex')).toEqual(cards.slice(1));
+});
+
+it('keeps edited refusal scores through a switch and requires owner confirmation to discard', async () => {
+    const { settleSend, useLocalCard, queuedSaves } = await import('../../src/persistence.js');
+    const original = prepareSend('round_1', 'alex', 9, [], [{ round: { uid: 'alex' } }]);
+    settleSend(original, false, false);
+    AppState.liveRoundGroups = [{ uid: 'alex', scores: { 1: 6 } }];
+    const [item] = queuedSaves('alex');
+    expect(item.snapshot.liveRoundGroups).toEqual(AppState.liveRoundGroups);
+    forgetRoundInMemory();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const discard = () => useLocalCard(item.snapshot, { refused: item, discard: true });
+    AppState.currentUser = { uid: 'blake' };
+    await discard();
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(queuedSaves('alex')).toEqual([item]);
+    AppState.currentUser = { uid: 'alex' };
+    await discard();
+    expect(queuedSaves('alex')).toEqual([item]);
+    await discard();
+    expect(queuedSaves('alex')).toEqual([]);
+    expect(localStorage.getItem('golf_round_state')).toBeNull();
+});
+
+it('ignores a stale refusal after a corrected send starts', async () => {
+    const { settleSend } = await import('../../src/persistence.js');
+    const send = () => prepareSend('round_1', 'alex', 9, [], [{ round: { uid: 'alex' } }]);
+    const old = send();
+    settleSend(old, false, false);
+    const next = send();
+    settleSend(old, false, false);
+    expect(waitingSave('round_1', 'alex')).toMatchObject({ attempt: next.attempt, refused: false });
 });

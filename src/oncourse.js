@@ -661,7 +661,9 @@ export function openFinishModal() {
     const modal = document.getElementById('oc-finish-modal');
     if (!modal) return;
     closeMoreSheet();
-    document.getElementById('oc-save-feedback').textContent = '';
+    const previous = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
+    document.getElementById('oc-save-feedback').textContent = previous?.refused
+        ? 'Save refused for this attempt. Edit the card or try again.' : '';
 
     // Aggregate stats for the player this summary is about
     const me = primaryPlayer();
@@ -2063,7 +2065,6 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
 }
 
 const sending = new Set();
-const refusedAttempts = new Set();
 const recentSaves = [];
 let lockerAttempt = null;
 let lockerGame = null;
@@ -2074,6 +2075,7 @@ export function resumeGroupSave(restored = false) {
     const scorer = AppState.currentUser?.uid;
     if (!scorer || auth.currentUser?.uid !== scorer) return;
     for (const item of queuedSaves(scorer)) {
+        if (item.refused) continue;
         if (restored && item.game === AppState.activeRoundId) {
             openFinishModal();
             showLockerRoom();
@@ -2117,38 +2119,41 @@ function renderLocalCards() {
     }
     for (const item of queuedSaves(AppState.currentUser?.uid)) {
         const row = document.createElement('p');
-        const refused = refusedAttempts.has(item.attempt);
+        const { refused } = item;
         row.textContent = (refused ? 'Save refused for this attempt. ' : 'Save not confirmed. ')
             + item.snapshot.currentRoundCourseName + ' · '
             + item.snapshot.currentRoundDate + ' · ' + item.rows.map(r => r.name).join(', ') + ' ';
-        const retry = document.createElement('button');
-        retry.textContent = 'Check and retry save';
-        retry.onclick = () => void deliver(item);
-        retry.disabled = sending.has(item.attempt);
         if (refused) {
-            const edit = document.createElement('button');
-            edit.textContent = 'Edit card';
-            edit.onclick = async () => {
-                await useLocalCard(item.snapshot, { refused: item });
-                renderLocalCards();
-            };
-            row.append(edit);
+            for (const label of ['Edit card', 'Discard refused card']) {
+                const button = document.createElement('button');
+                button.textContent = label;
+                button.onclick = async () => {
+                    await useLocalCard(item.snapshot, { refused: item, discard: label !== 'Edit card' });
+                    renderLocalCards();
+                };
+                row.append(button);
+            }
+        } else {
+            const retry = document.createElement('button');
+            retry.textContent = 'Check and retry save';
+            retry.onclick = () => void deliver(item);
+            retry.disabled = sending.has(item.attempt);
+            row.append(retry);
         }
-        row.append(retry);
         list.append(row);
     }
 }
 
 async function deliver(item) {
     const { game, scorer, attempt, rows, snapshot, holes } = item;
-    if (sending.has(attempt) || waitingSave(game, scorer)?.attempt !== attempt) return;
+    const current = waitingSave(game, scorer);
+    if (current?.refused || sending.has(attempt) || current?.attempt !== attempt) return;
     const foreground = () => lockerAttempt === attempt && AppState.activeRoundId === game
         && AppState.activeTab === 'oc-locker-room';
     const drafts = snapshot.liveRoundGroups.filter(p => !rows.some(r => r.round.uid === p.uid));
     const draftNote = describeDrafts(drafts);
     const partners = rows.filter(r => r.proposal).map(r => r.name);
     const pending = partners.length && 'Cards pending: ' + partners.join(', ') + '.';
-    refusedAttempts.delete(attempt);
     sending.add(attempt);
     renderLocalCards();
     if (foreground()) sendStatus('Save pending', [pending, draftNote]);
@@ -2160,6 +2165,11 @@ async function deliver(item) {
     ]) : unknown;
     clearTimeout(timer);
     sending.delete(attempt);
+    if (waitingSave(game, scorer)?.attempt !== attempt) return;
+    // A late answer belongs to the original golfer's slot even if the
+    // signed-in account changed. Only update the UI for that golfer.
+    const saved = result.state === 'saved';
+    if (result.state !== 'pending') settleSend(item, saved, saved && !result.different && !drafts.length);
     if (AppState.currentUser?.uid !== scorer || auth.currentUser?.uid !== scorer) return;
     if (result.state === 'pending') {
         if (foreground()) sendStatus('Save not confirmed', [
@@ -2167,9 +2177,6 @@ async function deliver(item) {
         renderLocalCards();
         return;
     }
-    const saved = result.state === 'saved';
-    if (saved || foreground()) settleSend(item, saved, saved && !result.different && !drafts.length);
-    if (!saved && !foreground()) refusedAttempts.add(attempt);
     renderLocalCards();
     if (!saved) {
         if (!foreground()) return;
@@ -2187,7 +2194,6 @@ async function deliver(item) {
         select.value = String(holes);
         select.onchange();
         const feedback = document.getElementById('oc-save-feedback');
-        feedback.textContent = 'Save refused for this attempt. Edit the card or try again.';
         feedback.scrollIntoView?.({ block: 'center' });
         return;
     }
