@@ -1,27 +1,6 @@
-// ==========================================
-// rejected-save.test.js
-// PRODUCT SWEEP 2026-09-10, SECOND PASS — F-5 (critical)
-// ==========================================
-//
-// PR #135 made the cloud writes fire-and-forget, which is the right answer for
-// the offline case it was aimed at: under persistentLocalCache an offline write
-// promise never settles, so awaiting it hung the whole save. But it also
-// deleted the only place a REJECTED write was ever noticed — `anyCloudFail`
-// went from being set in the catch to being seeded once from navigator.onLine
-// and never touched again.
-//
-// The distinction this file pins, and which the fix rests on: an OFFLINE write
-// never rejects (Firestore queues it and replays on reconnect — verified
-// against a real emulator in tests/offline/firestore-offline.test.js). So a
-// rejection that actually ARRIVES is a real refusal, and the one thing
-// "Round Saved Successfully" must never be shown for.
-//
-// It is not hypothetical. The app writes one whs_rounds document PER PLAYER in
-// the group, and firestore.rules:315-318 allows only your own — a fact the
-// repo's own green rules suite already proves (tests/rules/firestore.test.js:35
-// asserts assertFails on exactly this write). So a player who marks a mate's
-// card was told both rounds saved, and only theirs had.
-
+import { staged, writes, mountSaveControls, nineScores } from '../helpers/save-transaction.js';
+// A rejected transaction must never look like a success. A fresh server
+// read distinguishes a denial from a missing acknowledgement.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 let autoId = 0;
@@ -29,7 +8,7 @@ let roundId = 'round_2000';
 let setDocBehaviour = () => Promise.resolve();
 
 vi.mock('../../src/firebase-config.js', () => ({
-    db: {}, auth: { currentUser: { uid: 'u1' } }, functions: {}
+    db: { app: { options: { projectId: 'demo-golf-tracker' } } }, auth: { currentUser: { uid: 'u1' } }, functions: {}
 }));
 
 vi.mock('firebase/firestore', () => ({
@@ -62,10 +41,6 @@ vi.mock('../../src/whs.js', () => ({
     convertStablefordToAGS: vi.fn(() => 45),
     scoringUnavailableReason: vi.fn(() => null)
 }));
-const proposeMock = vi.fn(async () => 'pending-1');
-vi.mock('../../src/pending-rounds.js', () => ({
-    proposeRound: (...a) => proposeMock(...a),
-}));
 vi.mock('../../src/guests.js', () => ({
     isGuestId: (uid) => typeof uid === 'string' && uid.startsWith('guest_') && uid.length > 6,
 }));
@@ -79,11 +54,12 @@ vi.mock('../../src/course-data.js', () => ({
 import { AppState } from '../../src/state.js';
 import { bindHoleNav, loadHole } from '../../src/oncourse.js';
 import { scoringUnavailableReason } from '../../src/whs.js';
-import { addDoc, setDoc } from 'firebase/firestore';
+import { setDoc } from 'firebase/firestore';
 
 const settleUi = () => new Promise(r => setTimeout(r, 20));
 
 const roundDom = () => {
+    Element.prototype.scrollIntoView = vi.fn();
     document.body.innerHTML = `
         <div id="oncourse-wizard"></div>
         <div id="oc-hole-display"></div>
@@ -111,6 +87,7 @@ const roundDom = () => {
 };
 
 function startRound(players) {
+    AppState.activeRoundId = null;
     AppState.currentUser = { uid: 'u1' };
     AppState.currentCoursePars = [4, 4, 3, 4, 5, 4, 3, 5, 4];
     AppState.currentRoundHoles = 9;
@@ -127,11 +104,12 @@ function startRound(players) {
     AppState.activeRoundId = roundId;
 }
 
-const self = () => ({ uid: 'u1', name: 'Alex', dailyHandicap: 7, dailyHandicapHoles: 9, scores: { 1: 4 }, compStats: {}, simpleStats: {} });
-const guest = () => ({ uid: 'guest_dad', name: 'Dad', isGuest: true, dailyHandicap: 18, dailyHandicapHoles: 9, scores: { 1: 6 }, compStats: {}, simpleStats: {} });
-const partner = () => ({ uid: 'u2', name: 'Bob', dailyHandicap: 12, dailyHandicapHoles: 9, scores: { 1: 5 }, compStats: {}, simpleStats: {} });
+const self = () => ({ uid: 'u1', name: 'Alex', dailyHandicap: 7, dailyHandicapHoles: 9, scores: nineScores(4), compStats: {}, simpleStats: {} });
+const guest = () => ({ uid: 'guest_dad', name: 'Dad', isGuest: true, dailyHandicap: 18, dailyHandicapHoles: 9, scores: nineScores(6), compStats: {}, simpleStats: {} });
+const partner = () => ({ uid: 'u2', name: 'Bob', dailyHandicap: 12, dailyHandicapHoles: 9, scores: nineScores(5), compStats: {}, simpleStats: {} });
 
-const whsWrites = () => setDoc.mock.calls.filter(c => String(c[0]?._path).startsWith('whs_rounds'));
+const whsWrites = () => writes('whs_rounds').map(([path, row]) => [{ _path: path }, row]);
+const deny = { code: 'permission-denied' };
 const save = async () => { document.getElementById('btn-oc-save-whs').click(); await settleUi(); };
 
 describe('F-5 a save that is REFUSED never reports success', () => {
@@ -143,6 +121,8 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
         AppState.activeRoundId = null;
         roundDom();
+        mountSaveControls();
+        staged.mockImplementation((path, row) => setDocBehaviour(path, row));
         startRound([self()]);
         bindHoleNav();
         loadHole();
@@ -151,67 +131,76 @@ describe('F-5 a save that is REFUSED never reports success', () => {
 
     function denyBackup() {
         AppState.currentLiveCompId = 'test-cup';
-        addDoc.mockClear();
         vi.spyOn(window, 'alert').mockImplementation(() => {});
-        return vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
-            throw new DOMException('Storage unavailable', 'SecurityError');
+        const original = localStorage.setItem.bind(localStorage);
+        return vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation((key, data) => {
+            if (key.startsWith('round_backup_')) throw new DOMException('Storage unavailable', 'QuotaExceededError');
+            original(key, data);
         });
     }
 
-    const competitionWrites = () => addDoc.mock.calls.filter(([ref]) => ref._path === 'comp_rounds');
+    const competitionWrites = () => writes('comp_rounds');
     const heading = () => document.querySelector('#locker-room-msg').textContent;
-    const warning = () => document.querySelector('#locker-room-err').textContent;
+    const warning = () => document.querySelector('#oc-save-feedback').textContent;
 
-    it('keeps one acknowledged competition result when the local backup fails and Save is tapped again', async () => {
+    it('withholds writes when the local backup fails and sends exactly once after recovery', async () => {
         const storage = denyBackup();
         await save();
-        expect(competitionWrites()).toHaveLength(1);
+        expect(staged).not.toHaveBeenCalled();
+        expect(warning()).toMatch(/Check device storage/);
         storage.mockRestore();
         await save();
+        await save();
         expect(competitionWrites()).toHaveLength(1);
+        expect(whsWrites()).toHaveLength(1);
         expect(window.alert).not.toHaveBeenCalled();
         expect(AppState.activeTab).toBe('oc-locker-room');
-        expect(heading()).toMatch(/saved to the cloud/i);
-        expect(warning()).toMatch(/local backup.*unavailable/i);
+        expect(heading()).toBe('Round Saved Successfully');
     });
 
-    it('keeps the offline result queued and waits for both acknowledgements before confirming cloud storage', async () => {
+    it('keeps one offline request after storage recovery and waits for both acknowledgements', async () => {
         const storage = denyBackup();
-        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
         const personal = Promise.withResolvers();
         const cup = Promise.withResolvers();
-        setDocBehaviour = () => personal.promise;
-        addDoc.mockReturnValueOnce(cup.promise);
+        setDocBehaviour = path => path.startsWith('comp_rounds/') ? cup.promise : personal.promise;
         await save();
+        expect(warning()).toMatch(/Check device storage/);
+        storage.mockRestore();
+        await save();
+        expect(staged).not.toHaveBeenCalled();
+        expect(heading()).toBe('Save not confirmed');
+        expect(AppState.activeTab).toBe('oc-locker-room');
+        online.mockReturnValue(true);
+        window.dispatchEvent(new Event('online'));
+        await settleUi();
+        expect(competitionWrites()).toHaveLength(1);
+        expect(heading()).toBe('Save pending');
+        personal.resolve();
+        await settleUi();
+        expect(heading()).toBe('Save pending');
+        cup.resolve();
+        await settleUi();
+        expect(heading()).toBe('Round Saved Successfully');
+    });
+
+    it('never claims a backup on failure, then reports a refused competition commit after recovery', async () => {
+        const storage = denyBackup();
+        setDocBehaviour = path => path.startsWith('comp_rounds/') ? Promise.reject(deny) : Promise.resolve();
+        await save();
+        expect(warning()).toMatch(/Check device storage/);
+        expect(warning()).not.toMatch(/still on this device/i);
+        expect(competitionWrites()).toHaveLength(0);
         storage.mockRestore();
         await save();
         expect(competitionWrites()).toHaveLength(1);
-        expect(AppState.activeTab).toBe('oc-locker-room');
-        expect(heading()).toMatch(/pending|waiting/i);
-        expect(warning()).toMatch(/local backup.*unavailable/i);
-        personal.resolve();
-        await settleUi();
-        expect(heading()).toMatch(/pending|waiting/i);
-        cup.resolve();
-        await settleUi();
-        expect(heading()).toMatch(/saved to the cloud/i);
-        expect(warning()).toMatch(/local backup.*unavailable/i);
-    });
-
-    it('reports a refused competition write without claiming a local backup', async () => {
-        denyBackup();
-        addDoc.mockRejectedValueOnce(new Error('permission-denied'));
-        await save();
-        expect(heading()).toMatch(/not saved to the cloud/i);
-        expect(warning()).toMatch(/competition card/i);
-        expect(warning()).toMatch(/local backup.*unavailable/i);
-        expect(warning()).not.toMatch(/still on this device/i);
+        expect(warning()).toMatch(/Save refused/);
+        expect(heading()).not.toMatch(/saved/i);
     });
 
     it('lets a group retry a preparation failure without resubmitting the first golfer’s result', async () => {
         startRound([self(), guest()]);
         AppState.currentLiveCompId = 'test-cup';
-        addDoc.mockClear();
         vi.spyOn(window, 'alert').mockImplementation(() => {});
         scoringUnavailableReason.mockReturnValueOnce(null).mockImplementationOnce(() => { throw new Error('Preparation failed'); });
         await save();
@@ -222,18 +211,21 @@ describe('F-5 a save that is REFUSED never reports success', () => {
     });
 
     it('keeps a late refusal on its own round when a newer round has saved', async () => {
-        const storage = denyBackup();
+        const first = roundId;
+        AppState.currentLiveCompId = 'test-cup';
         const cup = Promise.withResolvers();
-        addDoc.mockReturnValueOnce(cup.promise);
+        setDocBehaviour = path => path.startsWith('comp_rounds/') ? cup.promise : Promise.resolve();
         await save();
-        storage.mockRestore();
+        expect(competitionWrites()).toHaveLength(1);
         startRound([self()]);
         await save();
-        cup.reject(new Error('permission-denied'));
+        cup.reject(deny);
         await settleUi();
-        expect(heading()).toMatch(/successfully/i);
-        const backup = Object.keys(localStorage).find(key => key.startsWith('round_backup_'));
-        expect(JSON.parse(localStorage.getItem(backup)).synced).toBe(true);
+        expect(heading()).toBe('Round Saved Successfully');
+        const backups = Object.keys(localStorage).filter(key => key.startsWith('round_backup_'))
+            .map(key => JSON.parse(localStorage.getItem(key)));
+        expect(backups.find(x => x.roundId === first).synced).toBe(false);
+        expect(backups.find(x => x.roundId === roundId).synced).toBe(true);
     });
 
     it('says Saved Successfully when the write is accepted', async () => {
@@ -246,12 +238,12 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         setDocBehaviour = () => Promise.reject(Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }));
         await save();
         expect(document.getElementById('locker-room-msg').textContent).not.toMatch(/Saved Successfully/i);
-        expect(document.getElementById('locker-room-err').classList.contains('hidden')).toBe(false);
-        expect(document.getElementById('locker-room-err').textContent).toBeTruthy();
+        expect(document.getElementById('oc-finish-modal').classList.contains('hidden')).toBe(false);
+        expect(warning()).toMatch(/Save refused/);
     });
 
     it('marks the local backup unsynced when the write was refused', async () => {
-        setDocBehaviour = () => Promise.reject(new Error('permission-denied'));
+        setDocBehaviour = () => Promise.reject(deny);
         await save();
         const key = Object.keys(localStorage).find(k => k.startsWith('round_backup_'));
         expect(JSON.parse(localStorage.getItem(key)).synced).toBe(false);
@@ -275,6 +267,8 @@ describe('F-5 a group round does not write documents the rules will refuse', () 
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
         AppState.activeRoundId = null;
         roundDom();
+        mountSaveControls();
+        staged.mockImplementation((path, row) => setDocBehaviour(path, row));
         startRound([self(), partner()]);
         bindHoleNav();
         loadHole();
@@ -308,7 +302,7 @@ describe('F-5 a group round does not write documents the rules will refuse', () 
         startRound([self(), partner()]);
         await save();
         const paths = whsWrites().map(c => c[0]._path).sort();
-        expect(paths).toEqual([`whs_rounds/${roundId}_u1`, `whs_rounds/${roundId}_u2`].sort());
+        expect(paths).toEqual([`whs_rounds/${roundId}_u1`, `whs_rounds/${roundId}_u1_u2`].sort());
     });
 });
 
@@ -322,6 +316,8 @@ describe('F-5 a guest IS written, because they are a golfer you own', () => {
         vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
         AppState.activeRoundId = null;
         roundDom();
+        mountSaveControls();
+        staged.mockImplementation((path, row) => setDocBehaviour(path, row));
         startRound([self(), guest()]);
         bindHoleNav();
         loadHole();
@@ -332,7 +328,7 @@ describe('F-5 a guest IS written, because they are a golfer you own', () => {
         await save();
         const paths = whsWrites().map(c => c[0]._path).sort();
         expect(paths).toEqual([
-            `whs_rounds/${roundId}_guest_dad`,
+            `whs_rounds/${roundId}_u1_guest_dad`,
             `whs_rounds/${roundId}_u1`,
         ].sort());
     });
@@ -360,7 +356,6 @@ describe('F-5 a guest IS written, because they are a golfer you own', () => {
         // The distinction the whole design rests on. A guest has no account, so
         // the host writes their round. A registered player has one, so only they
         // may write their own record - their card is sent for them to sign.
-        proposeMock.mockClear();
         startRound([self(), partner(), guest()]);
         await save();
 
@@ -368,27 +363,27 @@ describe('F-5 a guest IS written, because they are a golfer you own', () => {
         expect(paths.some(p => p.endsWith('_guest_dad'))).toBe(true);
         expect(paths.some(p => p.endsWith('_u2'))).toBe(false);
 
-        expect(proposeMock).toHaveBeenCalledTimes(1);
-        const proposed = proposeMock.mock.calls[0][0];
+        expect(writes('pending_rounds')).toHaveLength(1);
+        const [path, proposed] = writes('pending_rounds')[0];
+        expect(path).toBe(`pending_rounds/${roundId}_u1_u2`);
+        expect(proposed.markerUid).toBe('u1');
         expect(proposed.playerUid).toBe('u2');
         expect(proposed.playerName).toBe('Bob');
 
         const note = document.getElementById('locker-room-note').textContent;
         expect(note).toContain('Bob');
-        expect(note).toMatch(/sent to them to approve/i);
+        expect(note).toMatch(/Cards sent for approval: Bob/);
     });
 
     it('nobody is proposed a card in a solo round', async () => {
-        proposeMock.mockClear();
         startRound([self()]);
         await save();
-        expect(proposeMock).not.toHaveBeenCalled();
+        expect(writes('pending_rounds')).toHaveLength(0);
     });
 
     it('a guest is never sent a card to approve - they have no account', async () => {
-        proposeMock.mockClear();
         startRound([self(), guest()]);
         await save();
-        expect(proposeMock).not.toHaveBeenCalled();
+        expect(writes('pending_rounds')).toHaveLength(0);
     });
 });
