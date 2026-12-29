@@ -230,6 +230,42 @@ describe('F-18 Abandon round works offline', () => {
         bindGlobalRoundActions();
     });
 
+    it.each(['waiting', 'refused'])('Abandon tells the truth about a %s card and keeps it on the phone', async state => {
+        const { waitingSave } = await import('../../src/persistence.js');
+        const { discardRound } = await import('../../src/modules/event-binders.js');
+        AppState.liveRoundGroups = AppState.liveRoundGroups.map(p => ({ ...p, scores: nineScores(4) }));
+        if (state === 'refused') {
+            vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+            staged.mockRejectedValue({ code: 'permission-denied' });
+        }
+        bindHoleNav();
+        document.getElementById('btn-oc-save-whs').click();
+        await settleUi();
+        const before = { ...localStorage };
+        window.confirm.mockReturnValueOnce(false);
+        await discardRound();
+        const message = window.confirm.mock.calls[0][0];
+        expect(message).toMatch(state === 'waiting' ? /not confirmed/i : /refused/i);
+        expect(message).toMatch(/kept on this phone/i);
+        expect(message).not.toMatch(/saved|sent|deleted/i);
+        expect({ ...localStorage }).toEqual(before);
+        expect(AppState.activeRoundId).toBe(roundId);
+        await discardRound();
+        expect(AppState.activeRoundId).toBeNull();
+        expect(waitingSave(roundId, 'u1')).toMatchObject({
+            refused: state === 'refused', snapshot: { liveRoundGroups: [{ scores: nineScores(4) }] }
+        });
+        expect(writeBatch).not.toHaveBeenCalled();
+    });
+
+    it('does not mistake a failed preparation backup for a confirmed save', async () => {
+        localStorage.setItem('round_backup_1', JSON.stringify({ roundId, synced: false }));
+        document.getElementById('btn-oc-exit').click();
+        await settleUi();
+        expect(window.confirm.mock.calls[0][0]).toMatch(/shots will be deleted/);
+        expect(AppState.activeRoundId).toBeNull();
+    });
+
     it('leaves the round immediately, without waiting for the server ack', async () => {
         document.getElementById('btn-oc-exit').click();
         await settleUi();

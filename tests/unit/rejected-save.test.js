@@ -129,6 +129,72 @@ describe('F-5 a save that is REFUSED never reports success', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
+    it.each(['foreground', 'background', 'switched'])('protects a %s refusal and never resends on connect', async mode => {
+        const { waitingSave, queuedSaves, forgetRoundInMemory } = await import('../../src/persistence.js');
+        const { auth } = await import('../../src/firebase-config.js');
+        const { resumeGroupSave } = await import('../../src/oncourse.js');
+        document.body.insertAdjacentHTML('beforeend', '<section id="oc-local-cards"></section>');
+        const request = Promise.withResolvers();
+        setDocBehaviour = () => request.promise;
+        const game = roundId;
+        await save();
+        expect(staged).toHaveBeenCalled();
+        if (mode !== 'foreground') forgetRoundInMemory();
+        try {
+            if (mode === 'switched') AppState.currentUser = auth.currentUser = { uid: 'blake' };
+            request.reject(deny);
+            await settleUi();
+            expect(queuedSaves('blake')).toEqual([]);
+            expect(waitingSave(game, 'u1')).toMatchObject({ refused: true, game, scorer: 'u1' });
+        } finally {
+            AppState.currentUser = auth.currentUser = { uid: 'u1' };
+        }
+        staged.mockClear();
+        forgetRoundInMemory();
+        resumeGroupSave(true);
+        window.dispatchEvent(new Event('online'));
+        await settleUi();
+        expect(staged).not.toHaveBeenCalled();
+        expect(document.querySelector('#oc-local-cards').textContent).toMatch(/Save refused.*Edit card/);
+    });
+
+    it('keeps the latest scores on a second refusal, then clears protection on confirmation', async () => {
+        const { waitingSave } = await import('../../src/persistence.js');
+        setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        const first = waitingSave(roundId, 'u1');
+        AppState.liveRoundGroups = [{ ...self(), scores: nineScores(5) }];
+        await save();
+        const next = waitingSave(roundId, 'u1');
+        expect(next).toMatchObject({ refused: true, snapshot: { liveRoundGroups: AppState.liveRoundGroups } });
+        expect(next.attempt).not.toBe(first.attempt);
+        setDocBehaviour = () => Promise.resolve();
+        staged.mockClear();
+        await save();
+        expect(whsWrites()).toHaveLength(1);
+        expect(waitingSave(roundId, 'u1')).toBeNull();
+        expect(heading()).toBe('Round Saved Successfully');
+    });
+
+    it('withholds every write with all storage full, then saves the latest edit exactly once', async () => {
+        AppState.currentLiveCompId = 'test-cup';
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+        const full = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        });
+        AppState.liveRoundGroups = [{ ...self(), scores: nineScores(6) }];
+        await save();
+        expect(staged).not.toHaveBeenCalled();
+        expect(warning()).toMatch(/Check device storage/);
+        expect(heading()).not.toMatch(/saved|kept|refused/i);
+        full.mockRestore();
+        await save();
+        await save();
+        expect(whsWrites().map(([, row]) => row.totalGross)).toEqual([54]);
+        expect(competitionWrites()).toHaveLength(1);
+        expect(heading()).toBe('Round Saved Successfully');
+    });
+
     function denyBackup() {
         AppState.currentLiveCompId = 'test-cup';
         vi.spyOn(window, 'alert').mockImplementation(() => {});

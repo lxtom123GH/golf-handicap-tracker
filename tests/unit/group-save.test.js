@@ -87,3 +87,29 @@ it('keeps a repeated conflict pending without an endless loop', async () => {
     expect(getDocFromServer).toHaveBeenCalledTimes(2);
     expect(tx.set).not.toHaveBeenCalled();
 });
+
+describe('readable competition entries', () => {
+    it.each([
+        ['owner', 'alex', [], false, [true, true]],
+        ['admin', 'organiser', [], true, [true, true]],
+        ['public outsider', 'organiser', ['sam'], false, [true, false]],
+        ['invited with owner', 'sam', ['alex'], false, [true, true]],
+        ['invited with outsider', 'organiser', ['alex'], false, [true, false]],
+        ['invited together', 'organiser', ['alex', 'sam'], false, [true, true]]
+    ])('%s writes exactly the permitted rows', async (_, ownerId, invitedUIDs, isAdmin, expected) => {
+        const docs = { 'competitions/cup': { ownerId, invitedUIDs }, 'users/alex': { isAdmin } };
+        tx.get.mockImplementation(async path => ({ data: () => docs[path] }));
+        const result = await commitGroup(request);
+        expect(result.state).toBe('saved');
+        expect(result.data.included.map(p => Boolean(p.entry))).toEqual(expected);
+        expect(tx.set.mock.calls.filter(([path]) => path.startsWith('comp_rounds/')).map(([, row]) => row.uid))
+            .toEqual(['alex', 'sam'].filter((_, i) => expected[i]));
+    });
+
+    it('leaves the group pending if the admin read is lost', async () => {
+        tx.get.mockResolvedValueOnce({ data: () => ({ ownerId: 'org', invitedUIDs: [] }) })
+            .mockRejectedValueOnce({ code: 'unavailable' });
+        expect(await commitGroup(request)).toEqual({ state: 'pending' });
+        expect(tx.set).not.toHaveBeenCalled();
+    });
+});
