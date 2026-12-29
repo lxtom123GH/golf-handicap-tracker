@@ -272,7 +272,7 @@ export async function initializeAppRouting() {
  * @param {string} uid - The authenticated, approved user's uid.
  */
 export function presentRestoredRound(uid) {
-    if (!AppState.activeRoundId) return;
+    if (!AppState.activeRoundId) return resumeGroupSave();
 
     const { activeRoundId, liveRoundGroups } = AppState;
     if (restoreDecision({ activeRoundId, roundOwnerUid, liveRoundGroups }, uid) !== 'present') {
@@ -306,7 +306,7 @@ export function presentRestoredRound(uid) {
 
     // Global override for AI Coach redirects
     window.isRestoringRound = true;
-    resumeGroupSave();
+    resumeGroupSave(true);
 }
 
 // F-13 belt and braces: a phone that backgrounds or kills the tab fires

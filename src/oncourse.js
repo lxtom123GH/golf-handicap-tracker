@@ -30,7 +30,7 @@ import { initBigNumbersView, updateBigNumbersView, closeBigNumbersView } from '.
 import { updateLiveLeaderboard, renderBbbChips, renderDetailedReview, renderBagButtons, renderHoleJumper } from './modules/card-render.js';
 import { startNewShotInput, loadExistingShotData, syncShotWizardUI, setWizardActive, saveShotData, deleteShotData, showToast, refreshTrackButtonLabel, quickLogWanted, quickLogReady } from './modules/score-input.js';
 import { bindAddPlayer, bindCompQuickAdd, bindSetupToggles, bindCourseSelect, bindStartRound, bindGlobalRoundActions, bindOcSubNav, bindShotWizard, discardRound } from './modules/event-binders.js';
-import { waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
+import { queuedSaves, waitingSave, prepareSend, settleSend, hasRoundBackup, markRoundSaved } from './persistence.js';
 import { isGuestId } from './guests.js';
 import { fr } from './diagnostics/recorder.js';
 import { commitGroup } from './group-save.js';
@@ -208,6 +208,7 @@ export function endRoundCleanup() {
     // app goes blank after "Back to Home").
     AppState.activeTab = 'tab-oncourse';
 
+    lockerAttempt = lockerGame = null;
     AppState.liveRoundGroups = [];
     // S5: the bias and its samples are per-round by definition — a new round
     // starts from zero evidence.
@@ -238,6 +239,7 @@ export function endRoundCleanup() {
 
     // Owner 2026-10-05 (quick start): the setup screen is fresh again — the
     // Play again card, remembered defaults and GPS pick refresh on this.
+    renderLocalCards();
     document.dispatchEvent(new CustomEvent('oc-setup-reset'));
 }
 
@@ -305,7 +307,7 @@ let _savedRoundId = null;
  */
 export function roundAlreadySaved(roundId) {
     if (!roundId) return false;
-    return _savedRoundId === roundId || hasRoundBackup(roundId);
+    return _savedRoundId === roundId || lockerGame === roundId || hasRoundBackup(roundId);
 }
 /**
  * Owner 2026-10-06: GIR is worked out (on the green with two putts to
@@ -2031,7 +2033,7 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
     const detail = document.getElementById('locker-room-note');
     detail.textContent = notes.filter(Boolean).join(' ');
     detail.classList.toggle('hidden', !detail.textContent);
-    document.getElementById('btn-post-home').disabled = !confirmed;
+    document.getElementById('btn-post-home').disabled = false;
     for (const id of ['btn-post-audio', 'btn-post-analyze']) {
         document.getElementById(id).disabled = !self;
     }
@@ -2039,21 +2041,124 @@ function sendStatus(heading, notes, confirmed = false, self = false) {
     chips.classList.toggle('hidden', !self || !chips.childElementCount);
     const retry = document.getElementById('btn-post-retry');
     retry.classList.toggle('hidden', confirmed);
-    retry.onclick = resumeGroupSave;
+    retry.disabled = sending.has(lockerAttempt);
+    retry.onclick = () => resumeGroupSave();
 }
 
-let sending = false;
+const sending = new Set();
+let lockerAttempt = null;
+let lockerGame = null;
 
-export function resumeGroupSave() {
-    if (sending || !AppState.activeRoundId) return;
-    const intent = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
-    if (!intent) return;
-    if (AppState.activeTab !== 'oc-locker-room') openFinishModal();
-    document.getElementById('oc-finish-holes').value = String(intent.holes);
-    void saveRoundToDatabase();
+// Only a freshly restored active game may open the locker. Older games
+// finish in the background without changing tabs or touching live scoring.
+export function resumeGroupSave(restored = false) {
+    const scorer = AppState.currentUser?.uid;
+    if (!scorer || auth.currentUser?.uid !== scorer) return;
+    for (const item of queuedSaves(scorer)) {
+        if (restored && item.game === AppState.activeRoundId) {
+            openFinishModal();
+            showLockerRoom();
+            lockerAttempt = item.attempt;
+            lockerGame = item.game;
+        }
+        void deliver(item);
+    }
+    renderLocalCards();
 }
 
-window.addEventListener('online', resumeGroupSave);
+window.addEventListener('online', () => resumeGroupSave());
+
+function renderLocalCards() {
+    const list = document.getElementById('oc-local-cards');
+    if (!list) return;
+    list.replaceChildren();
+    for (const item of queuedSaves(AppState.currentUser?.uid)) {
+        const row = document.createElement('p');
+        row.textContent = 'Save not confirmed. ' + item.snapshot.currentRoundCourseName + ' · '
+            + item.snapshot.currentRoundDate + ' · ' + item.rows.map(r => r.name).join(', ') + ' ';
+        const retry = document.createElement('button');
+        retry.textContent = 'Check and retry save';
+        retry.onclick = () => void deliver(item);
+        retry.disabled = sending.has(item.attempt);
+        row.append(retry);
+        list.append(row);
+    }
+}
+
+async function deliver(item) {
+    const { game, scorer, attempt, rows, snapshot, holes } = item;
+    if (sending.has(attempt) || waitingSave(game, scorer)?.attempt !== attempt) return;
+    const foreground = () => lockerAttempt === attempt && AppState.activeRoundId === game
+        && AppState.activeTab === 'oc-locker-room';
+    const drafts = snapshot.liveRoundGroups.filter(p => !rows.some(r => r.round.uid === p.uid));
+    const draftNote = describeDrafts(drafts);
+    const partners = rows.filter(r => r.proposal).map(r => r.name);
+    const pending = partners.length && 'Cards pending: ' + partners.join(', ') + '.';
+    sending.add(attempt);
+    renderLocalCards();
+    if (foreground()) sendStatus('Save pending', [pending, draftNote]);
+    let timer;
+    const unknown = { state: 'pending' };
+    const result = navigator.onLine ? await Promise.race([
+        commitGroup(item).catch(() => unknown),
+        new Promise(resolve => { timer = setTimeout(() => resolve(unknown), 8000); })
+    ]) : unknown;
+    clearTimeout(timer);
+    sending.delete(attempt);
+    if (AppState.currentUser?.uid !== scorer || auth.currentUser?.uid !== scorer) return;
+    if (result.state === 'pending') {
+        if (foreground()) sendStatus('Save not confirmed', [
+            'Card kept on this phone. Reconnect or check again.', pending, draftNote]);
+        renderLocalCards();
+        return;
+    }
+    const saved = result.state === 'saved';
+    if (saved || foreground()) settleSend(item, saved, saved && !result.different && !drafts.length);
+    renderLocalCards();
+    if (!foreground()) return;
+    if (!saved) {
+        lockerAttempt = lockerGame = null;
+        document.getElementById('oc-locker-room').classList.add('hidden');
+        document.getElementById('tab-oncourse').classList.remove('hidden');
+        document.querySelector('.tabs-container').classList.remove('hidden');
+        document.body.classList.add('round-active');
+        for (const id of ['oncourse-hub', 'oc-exit-bar', 'oc-sub-nav']) {
+            document.getElementById(id).classList.remove('hidden');
+        }
+        AppState.activeTab = 'tab-oncourse';
+        openFinishModal();
+        const select = document.getElementById('oc-finish-holes');
+        select.value = String(holes);
+        select.onchange();
+        const feedback = document.getElementById('oc-save-feedback');
+        feedback.textContent = 'Save refused for this attempt. Edit the card or try again.';
+        feedback.scrollIntoView?.({ block: 'center' });
+        return;
+    }
+
+    _savedRoundId = game;
+    markRoundSaved(game);
+    const included = result.data.included;
+    const self = included.some(p => p.uid === scorer) && !result.different;
+    const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
+    const skipped = included.filter(p => result.data.compId && !p.entry);
+    const heading = result.different ? 'Different scores already saved'
+        : result.earlier ? 'Round was saved earlier' : 'Round Saved Successfully';
+    sendStatus(heading, [
+        result.different && 'This copy did not replace the saved scores.',
+        'Included: ' + included.map(p => p.name).join(', ') + '.',
+        result.earlier ? 'This receipt shows the original save. Later changes are not shown.'
+            : sent.length && 'Cards sent for approval: ' + sent.map(p => p.name).join(', ') + '.',
+        skipped.length && 'No competition entry: ' + skipped.map(p => p.name).join(', ') + '.',
+        draftNote, self && rows.find(r => r.round.uid === scorer)?.round.notCountingReason
+    ], true, self);
+}
+
+function describeDrafts(drafts) {
+    return drafts.length
+        ? 'Draft on this phone only, excluded from scoring and competition: ' + drafts.map(p => p.name || p.uid).join(', ') + '.'
+        : '';
+}
 
 /**
  * Par for the holes actually played.
@@ -2101,7 +2206,7 @@ export function parForHolesPlayed(teePar, holesPlayed, played = null) {
 async function saveRoundToDatabase() {
     const game = AppState.activeRoundId;
     const scorer = auth.currentUser?.uid;
-    if (sending || !game || !scorer || scorer !== AppState.currentUser?.uid || _savedRoundId === game) return;
+    if (lockerGame === game || !game || !scorer || scorer !== AppState.currentUser?.uid || _savedRoundId === game) return;
     const holesPlayedEl = document.getElementById('oc-finish-holes');
     const holesPlayedStr = holesPlayedEl ? holesPlayedEl.value : "9";
     const holesPlayed = parseInt(holesPlayedStr, 10) || 18;
@@ -2132,7 +2237,6 @@ async function saveRoundToDatabase() {
 
     // The tee's real stroke index, or null. Never the hole number (F-9).
     const strokeIndex = getStrokeIndex(teeData, holesPlayed);
-    let scoringNote = null;
     // Simplify C20 (review P1): nine holes saved off an 18-hole tee would pair
     // a nine-hole AGS with the 18-hole Course Rating and Slope (there is no
     // nine-hole rating for that tee), so the differential comes out far too
@@ -2162,7 +2266,6 @@ async function saveRoundToDatabase() {
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
             const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
                 || tooFewForEighteenReason(pHoles, played.length);
-            if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
             // The route can wrap at a late start, but score keys remain the
             // course-hole numbers used by this tee's par and stroke-index rows.
@@ -2314,9 +2417,6 @@ async function saveRoundToDatabase() {
         return;
     }
 
-    const draftNote = drafts.length
-        ? 'Draft on this phone only, excluded from scoring and competition: ' + drafts.map(p => p.name || p.uid).join(', ') + '.'
-        : '';
     let intent;
     const feedback = document.getElementById('oc-save-feedback');
     try {
@@ -2326,54 +2426,14 @@ async function saveRoundToDatabase() {
         return;
     }
     if (!rows.length) {
-        feedback.textContent = draftNote;
+        feedback.textContent = describeDrafts(drafts);
         return;
     }
 
-    sending = true;
+    lockerAttempt = intent.attempt;
+    lockerGame = game;
     showLockerRoom();
-    const partners = rows.filter(r => r.proposal).map(r => r.name);
-    sendStatus('Save pending', [partners.length && 'Cards pending: ' + partners.join(', ') + '.', draftNote]);
-    const result = navigator.onLine
-        ? await commitGroup({ game, scorer, attempt: intent.attempt, rows })
-        : { state: 'pending' };
-    sending = false;
-    if (AppState.activeRoundId !== game || AppState.currentUser?.uid !== scorer) return;
-    if (result.state === 'pending') {
-        sendStatus('Save not confirmed', ['Card kept on this phone. Reconnect or check again.',
-            partners.length && 'Cards pending: ' + partners.join(', ') + '.', draftNote]);
-        return;
-    }
-    settleSend(intent, result.state === 'saved', result.state === 'saved' && !result.different && !drafts.length);
-    if (result.state === 'refused') {
-        document.getElementById('oc-locker-room').classList.add('hidden');
-        document.getElementById('tab-oncourse').classList.remove('hidden');
-        document.querySelector('.tabs-container').classList.remove('hidden');
-        document.body.classList.add('round-active');
-        for (const id of ['oncourse-hub', 'oc-exit-bar', 'oc-sub-nav']) {
-            document.getElementById(id).classList.remove('hidden');
-        }
-        AppState.activeTab = 'tab-oncourse';
-        openFinishModal();
-        holesPlayedEl.value = String(holesPlayed);
-        feedback.textContent = 'Save refused. No results recorded. Edit the card or try again.';
-        feedback.scrollIntoView({ block: 'center' });
-        return;
-    }
-
-    _savedRoundId = game;
-    markRoundSaved(game);
-    const included = result.data.included;
-    const self = included.some(p => p.uid === scorer) && !result.different;
-    const sent = included.filter(p => p.destination.startsWith('pending_rounds/'));
-    const skipped = included.filter(p => result.data.compId && !p.entry);
-    sendStatus(result.different ? 'Different scores already saved' : 'Round Saved Successfully', [
-        result.different && 'This copy did not replace the saved scores.',
-        'Included: ' + included.map(p => p.name).join(', ') + '.',
-        sent.length && 'Cards sent for approval: ' + sent.map(p => p.name).join(', ') + '.',
-        skipped.length && 'No competition entry: ' + skipped.map(p => p.name).join(', ') + '.',
-        draftNote, self && scoringNote
-    ], true, self);
+    await deliver(intent);
 }
 
 function showLockerRoom() {
