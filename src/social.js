@@ -5,7 +5,7 @@ import { db } from './firebase-config.js';
 import { AppState, normalizeUserDoc } from './state.js';
 import { escapeHtml } from './escape.js';
 import {
-    collection, doc, setDoc, deleteDoc, getDocs,
+    collection, doc, setDoc, deleteDoc, getDocs, writeBatch,
     query, where, orderBy, limit, getDoc, startAfter
 } from "firebase/firestore";
 
@@ -166,46 +166,132 @@ async function loadFollowRequests() {
     }
 }
 
-export async function unfollowPlayer(targetUid) {
+// Only Firestore's outstanding writes survive a change of account.
+const pendingUnfollows = new Map();
+let followingSession = null;
+
+window.addEventListener('stateChange', ({ detail: { property, oldValue, newValue } }) => {
+    if (property !== 'currentUser' || oldValue?.uid === newValue?.uid) return;
+    followingSession = null;
+    document.getElementById('feed-following-list')?.replaceChildren();
+});
+
+export async function unfollowPlayer(targetUid, row = {}) {
     const myUid = AppState.currentUser.uid;
-    // F-20: revoke the consent record first — the follower is allowed to, and
-    // onFollowerWritten removes the following edge in response, so the two
-    // halves cannot drift apart. Deleting the edge here as well keeps the UI
-    // honest immediately rather than waiting on the trigger.
-    try {
-        await deleteDoc(doc(db, 'users', targetUid, 'followers', myUid));
-    } catch (err) {
-        console.error('[Social] Failed to revoke follow consent:', err);
-    }
-    await deleteDoc(doc(db, 'users', myUid, 'following', targetUid));
+    const key = `${myUid}/${targetUid}`;
+    if (pendingUnfollows.has(key)) return pendingUnfollows.get(key);
+    const session = getFollowingSession(myUid);
+    const { name, sequence } = row;
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', targetUid, 'followers', myUid));
+    batch.delete(doc(db, 'users', myUid, 'following', targetUid));
+    // Clear pending before rendering the retry, once per shared commit.
+    const commit = batch.commit()
+        .finally(() => pendingUnfollows.delete(key))
+        .catch(err => {
+            if (session === followingSession) {
+                session.failed.add(targetUid);
+                restoreAction(session, targetUid, name);
+                if (sequence !== session.sequence) loadFollowing();
+            }
+            throw err;
+        });
+    pendingUnfollows.set(key, commit);
+    session.failed.delete(targetUid);
+    await commit;
+    if (session !== followingSession) return;
     loadFollowing();
     loadFeed();
 }
 
+function getFollowingSession(uid) {
+    if (followingSession) return followingSession;
+    const session = { uid, sequence: 0, failed: new Set() };
+    // A returning owner can see a local delete. Recheck it once, with a
+    // fresh action on rollback even if the query fails.
+    for (const [key, commit] of pendingUnfollows) {
+        const [owner, target] = key.split('/');
+        if (owner !== uid) continue;
+        const refresh = rolledBack => {
+            if (session !== followingSession) return;
+            if (rolledBack) restoreAction(session, target);
+            loadFollowing();
+        };
+        commit.then(() => refresh(false), () => refresh(true));
+    }
+    followingSession = session;
+    return session;
+}
+
+function renderUnfollowButton(button, session, uid) {
+    button.disabled = pendingUnfollows.has(`${session.uid}/${uid}`);
+    button.textContent = session.failed.has(uid) ? 'Unfollow failed — retry' : 'Unfollow';
+}
+
+function restoreAction(session, uid, name = uid) {
+    const list = document.getElementById('feed-following-list');
+    if (!list) return;
+    const buttons = [...list.querySelectorAll('.unfollow-btn')];
+    const live = buttons.find(b => b.dataset.uid === uid);
+    if (live) return renderUnfollowButton(live, session, uid);
+    const row = followingRow(session, uid, name);
+    if (buttons.length) list.append(row);
+    else list.replaceChildren(row); // Replace the empty-list message.
+}
+
+function followingRow(session, uid, name) {
+    const { sequence } = session;
+    const li = document.createElement('li');
+    li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;';
+    li.innerHTML = `<span>${escapeHtml(name)}</span><button data-uid="${escapeHtml(uid)}" class="btn btn-secondary btn-sm unfollow-btn" style="width:auto;margin:0;font-size:0.78rem;"></button>`;
+    const button = li.querySelector('.unfollow-btn');
+    renderUnfollowButton(button, session, uid);
+    button.addEventListener('click', async () => {
+        if (session !== followingSession || !button.isConnected || button.disabled) return;
+        button.disabled = true;
+        button.textContent = 'Unfollow';
+        try {
+            await unfollowPlayer(uid, { name, sequence });
+        } catch (err) {
+            console.error('[Social] Unfollow failed:', err);
+        }
+    });
+    return li;
+}
+
 async function loadFollowing() {
+    const list = document.getElementById('feed-following-list');
+    const uid = AppState.currentUser?.uid;
+    if (!list || !uid) return;
+    const session = getFollowingSession(uid);
+    const sequence = ++session.sequence;
+    const current = () => session === followingSession && sequence === session.sequence;
     try {
-        const listEl = document.getElementById('feed-following-list');
-        if (!listEl) return;
-        const myUid = AppState.currentUser?.uid;
-        if (!myUid) return;
-        const snap = await getDocs(collection(db, 'users', myUid, 'following'));
-        if (listEl) listEl.innerHTML = '';
-
-        if (snap.empty) {
-            if (listEl) listEl.innerHTML = '<li style="color:var(--text-muted);">Not following anyone yet.</li>';
-            return;
+        const snap = await getDocs(collection(db, 'users', uid, 'following'));
+        const players = [];
+        for (const { id } of snap.docs) {
+            if (!current()) return;
+            let name = id;
+            try {
+                const profile = await getDoc(doc(db, 'profiles', id)); // BL-DD-05: public projection
+                if (profile.exists()) name = profile.data().displayName || id;
+            } catch (err) {
+                console.error('[Social] Failed to load following profile:', err);
+            }
+            players.push({ id, name });
         }
 
-        for (const d of snap.docs) {
-            const uid = d.id;
-            const userSnap = await getDoc(doc(db, 'profiles', uid)); // BL-DD-05: public projection
-            const name = userSnap.exists() ? (userSnap.data().displayName || uid) : uid;
-            const li = document.createElement('li');
-            li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;';
-            li.innerHTML = `<span>${escapeHtml(name)}</span><button data-uid="${escapeHtml(uid)}" class="btn btn-secondary btn-sm unfollow-btn" style="width:auto;margin:0;font-size:0.78rem;">Unfollow</button>`;
-            li.querySelector('.unfollow-btn').addEventListener('click', (e) => unfollowPlayer(e.target.dataset.uid));
-            if (listEl) listEl.appendChild(li);
+        // Read button state only after all profiles settle. A click can
+        // change it while the previous complete list is still usable.
+        if (!current()) return;
+        const rows = players.map(({ id, name }) => followingRow(session, id, name));
+        if (!rows.length) {
+            const empty = document.createElement('li');
+            empty.style.color = 'var(--text-muted)';
+            empty.textContent = 'Not following anyone yet.';
+            rows.push(empty);
         }
+        list.replaceChildren(...rows);
     } catch (err) {
         console.error("[Social] Failed to load following:", err);
     }
