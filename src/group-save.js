@@ -21,7 +21,7 @@ async function scoreFingerprint(rows) {
     return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
 }
 
-export async function commitGroup({ game, scorer, attempt, rows }) {
+export async function commitGroup({ game, scorer, attempt, rows, snapshot }) {
     if (mainDb.app.options.projectId !== EMULATOR_PROJECT_ID || auth.currentUser?.uid !== scorer) {
         return { state: 'pending' };
     }
@@ -30,13 +30,25 @@ export async function commitGroup({ game, scorer, attempt, rows }) {
         connectFirestoreEmulator(client, '127.0.0.1', Number(import.meta.env.VITE_EMU_FS_PORT || 8080));
         db = client;
     }
-    const receipt = doc(db, 'users', scorer, 'prefs', 'save_' + game);
+    const main = doc(db, 'users', scorer, 'prefs', 'save_' + game);
+    const uid = snapshot?.draftUid;
+    if (uid && (rows.length !== 1 || rows[0].round.uid !== uid)) return { state: 'pending' };
+    // The first completed card(s) own the original receipt forever. Only
+    // a reopened, previously omitted player may use a separate receipt.
+    async function lookup(read) {
+        const first = await read(main);
+        if (!uid || !first.exists() || first.data().included.some(p => p.uid === uid)) {
+            return { receipt: main, existing: first };
+        }
+        const receipt = doc(db, 'users', scorer, 'prefs', 'save_' + game + '_draft_' + uid);
+        return { receipt, existing: await read(receipt) };
+    }
     let fingerprint;
     const saved = (data, earlier) => ({ state: 'saved', data, earlier, different: data.fingerprint !== fingerprint });
     try {
         fingerprint = await scoreFingerprint(rows);
         const result = await runTransaction(db, async tx => {
-            const existing = await tx.get(receipt);
+            const { receipt, existing } = await lookup(ref => tx.get(ref));
             if (existing.exists()) return saved(existing.data(), true);
 
             const compId = rows[0].competition?.compId;
@@ -75,7 +87,7 @@ export async function commitGroup({ game, scorer, attempt, rows }) {
     } catch (error) {
         // Even permission-denied can mean the OTHER copy already succeeded.
         try {
-            const fresh = await getDocFromServer(receipt);
+            const { existing: fresh } = await lookup(getDocFromServer);
             if (fresh.exists()) return saved(fresh.data(), true);
             if (error.code === 'permission-denied') return { state: 'refused' };
         } catch { /* no authoritative answer */ }

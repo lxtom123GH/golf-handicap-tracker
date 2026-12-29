@@ -54,3 +54,17 @@ it('identifies an earlier receipt after an uncertain reply without rewriting res
     expect(await commitGroup(request)).toMatchObject({ state: 'saved', earlier: true });
     expect(tx.set).not.toHaveBeenCalled();
 });
+
+it('commits only the missing draft and never rewrites the original receipt or signs twice', async () => {
+    const main = { included: [{ uid: 'alex' }] };
+    const docs = new Map([['users/alex/prefs/save_round_42', main]]);
+    tx.get.mockReset().mockImplementation(async key => ({ exists: () => docs.has(key), data: () => docs.get(key) }));
+    tx.set.mockImplementation((key, data) => docs.set(key, data));
+    const finished = { ...request, rows: request.rows.slice(1), snapshot: { draftUid: 'sam' } };
+    expect(await commitGroup(finished)).toMatchObject({ state: 'saved', earlier: false });
+    expect(await commitGroup(finished)).toMatchObject({ state: 'saved', earlier: true });
+    expect(tx.set.mock.calls.map(([path]) => path)).toEqual([
+        'pending_rounds/round_42_alex_sam', 'users/alex/prefs/save_round_42_draft_sam'
+    ]);
+    expect(docs.get('users/alex/prefs/save_round_42')).toBe(main);
+});
