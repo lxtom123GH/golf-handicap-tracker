@@ -402,6 +402,10 @@ export function loadHole() {
             notice.classList.toggle('hidden', !blockedReason);
         }
 
+        const previous = waitingSave(AppState.activeRoundId, AppState.currentUser?.uid);
+        // Old group denials did not identify an individual.
+        const refused = previous?.refused && (previous.individual || previous.rows.length === 1)
+            ? previous.rows : [];
         // MAP MULTIPLE PLAYERS INTO SCORING GRID
         AppState.liveRoundGroups.forEach((p, index) => {
             const pDiv = document.createElement('div');
@@ -442,8 +446,11 @@ export function loadHole() {
             // pressed. Shown on the card in Play mode (.oc-card-gir).
             const holePar = AppState.currentCoursePars[AppState.currentHole - 1] || 4;
             const girNow = derivedGir({ par: holePar, gross: holeScore, putts: p.simpleStats?.[AppState.currentHole]?.putts });
+            const denied = refused.some(row => row.round.uid === p.uid);
+            const label = (denied ? 'Refused: ' : '') + (p.name || p.playerName || p.uid);
+            if (isPrimary && (!self || denied)) pDiv.classList.add('show-card-owner');
             nameRow.innerHTML = `
-            <span class="oc-card-name">${escapeHtml(p.name)}</span>
+            <span class="oc-card-name" id="oc-card-owner-${index}">${escapeHtml(label)}</span>
             <span class="oc-card-total">Gross: <span class="oc-card-num">${escapeHtml(totalSoFar + holeScore)}</span>${siList ? ` · Pts: <span class="oc-card-num">${ptsSoFar}</span>` : ''}</span>
             <span class="oc-card-gir">${girNow === true ? 'GIR ✓' : (girNow === false ? 'no GIR' : '')}</span>
             ${isPrimary && blockedReason ? `<span class="oc-card-grossonly" title="${escapeHtml(blockedReason)}">Gross only</span>` : ''}
@@ -458,9 +465,9 @@ export function loadHole() {
             controlRow.innerHTML = `
             <div class="oc-score-label">Strokes</div>
             <div class="oc-score-btns">
-                <button class="btn-grid-minus" aria-label="Decrease Score">−</button>
+                <button class="btn-grid-minus" aria-label="Decrease Score" aria-describedby="oc-card-owner-${index}">−</button>
                 <span class="oc-score-value">${escapeHtml(holeScore)}</span>
-                <button class="btn-grid-plus" aria-label="Increase Score">+</button>
+                <button class="btn-grid-plus" aria-label="Increase Score" aria-describedby="oc-card-owner-${index}">+</button>
             </div>
         `;
 
@@ -2272,8 +2279,8 @@ async function deliver(item) {
         if (!foreground()) return;
         if (result.included?.length && loadRoundState(scorer, game)) {
             saveRoundState();
-            loadHole();
         }
+        loadHole();
         lockerAttempt = lockerGame = null;
         document.getElementById('oc-locker-room').classList.add('hidden');
         document.getElementById('tab-oncourse').classList.remove('hidden');

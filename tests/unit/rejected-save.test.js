@@ -237,6 +237,37 @@ describe('F-5 a save that is REFUSED never reports success', () => {
         expect(document.querySelector('#oc-local-cards details').textContent).toMatch(/Alex.*Hole 9: 4/);
     });
 
+    it.each(['partner refusal', 'partner draft', 'own refusal'])('identifies a restored %s before Finish', async kind => {
+        const { forgetRoundInMemory, loadRoundState, localDrafts, useLocalCard } = await import('../../src/persistence.js');
+        const draft = kind.endsWith('draft');
+        const player = kind.startsWith('own') ? self() : partner();
+        startRound([draft ? { ...player, scores: { 1: 5 } } : player]);
+        if (!draft) setDocBehaviour = () => Promise.reject(deny);
+        await save();
+        forgetRoundInMemory();
+        if (draft) await useLocalCard(localDrafts('u1')[0]);
+        else expect(loadRoundState('u1')).toBe(true);
+        const style = document.createElement('style');
+        style.textContent = (await import('node:fs')).readFileSync('src/style.css', 'utf8');
+        document.body.append(style);
+        document.body.classList.add('play-mode', 'round-active');
+        try {
+            loadHole();
+            const name = document.querySelector('.is-primary .oc-card-name');
+            expect(getComputedStyle(name).display).not.toBe('none');
+            expect(getComputedStyle(name).position).toBe('absolute');
+            expect(name.textContent).toBe(draft ? 'Bob' : 'Refused: ' + player.name);
+            document.body.classList.add('play-sheet-open');
+            for (const button of document.querySelectorAll('.is-primary .oc-score-btns button')) {
+                expect(document.getElementById(button.getAttribute('aria-describedby'))).toBe(name);
+            }
+        } finally {
+            document.body.classList.remove('play-mode', 'play-sheet-open', 'round-active');
+            style.remove();
+            forgetRoundInMemory();
+        }
+    });
+
     it('records refusal before optional permission reads finish', async () => {
         const { waitingSave } = await import('../../src/persistence.js');
         const { getDoc } = await import('firebase/firestore/lite');

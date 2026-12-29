@@ -2458,7 +2458,7 @@ body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary
 }
 
 body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary .oc-score-label,
-body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary .oc-card-name,
+body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary:not(.show-card-owner) .oc-card-name,
 body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary .mini-gir {
     display: none;
 }
@@ -2489,6 +2489,25 @@ body.play-mode.round-active:not(.play-sheet-open) .compact-score-card.is-primary
     font-size: 1.9rem;
     line-height: 1.15;
     color: #fff;
+}
+
+/* Keep the map label outside the layout of the fixed score buttons. */
+body.play-mode.round-active:not(.play-sheet-open) .show-card-owner .oc-card-head {
+    position: relative;
+}
+
+body.play-mode.round-active:not(.play-sheet-open) .show-card-owner .oc-card-name {
+    position: absolute;
+    right: calc(100% + 8px);
+    bottom: 0;
+    width: max-content;
+    max-width: 50vw;
+    overflow-wrap: anywhere;
+    padding: 5px 8px;
+    border-radius: 8px;
+    color: white;
+    background: #172334;
+    pointer-events: none;
 }
 
 /* Gross · GIR under the score, as one small glass label. */
