@@ -40,9 +40,9 @@ const keperra = JSON.parse(readFileSync(resolve('public/courses/keperra.json'), 
 // come from the app's data; this checks its mapping and displayed rounding.
 const TEE_TO_CENTRE = { 19: 243, 20: 341, 21: 268, 22: 325, 23: 383, 24: 331, 25: 126, 26: 241, 27: 155 };
 const PARS = [4, 4, 4, 4, 5, 4, 3, 4, 3];
-const SI = [8, 3, 6, 1, 4, 2, 7, 9, 5];
-// Blob on physical 19, net par on SI 1 (physical 22): moving the extra
-// handicap stroke between them changes the total, unlike uniform bogeys.
+const SI = [7, 1, 5, 2, 4, 3, 8, 9, 6];
+// DH 10 gives physical 20 a net birdie and 22 a net bogey. The blob on
+// 19 still earns zero. Points move from 0 2 2 2 2 2 2 2 2 to 0 3 2 1 2 2 2 2 2.
 const SCORES = [11, 5, 5, 6, 6, 5, 4, 5, 4];
 
 function metres(aLat, aLon, bLat, bLon) {

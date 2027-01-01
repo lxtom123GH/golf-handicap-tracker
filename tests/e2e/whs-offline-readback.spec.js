@@ -9,7 +9,7 @@
 //
 // Close the writing page offline, reopen on the same browser storage to
 // sync, then verify the result through an independent, empty browser context.
-// A separate case demonstrates the misleading toast on rules rejection.
+// Hold a second write online, then let the real rules reject it.
 
 import { DENY_EXTERNAL_PROXY } from './helpers/e2e-safety.js';
 import { test, expect } from '@playwright/test';
@@ -47,32 +47,66 @@ async function openRoundForm(page, score) {
     return ymd;
 }
 
-test('(a) offline save says saved; a fresh session reads back exactly ONE correct round', async ({ page, browser, context, baseURL }) => {
+// Record transient claims too. A toast can expire before History updates,
+// and a later refusal must not excuse an earlier promise of success.
+async function submitWhileBlocked(page, uid, score) {
+    const dialogs = [];
+    page.on('dialog', d => { dialogs.push(d.message()); return d.dismiss(); });
+    const waiting = 'Card 1. Not confirmed yet. Leave this page open and keep your scorecard. Starting a different round clears this form.';
+    const messages = await page.evaluateHandle(waiting => {
+        const modal = document.querySelector('#add-round-container');
+        const toast = document.querySelector('#round-save-toast');
+        const lines = () => modal.innerText.split('\n').map(line => line.trim()).filter(Boolean);
+        // Check every new line, including euphemisms for success. Only these
+        // three additions are expected between tapping Save and the answer.
+        // innerText can concatenate the two adjacent inline buttons.
+        const buttons = ['Log a different round', 'Waiting for confirmation…'];
+        const allowed = new Set([...lines(), waiting, ...buttons, buttons.join('')]);
+        const unexpected = new Set();
+        const check = () => {
+            if (!toast.classList.contains('hidden')) unexpected.add(toast.textContent);
+            if (modal.classList.contains('hidden')) return unexpected.add('form closed');
+            for (const line of lines()) {
+                if (!allowed.has(line) || /\bsaved\b|will sync/i.test(line)) unexpected.add(line);
+            }
+        };
+        const watch = new MutationObserver(check);
+        for (const el of [modal, toast]) {
+            watch.observe(el, { subtree: true, attributes: true, characterData: true, childList: true });
+        }
+        check();
+        return unexpected;
+    }, waiting);
+
+    const checkClaims = async () => {
+        expect([...dialogs, ...await messages.evaluate(seen => [...seen])],
+            'no success message or promise of delivery before confirmation').toEqual([]);
+    };
+    const submit = page.locator('#add-round-form button[type="submit"]');
+    await submit.click();
+    // History witnesses the local commit only. Closing earlier can lose the write.
+    await expect(page.locator('#history-tbody tr td strong')).toHaveText(score);
+    expect(await findDocs('whs_rounds', 'uid', uid)).toHaveLength(0);
+    await checkClaims();
+    await expect(submit).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await expect(submit).toHaveText('Waiting for confirmation…');
+    await expect(page.locator('#add-round-form [role=status]:visible').filter({ hasText: 'Not confirmed yet' }))
+        .toHaveText(waiting);
+    await expect(page.locator('#round-save-toast')).toBeHidden();
+    await checkClaims();
+    return checkClaims;
+}
+
+test('(a) offline entry waits for confirmation; a fresh session reads back exactly ONE correct round', async ({ page, browser, context, baseURL }) => {
     const email = await registerFreshUser(page);
     const [user] = await findDocs('users', 'email', email);
     expect(user).toBeTruthy();
 
     const ymd = await openRoundForm(page, '88');
 
-    const dialogs = [];
-    page.on('dialog', d => { dialogs.push(d.message()); d.dismiss(); });
-
-    await page.context().setOffline(true);
-    await page.locator('#add-round-form button[type="submit"]').click();
-
-    // The UI says saved, twice: the offline-specific alert and the toast.
-    await expect(page.locator('#round-save-toast')).toBeVisible();
-    await expect(page.locator('#round-save-toast')).toHaveText('Round saved to your WHS record.');
-    expect(dialogs.some(m => m.includes("don't enter it again")), JSON.stringify(dialogs)).toBe(true);
-    await expect(page.locator('#add-round-container')).toBeHidden();
-
-    // The server has NOTHING yet — "saved" is the durable queue talking.
-    expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(0);
-
-    // The toast fires when the write is issued, before IndexedDB has stored it.
-    // The history row comes from the Firestore listener, which only sees the
-    // round once the local commit is done; closing earlier can lose the write.
-    await expect(page.locator('#history-tbody tr td strong')).toHaveText('88');
+    await context.setOffline(true);
+    await submitWhileBlocked(page, user._id, '88');
 
     // Close BEFORE reconnect so the original page cannot flush the write.
     await page.close();
@@ -86,7 +120,7 @@ test('(a) offline save says saved; a fresh session reads back exactly ONE correc
     await expect.poll(async () => {
         rounds = await findDocs('whs_rounds', 'uid', user._id);
         return rounds.length;
-    }, { timeout: 30_000, message: 'the offline-saved round must land exactly once after reconnect' }).toBe(1);
+    }, { timeout: 30_000, message: 'the offline round must land exactly once after reconnect' }).toBe(1);
     const round = rounds[0];
     expect(round.adjustedGross).toBe(88);
     // The app derives the saved course string from the select's option value
@@ -118,7 +152,14 @@ test('(a) offline save says saved; a fresh session reads back exactly ONE correc
     }
 });
 
-test('(c) a write the rules reject still says saved — and never lands anywhere', async ({ page }) => {
+test.describe('online with the Write channel held', () => {
+    // WebKit can bypass page.route under service worker control. Leave (a)
+    // on its normal service worker and use the real SDK in both cases.
+    test.use({ serviceWorkers: 'block' });
+    test('(c) a refused write never claims success and never lands', refusedWrite);
+});
+
+async function refusedWrite({ page }) {
     const email = await registerFreshUser(page);
     const [user] = await findDocs('users', 'email', email);
 
@@ -133,20 +174,32 @@ test('(c) a write the rules reject still says saved — and never lands anywhere
     const consoleErrors = [];
     page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
 
-    await page.locator('#add-round-form button[type="submit"]').click();
+    // Hold the write online so even a fast emulator cannot race the assertions.
+    const gate = Promise.withResolvers();
+    let held = false;
+    await page.route('**/*Firestore/Write/**', async route => {
+        held = true;
+        await gate.promise;
+        await route.continue();
+    });
+    try {
+        const checkClaims = await submitWhileBlocked(page, user._id, '250');
+        await expect.poll(() => held, { message: 'a Firestore write is waiting at the gate' }).toBe(true);
+        await checkClaims();
+    } finally {
+        gate.resolve();
+    }
 
-    // The UI says saved. Unconditionally: addRound returns true the moment
-    // the fire-and-forget write is handed over; it never walks it back.
-    await expect(page.locator('#round-save-toast')).toHaveText('Round saved to your WHS record.');
-    await expect(page.locator('#add-round-container')).toBeHidden();
-
-    // The rejection surfaces ONLY as a console error ("Cloud Save Fail
-    // (addRound)") — no toast, no alert, no badge.
     await expect.poll(
         () => consoleErrors.some(t => t.includes('Cloud Save Fail (addRound)')),
-        { timeout: 20_000, message: 'the rules rejection must show up as the fire-and-forget console.error' },
+        { timeout: 20_000, message: 'the rules rejection must show up in the console' },
     ).toBe(true);
+
+    await expect(page.locator('#add-round-form [role=status]:visible').filter({ hasText: /not saved/i }))
+        .toContainText(/250.*Keperra/);
+    await expect(page.locator('#score')).toBeEditable();
+    await expect(page.locator('#round-save-toast')).toBeHidden();
 
     // The server never stores the round.
     expect(await findDocs('whs_rounds', 'uid', user._id)).toHaveLength(0);
-});
+}

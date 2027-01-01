@@ -42,13 +42,11 @@ export const COURSE_DATA = {
     // below are the official GolfLink slope charts for club 40106, supplied by
     // the owner on 2026-07-04 (photographs; the charts are not on a public URL
     // this session could reach - golf.org.au and golflink.com.au refuse
-    // unauthenticated fetches). Men's pars and stroke indexes were re-checked
-    // on 2026-09-06 against the club's own stroke-index page,
-    // https://www.keperragolf.com.au/cms/stroke-index (GolfLink club ID 40106):
-    // Old (1-18) and North (10-27) match exactly; West (19-27 + 1-9) SI matches
-    // exactly, but that page lists physical hole 4 as par 4 when played as West
-    // (par 3 below, as on Old). Left as-is pending the owner's card; the West
-    // ratings were issued against par 71, which is the par the record carries.
+    // unauthenticated fetches). Men's 18-hole pars and stroke indexes match
+    // https://www.keperragolf.com.au/cms/stroke-index (read 2026-12-28),
+    // including par 3 on physical hole 4 of West (13th played). The club page
+    // publishes no nine-hole indexes, so each standalone nine ranks its holes
+    // 1–9 by their index in the corresponding 18-hole playing order.
     "Keperra - Old (1-18)": {
         "Yellow (Men)": {
             rating: 70.5, slope: 124, par: 72,
@@ -108,8 +106,8 @@ export const COURSE_DATA = {
     "Keperra – Old Course (9 holes)": {
         // strokeIndex is the nine's holes ranked 1..9 in their published 18-hole
         // order (was the raw 18-chart row — PRODUCT SWEEP 2026-09-10 F-3).
-        "Blue (Men)": { rating: 35, slope: 126, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [4, 6, 7, 1, 8, 9, 2, 3, 5], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
-        "White (Men)": { rating: 34, slope: 121, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [4, 6, 7, 1, 8, 9, 2, 3, 5], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] }
+        "Blue (Men)": { rating: 35, slope: 126, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [3, 4, 5, 6, 7, 9, 2, 8, 1], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+        "White (Men)": { rating: 34, slope: 121, par: 36, pars: [5, 4, 4, 3, 5, 3, 4, 3, 5], strokeIndex: [3, 4, 5, 6, 7, 9, 2, 8, 1], physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9] }
     },
     "Keperra – North Course (9 holes)": {
         // 9-hole stroke index not published on the GolfLink 9-hole page for this
@@ -131,8 +129,8 @@ export const COURSE_DATA = {
         // (West-18) = 72−37 = 35 (North-18) ✓; slope 131 (North-18 derivation;
         // West-18 gives 132 — integer-rounding spread). Replace with the official
         // "West, Blue, Men, 1-9" figures when GolfLink publishes/loads them.
-        "Blue (Men)": { rating: 35, slope: 131, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [8, 3, 6, 1, 4, 2, 7, 9, 5], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] },
-        "White (Men)": { rating: 33, slope: 112, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [8, 3, 6, 1, 4, 2, 7, 9, 5], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] }
+        "Blue (Men)": { rating: 35, slope: 131, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [7, 1, 5, 2, 4, 3, 8, 9, 6], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] },
+        "White (Men)": { rating: 33, slope: 112, par: 35, pars: [4, 4, 4, 4, 5, 4, 3, 4, 3], strokeIndex: [7, 1, 5, 2, 4, 3, 8, 9, 6], physicalHoles: [19, 20, 21, 22, 23, 24, 25, 26, 27] }
     },
 
     // Other courses
@@ -288,6 +286,51 @@ export const COURSE_DATA = {
             pars: [5, 4, 4, 4, 3, 4, 3, 5, 4, 4, 4, 4, 4, 3, 5, 3, 5, 4],
             strokeIndex: [17, 2, 10, 15, 8, 4, 13, 6, 11, 5, 3, 1, 14, 16, 18, 12, 7, 9],
             physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        }
+    },
+    // Golf Australia men's 18-hole Scratch Ratings are whole numbers (January 2026
+    // WHS reference guide, pp. 11, 18 and 50). Use the tee-specific GA lengths
+    // including Gold hole 5 (359 m). No separate Match Index was supplied.
+    "Pacific Harbour Golf and Country Club": {
+        "Black (Men)": {
+            rating: 74, slope: 138, par: 72,
+            source: "https://golf.com.au/venue/pacific-harbour-golf-and-country-club",
+            pars: [5, 4, 5, 3, 4, 4, 3, 4, 4, 4, 5, 4, 3, 5, 4, 4, 3, 4],
+            lengths: [498, 321, 495, 189, 389, 376, 142, 351, 378, 362, 533, 331, 136, 493, 393, 347, 205, 405],
+            strokeIndex: [15, 11, 3, 17, 1, 12, 16, 10, 6, 8, 9, 13, 18, 7, 5, 14, 4, 2],
+            physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        },
+        "Gold (Men)": {
+            rating: 73, slope: 131, par: 72,
+            source: "https://golf.com.au/venue/pacific-harbour-golf-and-country-club",
+            pars: [5, 4, 5, 3, 4, 4, 3, 4, 4, 4, 5, 4, 3, 5, 4, 4, 3, 4],
+            lengths: [487, 307, 465, 161, 359, 352, 137, 320, 351, 345, 511, 311, 132, 471, 380, 331, 189, 384],
+            strokeIndex: [15, 14, 11, 16, 3, 7, 17, 9, 4, 6, 8, 10, 18, 13, 1, 12, 5, 2],
+            physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        },
+        "Grey (Men)": {
+            rating: 70, slope: 128, par: 72,
+            source: "https://golf.com.au/venue/pacific-harbour-golf-and-country-club",
+            pars: [5, 4, 5, 3, 4, 4, 3, 4, 4, 4, 5, 4, 3, 5, 4, 4, 3, 4],
+            lengths: [454, 292, 432, 151, 353, 330, 120, 299, 344, 318, 498, 301, 117, 448, 368, 323, 172, 360],
+            strokeIndex: [18, 10, 12, 16, 4, 8, 14, 6, 2, 7, 9, 11, 17, 13, 3, 15, 5, 1],
+            physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        },
+        "Jade (Men)": {
+            rating: 69, slope: 126, par: 72,
+            source: "https://golf.com.au/venue/pacific-harbour-golf-and-country-club",
+            pars: [5, 4, 5, 3, 4, 4, 3, 4, 4, 4, 5, 4, 3, 5, 4, 4, 3, 4],
+            lengths: [426, 258, 422, 143, 321, 311, 114, 282, 320, 276, 444, 268, 107, 404, 324, 286, 157, 332],
+            strokeIndex: [15, 14, 11, 16, 3, 7, 17, 9, 4, 6, 8, 10, 18, 13, 1, 12, 5, 2],
+            physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        },
+        "Par 3 (Men)": {
+            rating: 54, slope: 89, par: 54,
+            source: "https://golf.com.au/venue/pacific-harbour-golf-and-country-club",
+            pars: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+            lengths: [103, 114, 115, 84, 104, 88, 114, 90, 105, 85, 111, 103, 103, 123, 125, 88, 83, 74],
+            strokeIndex: [7, 17, 3, 1, 12, 15, 10, 11, 6, 14, 18, 4, 5, 8, 9, 13, 2, 16],
+            physicalHoles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
         }
     },
     "Custom Course": {

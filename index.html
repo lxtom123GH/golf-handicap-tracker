@@ -169,7 +169,10 @@
     <div id="auth-pending" class="auth-overlay hidden">
         <div class="auth-card card">
             <h2 id="auth-pending-heading">Account Pending</h2>
-            <p id="auth-pending-message" style="margin-bottom: 20px;">Your account is waiting for admin approval. Please contact the administrator to grant you access.</p>
+            <div role="status">
+                <p><strong id="auth-pending-status"></strong></p>
+                <p id="auth-pending-message"></p>
+            </div>
             <div id="auth-pending-feedback" class="hidden" role="status" style="margin-bottom: 12px;"></div>
             <button id="btn-check-email" class="btn btn-primary hidden" type="button"
                 style="margin-top: 12px; width: 100%;">I've verified my email</button>
@@ -425,7 +428,7 @@
                     <div class="form-row">
                         <div class="form-group flex-2">
                             <label for="drill-select">Select Drill Template</label>
-                            <select id="drill-select">
+                            <select id="drill-select" form="form-log-practice" required>
 
                                 <option value="inside_30">Inside 30</option>
                                 <option value="putting_9_holes">Putting (9 Holes)</option>
@@ -464,6 +467,7 @@
                                 <span id="drill-live-total"
                                     style="font-size: 1.25rem; font-weight: 800; color: var(--primary-color);">0</span>
                             </div>
+                            <p id="practice-save-error" class="hidden" role="alert">Practice session not saved. Your counts are still here. Ask an admin to check your access before retrying.</p>
                             <button type="submit" id="btn-save-practice" class="btn btn-primary"
                                 style="width: 100%; margin-top: 15px;">Save Practice Session</button>
                         </form>
@@ -711,6 +715,7 @@
                         <option value="Ashgrove GC">Ashgrove GC</option>
                         <option value="McLeod GC">McLeod GC</option>
                         <option value="Bulimba Course">Bulimba Course</option>
+                        <option value="Pacific Harbour Golf and Country Club">Pacific Harbour Golf and Country Club</option>
                         <option value="Custom Course">Custom Course…</option>
                     </select>
                     <p id="oc-course-gps-note" class="oc-course-gps-note hidden" role="status"></p>
@@ -1354,6 +1359,7 @@
                         </select>
                         <!-- Explain when the selected hole count does not match the completed round. -->
                         <p id="oc-finish-holes-warn" class="oc-finish-holes-warn hidden" role="status"></p>
+                        <div id="oc-finish-unscored" class="hidden" role="status" style="overflow-wrap:anywhere;"></div>
                     </div>
                     <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px;">
                         <button type="button" id="btn-oc-save-whs" class="btn btn-primary"
@@ -1482,7 +1488,7 @@
                 <div class="header-content">
                     <div class="branding">
                         <h1>Locker Room</h1>
-                        <p>Round Completed & Saved</p>
+                        <p>Round finished</p>
                     </div>
                 </div>
             </header>
@@ -2357,8 +2363,8 @@
                     <div class="header-content">
                         <div class="branding">
                             <h1 id="active-comp-name">Competition Name</h1>
-                            <p id="active-comp-rules-summary">Rules: ...</p>
-                            <p id="active-comp-sp-summary" style="opacity:0.85; font-size:0.85rem;"></p>
+                            <p id="active-comp-rules-summary" style="display:block;">Rules: ...</p>
+                            <p id="active-comp-sp-summary" style="display:block; opacity:0.85; font-size:0.85rem;"></p>
                         </div>
                         <div id="comp-creator-actions" class="hidden"
                             style="display: flex; gap: 10px; align-items: center;">
@@ -2433,16 +2439,17 @@
                     </section>
 
                     <!-- Latest Activity Widget -->
-                    <section class="card history-section">
+                    <section class="card history-section" style="min-width:0;">
                         <h2>Recent Rounds</h2>
                         <div class="table-responsive" style="max-height: 350px;">
                             <table class="history-table" style="font-size: 0.85rem;">
                                 <thead>
                                     <tr>
+                                        <th>Date</th>
                                         <th>Player</th>
-                                        <th>Score</th>
-                                        <th>Points</th>
-                                        <th>Action</th>
+                                        <th style="display:table-cell;">Points</th>
+                                        <th>Detail</th>
+                                        <th style="display:table-cell;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="comp-recent-rounds-tbody"></tbody>
@@ -2607,8 +2614,9 @@
                         </div>
                     </section>
 
-                    <!-- Shot Dispersion Panel -->
-                    <section class="card two-span">
+                    <!-- Shot Dispersion Panel. On a phone this grid's two columns outgrow the
+                         screen, so cap the card at the screen less the 5px page margins. -->
+                    <section class="card two-span" style="max-width:calc(100vw - 10px);">
                         <h3>Detailed Shot Dispersion</h3>
                         <p class="section-desc">Analysis of tendencies across all tracked shots.</p>
                         <div id="coach-shot-dispersion"

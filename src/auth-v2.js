@@ -96,18 +96,46 @@ async function ensureGoogleUserDoc(user) {
     });
 }
 
+// The auth listener can show the pending card before or after the initial
+// email request settles. Keep its feedback with that signup until a resend.
+let signupVerification = null;
+
+async function sendEmailVerificationForSignup(user) {
+    const request = { uid: user.uid, message: '' };
+    signupVerification = request;
+    try {
+        await sendEmailVerification(user);
+    } catch (error) {
+        if (signupVerification === request && auth.currentUser?.uid === user.uid && !user.emailVerified) {
+            signupVerification = {
+                uid: user.uid,
+                message: 'We couldn’t confirm that the email went out. Check your connection, then tap “Resend verification email”.',
+            };
+            showPendingAuth(user);
+        }
+        throw error;
+    }
+}
+
 function showPendingAuth(user) {
     const state = pendingAuthState(user);
     const heading = document.getElementById('auth-pending-heading');
+    const status = document.getElementById('auth-pending-status');
     const message = document.getElementById('auth-pending-message');
     const checkButton = document.getElementById('btn-check-email');
     const resendButton = document.getElementById('btn-resend-verification');
     const feedback = document.getElementById('auth-pending-feedback');
     if (heading) heading.textContent = state.title;
+    if (status) status.textContent = state.status;
     if (message) message.textContent = state.message;
     if (checkButton) checkButton.classList.toggle('hidden', !state.needsEmailVerification);
     if (resendButton) resendButton.classList.toggle('hidden', !state.needsEmailVerification);
-    if (feedback) { feedback.textContent = ''; feedback.classList.add('hidden'); }
+    if (feedback) {
+        const notice = state.needsEmailVerification && signupVerification?.uid === user.uid
+            ? signupVerification.message : '';
+        feedback.textContent = notice;
+        feedback.classList.toggle('hidden', !notice);
+    }
 }
 
 function showGoogleMessage(text) {
@@ -224,7 +252,7 @@ export function setupAuthUI(onAppReady) {
                         createAccount: createUserWithEmailAndPassword,
                         updateProfile,
                         createUserDoc,
-                        sendVerification: sendEmailVerification,
+                        sendVerification: sendEmailVerificationForSignup,
                     });
                     // The gate may already have given up on the missing doc.
                     if (auth.currentUser?.uid === user.uid) runAuthGate(user);
@@ -282,6 +310,7 @@ export function setupAuthUI(onAppReady) {
             const user = auth.currentUser;
             const feedback = document.getElementById('auth-pending-feedback');
             if (!user || user.emailVerified === true) return;
+            signupVerification = null;
             resendVerificationButton.disabled = true;
             try {
                 await sendEmailVerification(user);
@@ -515,7 +544,7 @@ async function runAuthGate(user) {
                 UI.mainApp.classList.add('hidden');
                 UI.authPending.classList.add('hidden');
                 UI.authOverlay.classList.remove('hidden');
-                UI.authError.textContent = "Couldn't verify your account. Please retry.";
+                UI.authError.textContent = "Couldn't verify your account. Check your connection and reload the page to try again.";
                 UI.authError.classList.remove('hidden');
 
                 const cloak = document.getElementById('app-loading-cloak');
