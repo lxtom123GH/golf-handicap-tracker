@@ -145,3 +145,33 @@ describe('History', () => {
         expect(cloud.updates).toEqual([]);
     });
 });
+
+describe('the estimate', () => {
+    const full = (i, over = 30, extra = {}) => ({ id: `h${i}`, slope: 113, rating: 72, adjustedGross: 72 + over, holesPlayed: 18, notCounting: false, ...extra });
+    const nineteen = Array.from({ length: 19 }, (_, i) => full(i));
+
+    it.each([[12], [15]])('a new %i-hole save as the 20th round does not bring the caps in', async n => {
+        await play([['u1', 'Alex', n]]);
+        await save();
+        const { calculateIndex } = await import('../../src/whs.js');
+        const before = calculateIndex(nineteen, 10, null, true);
+        expect(before.index).toBe('30.0');
+        expect(calculateIndex([cloud.whs.u1, ...nineteen], 10, null, true)).toEqual(before);
+    });
+
+    it('a round kept out by the old 14-hole rule keeps its place in the record', async () => {
+        const { calculateIndex } = await import('../../src/whs.js');
+        const old = full('old', 30, { notCounting: true, notCountingReason: 'Only 12 holes scored: an 18-hole score needs at least 14 holes played, so this round is saved but not counted in your index.' });
+        expect(calculateIndex([old, ...nineteen], 10, null, true).index).toBe('15.0');
+    });
+
+    it('a stored 15-hole round that counts keeps counting, with the same index', async () => {
+        const { calculateIndex } = await import('../../src/whs.js');
+        const { appExcludedReason } = await import('../../src/round-validity.js');
+        const stored = full('stored', 8, { notCountingReason: null, holeScores: Array.from({ length: 15 }, (_, i) => ({ h: i + 1, par: 4, gross: 5, putts: 2 })) });
+        const { index, usedIds } = calculateIndex([stored, full(1, 20), full(2, 21)], null, null, true);
+        expect(index).toBe('6.0');
+        expect(usedIds).toEqual(['hstored']);
+        expect(appExcludedReason(stored)).toBeNull();
+    });
+});
