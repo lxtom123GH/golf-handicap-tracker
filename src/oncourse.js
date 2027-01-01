@@ -605,6 +605,11 @@ function showSummaryOwner(summary, player) {
     note.classList.toggle('hidden', !name);
 }
 
+/** The hole count Save uses for a card: a partner who played on past nine is saved as an 18. */
+function savedHoles(p, choice) {
+    return Number(choice) === 9 && scoredHoles(p.scores).length > 9 && p.uid !== AppState.currentUser?.uid ? 18 : Number(choice);
+}
+
 /** One neutral line per card with a hole that has no score. Never blocks Finish or changes the choice. */
 function renderUnscoredHoles() {
     const box = document.getElementById('oc-finish-unscored');
@@ -615,9 +620,7 @@ function renderUnscoredHoles() {
     for (const p of AppState.liveRoundGroups || []) {
         const mine = p.uid === AppState.currentUser?.uid;
         const count = scoredHoles(p.scores).length;
-        // The hole count Save uses: a partner who played on past nine is saved as an 18.
-        const chosen = choice === 9 && count > 9 && !mine ? 18 : choice;
-        const holes = unscoredHoles(p.scores, { roundHoles, startHole: AppState.currentRoundStartHole || 1, chosen });
+        const holes = unscoredHoles(p.scores, { roundHoles, startHole: AppState.currentRoundStartHole || 1, chosen: savedHoles(p, choice) });
         if (holes && !holes.length) continue;
         const labels = (holes || []).map(h => liveHoleNumber(h));
         const last = labels.pop();
@@ -686,9 +689,13 @@ export function openFinishModal() {
         const nine = nineOnEighteenReason(holesSel.value, teePar);
         const scoredCount = scoredHoles(me?.scores).length;
         const tooFew = tooFewForEighteenReason(holesSel.value, scoredCount);
+        const others = (AppState.liveRoundGroups || [])
+            .filter(p => p !== me && tooFewForEighteenReason(savedHoles(p, holesSel.value), scoredHoles(p.scores).length))
+            .map(p => p.name || 'your playing partner');
         const text = [holesMismatchText(scoredCount, holesSel.value),
             nine ? "Nine holes off an 18-hole tee won't count in your index." : '',
-            tooFew ? "Fewer than 14 holes won't count as an 18." : ''].filter(Boolean).join(' ');
+            tooFew ? "This round will be saved in History but not counted in this app's unofficial estimate. The official Golf Australia handicap is what counts." : '',
+            others.length ? `Also saved but not counted, with fewer than 18 holes scored: ${others.join(', ')}.` : ''].filter(Boolean).join(' ');
         warn.textContent = text;
         warn.classList.toggle('hidden', !text);
     };
@@ -2200,14 +2207,15 @@ async function saveRoundToDatabase() {
             const played = scoredHoles(p.scores);
             // The Finish choice is confirmed against YOUR card (codex P2): a
             // partner who played on past the turn when you stopped at nine is
-            // saved as the 18 they played (the 14-hole rule and net par for
-            // unplayed holes apply), not as a nine that can't count.
+            // saved as the 18 they played, which counts only if all 18 holes
+            // have a score, not as a nine.
             const pHoles = (holesPlayed === 9 && played.length > 9 && p.uid !== AppState.currentUser?.uid)
                 ? 18 : holesPlayed;
             const pStrokeIndex = pHoles === holesPlayed ? strokeIndex : getStrokeIndex(teeData, pHoles);
             const blockedReason = scoringUnavailableReason(pStrokeIndex, p.dailyHandicap);
-            const notCountingReason = blockedReason || nineOnEighteenReason(pHoles, par)
-                || tooFewForEighteenReason(pHoles, played.length);
+            const incomplete = tooFewForEighteenReason(pHoles, played.length);
+            const notCountingReason = incomplete ? [incomplete, blockedReason].filter(Boolean).join(' ')
+                : blockedReason || nineOnEighteenReason(pHoles, par);
             if (notCountingReason && p.uid === AppState.currentUser?.uid) scoringNote = notCountingReason;
 
             // The route can wrap at a late start, but score keys remain the
@@ -2240,8 +2248,8 @@ async function saveRoundToDatabase() {
             // par of the holes PLAYED. `par` is the whole tee's par, so a nine
             // walked off an eighteen-hole record used to be converted against
             // 68 with a baseline of 18.
-            // WHS: a hole of an 18 that wasn't played counts as net par, two
-            // Stableford points (a 14-17 hole round still counts as an 18).
+            // A hole of an 18 with no score is taken as net par, two Stableford
+            // points. The figure is shown in History; the round does not count.
             const parPlayed = parForHolesPlayed(par, pHoles, played);
             const adjustedGross = blockedReason
                 ? totalGross
