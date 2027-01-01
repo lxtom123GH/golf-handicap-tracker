@@ -175,3 +175,16 @@ describe('the estimate', () => {
         expect(appExcludedReason(stored)).toBeNull();
     });
 });
+
+describe('Review', () => {
+    it('says a part-scored card shown as an 18 would not count, and says nothing on a full one', async () => {
+        await play([['u1', 'Alex', 18], ['guest_1', 'Gus', 14]]);
+        $('btn-oc-review-round').click();
+        await wait();
+        const [mine, guest] = $('review-content').querySelectorAll('.card');
+        expect(mine.querySelector('.review-incomplete')).toBeNull();
+        expect(guest.querySelector('.review-ags-length').textContent).toBe('Adjusted score: 86 if saved as 18 holes.');
+        expect(guest.querySelector('.review-incomplete').textContent)
+            .toBe("Only 14 of 18 holes have a score: it would be saved in History but not counted in this app's unofficial estimate.");
+    });
+});

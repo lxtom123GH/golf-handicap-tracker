@@ -2863,6 +2863,8 @@ export function bindReviewModal() {
                 // firestore.rules refuses an adjusted score outside 1 to 200, so never show one.
                 const refused = !!saved && !(saved.ags >= 1 && saved.ags <= 200);
                 const adjusted = refused ? null : saved;
+                const scored = scoredHoles(p.scores).length;
+                const incomplete = !!adjusted && !!tooFewForEighteenReason(adjusted.holes, scored);
 
                 const playerCard = document.createElement('div');
                 playerCard.className = 'card';
@@ -2898,7 +2900,8 @@ export function bindReviewModal() {
                         </div>
                     </div>${grossOnly ? `
                     <p class="review-gross-only" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">${grossOnly}</p>` : ''}${adjusted ? `
-                    <p class="review-ags-length" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">Adjusted score: ${escapeHtml(adjusted.ags)} if saved as ${adjusted.holes} holes.</p>` : ''}${refused ? `
+                    <p class="review-ags-length" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">Adjusted score: ${escapeHtml(adjusted.ags)} if saved as ${adjusted.holes} holes.</p>` : ''}${incomplete ? `
+                    <div class="review-incomplete" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">Only ${scored} of 18 holes ${scored === 1 ? 'has' : 'have'} a score: it would be saved in History but not counted in this app's unofficial estimate.</div>` : ''}${refused ? `
                     <p class="review-ags-range" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">No adjusted score if saved as ${saved.holes} holes: it must be from 1 to 200.</p>` : ''}${!grossOnly && !saved ? `
                     <p class="review-ags-note" style="margin:8px 0 0; font-size:0.85rem; color:#475569; text-align:center;">No adjusted score yet: it depends on the holes you confirm at Finish.</p>` : ''}
                     <table class="leaderboard-table" style="width:100%; font-size:0.8rem; margin-top:12px;">
