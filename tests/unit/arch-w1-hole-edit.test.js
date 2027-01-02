@@ -6,11 +6,12 @@
 // settle, as on a phone with no answer from the server.
 //
 // "CURRENT FAULT" pins a wrong outcome that happens today; the it.fails beside
-// it states the wanted outcome, so a later fix makes it flip.
+// it states the wanted outcome, so a later fix makes it flip. Its body is one
+// comparison of a value the setup has already read; see `setup` below.
 // "CURRENT, POLICY OPEN" pins what happens where the owner has yet to decide.
 
 import { readFileSync } from 'node:fs';
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 
 const server = vi.hoisted(() => ({ next: 0, writes: [] }));
 
@@ -42,7 +43,7 @@ vi.mock('firebase/firestore', () => {
 });
 
 import { AppState } from '../../src/state.js';
-import { initOnCourse, loadHole, jumpToHole, openHoleEditor } from '../../src/oncourse.js';
+import { initOnCourse, isGpsWatchActive, loadHole, jumpToHole, openHoleEditor } from '../../src/oncourse.js';
 import { forgetRoundInMemory, loadRoundState, presentRestoredRound, writeRoundBackup, markRoundBackupUnsynced } from '../../src/persistence.js';
 import { deleteShotData, loadExistingShotData, saveShotData, startNewShotInput } from '../../src/modules/score-input.js';
 import { dismissUndoCard } from '../../src/modules/undo-card.js';
@@ -58,6 +59,19 @@ const copy = value => structuredClone(value);
 const cardButton = (selector, index = 0) => document.querySelectorAll(`#oc-group-scores ${selector}`)[index];
 const cards = () => [...document.querySelectorAll('#oc-group-scores .oc-score-value')].map(el => Number(el.textContent));
 const undoButton = () => document.querySelector('.undo-card-btn');
+const wizardOpen = () => !$('oncourse-wizard').classList.contains('hidden');
+const count = expect.any(Number);
+
+/**
+ * beforeEach for this file. Vitest also counts an error thrown in beforeEach as
+ * the failure an it.fails expects, so a broken setup would look green. Setup
+ * errors are kept here and fail the file, even when that test runs alone.
+ */
+const setupErrors = [];
+const setup = fn => beforeEach(async () => {
+    try { await fn(); } catch (error) { setupErrors.push(error); throw error; }
+});
+afterAll(() => { if (setupErrors.length) throw setupErrors[0]; });
 
 /** Everything a hole stores for one player, as one comparable value. */
 const hole = (p, h = 1) => copy({ score: p.scores[h] ?? null, stats: p.simpleStats[h] ?? null });
@@ -74,7 +88,7 @@ function startRound(mode = 'simple', { shotEntry = 'both' } = {}) {
     AppState.currentRoundCourseName = 'Keperra – West Course (9 holes)';
     AppState.currentRoundTee = 'Blue (Men)';
     AppState.currentRoundRatings = { rating: 35, slope: 131, par: 35, counting: true };
-    AppState.currentCoursePars = [4, 4, 3, 4, 4, 4, 3, 5, 4];
+    AppState.currentCoursePars = [4, 4, 4, 4, 5, 4, 3, 4, 3];
     AppState.currentRoundHoles = 9;
     AppState.currentRoundStartHole = 1;
     AppState.currentTrackingMode = mode;
@@ -135,12 +149,36 @@ beforeAll(async () => {
     initOnCourse();
     await vi.waitFor(() => expect($('btn-oc-fast-card').getAttribute('aria-pressed')).not.toBeNull());
 });
-beforeEach(() => {
+setup(() => {
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     startRound();
 });
 afterEach(() => { dismissUndoCard(); vi.restoreAllMocks(); });
+
+// The shot screen's real buttons load score-input.js with import() before they
+// act, so nothing is stored in the click turn. How long that takes here is
+// Vitest's module loader, not the app's: the built app is timed in
+// tests/e2e/arch-w1-hole-edit.spec.js. `direct` routes skip the button and call
+// the function behind it; they show only that the function itself is synchronous.
+const tapLogShot = { edit: () => $('btn-save-shot-final').click(), button: true };
+const tapDelete = { edit: () => $('btn-wizard-delete').click(), button: true };
+const callSave = { edit: () => { void saveShotData(); } };
+const callDelete = { edit: () => { void deleteShotData(); } };
+const logged = {
+    mode: 'detailed',
+    prepare: () => { startNewShotInput(); AppState.currentShotData.club = 'Putter'; }, score: 1, shots: 1,
+};
+const edited = {
+    mode: 'detailed',
+    prepare: async () => { await logShot(); openStored(AppState.currentHoleShots[0].id); AppState.currentShotData.club = 'Putter'; },
+    score: 1, shots: 1, putts: 1,
+};
+const deleted = {
+    mode: 'detailed',
+    prepare: async () => { await logShot(); await logShot({ club: 'Putter' }); openStored(AppState.currentHoleShots[1].id); },
+    score: 1, shots: 1, putts: 0,
+};
 
 // Each route ends with one more stroke on hole 1 than it began with.
 const routes = {
@@ -150,21 +188,12 @@ const routes = {
         edit: () => cardButton('.btn-grid-plus').click(), score: 1,
     },
     Review: { prepare: () => { openReview(); bump('score'); }, edit: saveReview, score: 1 },
-    'logged shot': {
-        mode: 'detailed',
-        prepare: () => { startNewShotInput(); AppState.currentShotData.club = 'Putter'; },
-        edit: () => { void saveShotData(); }, score: 1, shots: 1,
-    },
-    'edited shot': {
-        mode: 'detailed',
-        prepare: async () => { await logShot(); openStored(AppState.currentHoleShots[0].id); AppState.currentShotData.club = 'Putter'; },
-        edit: () => { void saveShotData(); }, score: 1, shots: 1, putts: 1,
-    },
-    'deleted shot': {
-        mode: 'detailed',
-        prepare: async () => { await logShot(); await logShot({ club: 'Putter' }); openStored(AppState.currentHoleShots[1].id); },
-        edit: () => { void deleteShotData(); }, score: 1, shots: 1, putts: 0,
-    },
+    'logged shot': { ...logged, ...tapLogShot },
+    'edited shot': { ...edited, ...tapLogShot },
+    'deleted shot': { ...deleted, ...tapDelete },
+    'logged shot (direct saveShotData call)': { ...logged, ...callSave },
+    'edited shot (direct saveShotData call)': { ...edited, ...callSave },
+    'deleted shot (direct deleteShotData call)': { ...deleted, ...callDelete },
     'undone shot': {
         mode: 'detailed',
         prepare: async () => { await logShot(); await logShot({ club: 'Putter' }); },
@@ -173,10 +202,17 @@ const routes = {
 };
 
 describe.each(Object.entries(routes))('A1-A3 %s', (name, route) => {
-    beforeEach(async () => {
+    setup(async () => {
         startRound(route.mode);
         await route.prepare?.();
     });
+
+    /** Make the edit; for a real shot button also wait until it has acted. */
+    async function editAndWait() {
+        route.edit();
+        // The shot screen closes in the same run of code that stores the edit.
+        if (route.button) await vi.waitFor(() => expect(wizardOpen()).toBe(false), { interval: 5 });
+    }
 
     function expectEdited(p, shots) {
         expect(p.scores[1]).toBe(route.score);
@@ -184,35 +220,42 @@ describe.each(Object.entries(routes))('A1-A3 %s', (name, route) => {
         if ('shots' in route) expect(shots).toHaveLength(route.shots);
     }
 
-    it('memory and the device snapshot hold the edit in the same turn, and that snapshot alone restores it', async () => {
-        route.edit();
-        const sameTurn = localStorage.getItem(KEY);
+    it(`memory and the device snapshot hold the edit ${route.button ? 'once the button has loaded its code, not in the click turn' : 'in the same turn'}, and that snapshot alone restores it`, async () => {
+        const before = { disk: localStorage.getItem(KEY), me: copy(me()), shots: copy(AppState.currentHoleShots) };
+        if (route.button) {
+            route.edit();
+            expect(localStorage.getItem(KEY)).toBe(before.disk);
+            expect(me()).toEqual(before.me);
+            expect(AppState.currentHoleShots).toEqual(before.shots);
+            await vi.waitFor(() => expect(wizardOpen()).toBe(false), { interval: 5 });
+        } else route.edit();
+        const stored = localStorage.getItem(KEY);
         expectEdited(me(), AppState.currentHoleShots);
         expectEdited(diskPlayer('u1'), disk().currentHoleShots);
         expect(diskPlayer('u1')).toEqual(copy(me()));
         await Promise.resolve();
-        expect(JSON.parse(localStorage.getItem(KEY)).liveRoundGroups).toEqual(JSON.parse(sameTurn).liveRoundGroups);
+        expect(JSON.parse(localStorage.getItem(KEY)).liveRoundGroups).toEqual(JSON.parse(stored).liveRoundGroups);
 
-        reopenFrom(sameTurn);
+        reopenFrom(stored);
         expectEdited(me(), AppState.currentHoleShots);
         expect(cards()).toEqual([route.score, 0, 0]);
         expect(player('guest_dad').scores).toEqual({});
         expect(player('u2').scores).toEqual({});
     });
 
-    it('one quota error: the retry stores the edit and nothing needs saying', () => {
+    it('one quota error: the retry stores the edit and nothing needs saying', async () => {
         const storage = breakStorage({ times: 1 });
-        route.edit();
+        await editAndWait();
         expect(storage.mock.calls.filter(([key]) => key === KEY).length).toBeGreaterThan(1);
         expectEdited(me(), AppState.currentHoleShots);
         expectEdited(diskPlayer('u1'), disk().currentHoleShots);
         expect(window.alert).not.toHaveBeenCalled();
     });
 
-    it('persistent quota errors: the golfer is told, memory keeps the edit, and the next good write recovers it', () => {
+    it('persistent quota errors: the golfer is told, memory keeps the edit, and the next good write recovers it', async () => {
         const before = localStorage.getItem(KEY);
         const storage = breakStorage();
-        route.edit();
+        await editAndWait();
         expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('storage is full'));
         expectEdited(me(), AppState.currentHoleShots);
         expect(localStorage.getItem(KEY)).toBe(before);
@@ -222,6 +265,60 @@ describe.each(Object.entries(routes))('A1-A3 %s', (name, route) => {
         cardButton('.btn-grid-plus', 1).click();
         expectEdited(diskPlayer('u1'), disk().currentHoleShots);
         expect(diskPlayer('guest_dad').scores[1]).toBe(1);
+    });
+});
+
+describe('a GPS position still being captured when Log shot is tapped', () => {
+    let fix, releaseCourse = () => {};
+    setup(() => {
+        Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: cb => { fix = cb; return 7; }, clearWatch() {} } });
+    });
+    afterEach(async () => {
+        releaseCourse();
+        await settle();
+        if (isGpsWatchActive()) $('btn-toggle-gps').click();
+        delete navigator.geolocation;
+    });
+    function openShotWithGps(course) {
+        startRound('detailed');
+        if (course) AppState.currentRoundCourseName = course;
+        $('btn-toggle-gps').click();
+        expect(isGpsWatchActive()).toBe(true);
+        startNewShotInput();
+        expect($('gps-lock-ring').classList.contains('hidden')).toBe(false);
+    }
+    const good = () => fix({ coords: { latitude: -27.4454585, longitude: 152.9601132, accuracy: 5, speed: 0 }, timestamp: Date.now() });
+
+    it('no decision yet: Log shot does not wait, and the shot is stored without a position', async () => {
+        openShotWithGps();
+        $('btn-save-shot-final').click();
+        await settle();
+        expect(disk().currentHoleShots).toHaveLength(1);
+        expect(disk().currentHoleShots[0]).not.toHaveProperty('gpsCapture');
+        expect(diskPlayer('u1').scores).toEqual({ 1: 1 });
+    });
+
+    it('CURRENT, POLICY OPEN: position accepted but the course file still loading: nothing is stored, on the device or for the server, until the file arrives', async () => {
+        // Ashgrove is used nowhere else here, so its course file is still to be fetched.
+        const fetchCourse = globalThis.fetch.getMockImplementation();
+        const held = new Promise(resolve => { releaseCourse = resolve; });
+        globalThis.fetch.mockImplementation(async url => { if (/ashgrove/.test(url)) await held; return fetchCourse(url); });
+        openShotWithGps('Ashgrove GC');
+        good(); good();
+        expect($('gps-lock-ring').classList.contains('hidden')).toBe(true);
+        $('btn-save-shot-final').click();
+        $('btn-save-shot-final').click();
+        await new Promise(resolve => setTimeout(resolve, 300));
+        expect(wizardOpen()).toBe(true);
+        expect(disk().currentHoleShots).toEqual([]);
+        expect(diskPlayer('u1').scores).toEqual({});
+        expect(server.writes).toEqual([]);
+
+        releaseCourse();
+        await vi.waitFor(() => expect(wizardOpen()).toBe(false));
+        await settle();
+        expect(disk().currentHoleShots).toMatchObject([{ gpsCapture: { accuracyM: 5 } }]);
+        expect(diskPlayer('u1').scores).toEqual({ 1: 1 }); // two taps, one stroke
     });
 });
 
@@ -252,19 +349,21 @@ describe('the par on the card', () => {
         $('oc-par-select').value = '5';
         $('oc-par-select').dispatchEvent(new Event('change'));
     };
-    beforeEach(() => {
+    let stored;
+    setup(async () => {
         expect($('oc-par-select').value).toBe('4');
         changePar();
         expect($('oc-par-display').textContent).toBe('Par 5');
         expect(AppState.currentCoursePars[0]).toBe(5);
-    });
-    it('CURRENT FAULT: a par correction is not in the device snapshot', async () => {
         await settle();
-        expect(disk().currentCoursePars[0]).toBe(4);
+        stored = disk().currentCoursePars[0];
+        expect(stored).toEqual(count);
     });
-    it.fails('a par correction is in the device snapshot', async () => {
-        await settle();
-        expect(disk().currentCoursePars[0]).toBe(5);
+    it('CURRENT FAULT: a par correction is not in the device snapshot', () => {
+        expect(stored).toBe(4);
+    });
+    it.fails('a par correction is in the device snapshot', () => {
+        expect(stored).toBe(5);
     });
 });
 
@@ -330,26 +429,40 @@ describe('A4 only the intended player\'s hole changes', () => {
         expect(me().scores).toEqual({ 1: 0, 2: 1 });
     });
 
+    // Reached by real taps in tests/e2e/arch-w1-hole-edit.spec.js.
     describe('a shot open in the wizard when the hole changes underneath', () => {
-        beforeEach(async () => {
+        let shots, scores, stored;
+        setup(async () => {
             startRound('detailed', { shotEntry: 'map' });
             await logShot({ club: 'Driver' });
             startNewShotInput();
             AppState.currentShotData.club = '7 Iron';
-            $('btn-oc-next-hole').click(); // also what the 600 ms advance after a holed putt clicks
+            $('btn-oc-next-hole').click(); // what the 600 ms advance after a holed putt clicks
             await settle();
             expect(AppState.currentHole).toBe(2);
-            expect(document.body.classList.contains('active-wizard-mode')).toBe(true);
-            await saveShotData();
+            // A fix may close the shot screen here; then there is nothing to log.
+            if (wizardOpen()) {
+                $('btn-save-shot-final').click();
+                await vi.waitFor(() => expect(wizardOpen()).toBe(false));
+            }
+            shots = server.writes.filter(w => w.op === 'set').map(w => w.data);
+            expect(shots[0]).toMatchObject({ club: 'Driver', hole: 1, shotNumber: 1 });
+            scores = copy(me().scores);
+            stored = diskPlayer('u1').scores;
+            expect(scores[1]).toBeGreaterThan(0);
         });
-        const savedShot = () => server.writes.filter(w => w.op === 'set').at(-1).data;
+        /** Strokes per hole as the stored shots have them. */
+        const strokesByShot = () => shots.reduce((sum, { hole }) => ({ ...sum, [hole]: (sum[hole] ?? 0) + 1 }), {});
+
         it('CURRENT FAULT: the stored shot says hole 1 but its stroke lands on hole 2', () => {
-            expect(savedShot()).toMatchObject({ club: '7 Iron', hole: 1, shotNumber: 2 });
-            expect(me().scores).toEqual({ 1: 1, 2: 1 });
-            expect(diskPlayer('u1').scores).toEqual({ 1: 1, 2: 1 });
+            expect(shots).toHaveLength(2);
+            expect(shots[1]).toMatchObject({ club: '7 Iron', hole: 1, shotNumber: 2 });
+            expect(scores).toEqual({ 1: 1, 2: 1 });
+            expect(stored).toEqual({ 1: 1, 2: 1 });
         });
-        it.fails('the stroke lands on the hole the stored shot names', () => {
-            expect(me().scores[savedShot().hole]).toBe(2);
+        // Every hole is compared, so crediting both holes is still a failure.
+        it.fails('every hole scores exactly the shots stored for it', () => {
+            expect(scores).toEqual(strokesByShot());
         });
     });
 });
@@ -431,7 +544,7 @@ describe('A5 repeats', () => {
     });
 
     describe('a penalty already on a logged shot', () => {
-        beforeEach(async () => {
+        setup(async () => {
             startRound('detailed');
             startNewShotInput();
             penalty('hazard');
@@ -439,33 +552,46 @@ describe('A5 repeats', () => {
             expect(me().scores[1]).toBe(2);
             openStored(AppState.currentHoleShots[0].id);
         });
-        const again = async () => { penalty('hazard'); await settle(); };
 
-        it('CURRENT FAULT: choosing the same penalty again adds another stroke for the one stored penalty', async () => {
-            await again();
-            expect(AppState.currentHoleShots).toMatchObject([{ penalty: 'Hazard Drop' }]);
-            expect(me().scores[1]).toBe(3);
-            expect(diskPlayer('u1').scores[1]).toBe(3);
+        describe('chosen again', () => {
+            let score;
+            setup(async () => {
+                penalty('hazard');
+                await settle();
+                expect(AppState.currentHoleShots).toMatchObject([{ penalty: 'Hazard Drop' }]);
+                score = me().scores[1];
+                expect(score).toEqual(count);
+            });
+            it('CURRENT FAULT: choosing the same penalty again adds another stroke for the one stored penalty', () => {
+                expect(score).toBe(3);
+                expect(diskPlayer('u1').scores[1]).toBe(3);
+            });
+            it.fails('choosing the same penalty again leaves the score alone', () => {
+                expect(score).toBe(2);
+            });
         });
-        it.fails('choosing the same penalty again leaves the score alone', async () => {
-            await again();
-            expect(me().scores[1]).toBe(2);
-        });
-        it('CURRENT FAULT: deleting the shot leaves its penalty stroke on the hole', async () => {
-            await deleteShotData();
-            expect(AppState.currentHoleShots).toEqual([]);
-            expect(me().scores[1]).toBe(1);
-            expect(diskPlayer('u1').scores[1]).toBe(1);
-        });
-        it.fails('deleting the shot takes its penalty stroke with it', async () => {
-            await deleteShotData();
-            expect(me().scores[1]).toBe(0);
+
+        describe('deleted', () => {
+            let score;
+            setup(async () => {
+                await deleteShotData();
+                expect(AppState.currentHoleShots).toEqual([]);
+                score = me().scores[1];
+                expect(score).toEqual(count);
+            });
+            it('CURRENT FAULT: deleting the shot leaves its penalty stroke on the hole', () => {
+                expect(score).toBe(1);
+                expect(diskPlayer('u1').scores[1]).toBe(1);
+            });
+            it.fails('deleting the shot takes its penalty stroke with it', () => {
+                expect(score).toBe(0);
+            });
         });
     });
 });
 
 describe('A6 two routes in sequence', () => {
-    /** The same hole as the live card, the Review table and the Finish summary show it. */
+    /** The same hole as the live card and the Review table show it. */
     function shown() {
         loadHole();
         const card = document.querySelector('#oc-group-scores .compact-score-card');
@@ -524,7 +650,8 @@ describe('A6 two routes in sequence', () => {
     });
 
     describe('a fairway tapped by hand between logging shot 2 and undoing it', () => {
-        beforeEach(async () => {
+        let stats;
+        setup(async () => {
             startRound('detailed');
             await logShot({ club: 'Driver' });
             await logShot({ club: '7 Iron', lie: 'Rough' });
@@ -533,13 +660,15 @@ describe('A6 two routes in sequence', () => {
             expect(me().simpleStats[1]).toEqual({ fwy: true });
             undoButton().click();
             expect(me().scores[1]).toBe(1);
+            stats = copy(me().simpleStats[1]);
+            expect(stats).toEqual(expect.any(Object));
         });
         it('CURRENT FAULT: Undo erases the golfer\'s own fairway tap', () => {
-            expect(me().simpleStats[1]).toEqual({});
+            expect(stats).toEqual({});
             expect(diskPlayer('u1').simpleStats[1]).toEqual({});
         });
         it.fails('Undo keeps the golfer\'s own fairway tap', () => {
-            expect(me().simpleStats[1].fwy).toBe(true);
+            expect(stats.fwy).toBe(true);
         });
     });
 
@@ -557,12 +686,19 @@ describe('A6 two routes in sequence', () => {
         it('without the Review save the worked-out GIR goes with the putt', async () => {
             expect(await run(false)).toBe('-');
         });
-        it('CURRENT FAULT: with it, a GIR nobody tapped stays on the hole', async () => {
-            expect(await run(true)).toBe('GIR');
-            expect(diskPlayer('u1').simpleStats[1].gir).toBe(true);
-        });
-        it.fails('an unchanged Review save makes no difference to the GIR', async () => {
-            expect(await run(true)).toBe('-');
+        describe('with the Review save', () => {
+            let stats;
+            setup(async () => {
+                stats = await run(true);
+                expect(stats).toMatch(/./);
+            });
+            it('CURRENT FAULT: a GIR nobody tapped stays on the hole', () => {
+                expect(stats).toBe('GIR');
+                expect(diskPlayer('u1').simpleStats[1].gir).toBe(true);
+            });
+            it.fails('an unchanged Review save makes no difference to the GIR', () => {
+                expect(stats).toBe('-');
+            });
         });
     });
 });
