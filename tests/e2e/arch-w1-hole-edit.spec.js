@@ -6,8 +6,9 @@ import { test, expect } from '@playwright/test';
 import { findDocs, pinLegacyShotEntry } from './helpers/emulator.js';
 import { KEY, cardScores, resumeRound, signUp, snapshot } from './helpers/arch-w1.js';
 
-// The size fixes what lies under each button for the double-tap cases.
-test.use({ serviceWorkers: 'block', viewport: { width: 412, height: 839 } });
+// The size fixes what lies under each button for the double-tap cases. Touch is on
+// in every project, because the Track test taps and the desktop profile has none.
+test.use({ hasTouch: true, serviceWorkers: 'block', viewport: { width: 412, height: 839 } });
 test.describe.configure({ timeout: 120_000 });
 
 const plus = (page, row = 0) => page.locator('#oc-group-scores .btn-grid-plus').nth(row);
@@ -254,9 +255,14 @@ test('double taps count once on Log shot and Review Save, + counts both, and no 
     await expect(page.locator('#oncourse-wizard')).toBeHidden();
     await page.keyboard.press('Escape'); // closes what the second tap opens today
     await expect(page.locator('#big-numbers-view')).toBeHidden();
+    // Wait for the server before reloading: a reload during the save can keep the shot
+    // from it, which is the race the 6-try test records and not what this one checks.
+    const serverShots = async () => (await findDocs('shots', 'roundId', roundId)).map(s => s._id);
+    await expect.poll(async () => (await serverShots()).length).toBe(1);
     await expectCard([{ scores: { 1: 1 }, simpleStats: {} }, guest]);
-    expect((await snapshot(page)).currentHoleShots).toHaveLength(1);
-    await expect.poll(async () => (await findDocs('shots', 'roundId', roundId)).length).toBe(1);
+    const { currentHoleShots } = await snapshot(page);
+    expect(currentHoleShots).toHaveLength(1);
+    expect(await serverShots()).toEqual([currentHoleShots[0].id]);
 
     // One deliberate Save adds the one penalty and stores the putts and GIR it showed.
     await openHole1InReview(page);
