@@ -52,6 +52,13 @@ describe('the allocation invariant: strokes handed out == the Daily Handicap', (
         expect(strokesReceived(9, null, 18)).toBeNull();
         expect(strokesReceived(9, undefined, 18)).toBeNull();
     });
+
+    it('distinguishes blank form values from numeric text and scratch', () => {
+        expect(strokesReceived('  ', 1)).toBeNull();
+        expect(strokesReceived(9, '  ')).toBeNull();
+        expect(strokesReceived(' 0 ', '1')).toBe(0);
+        expect(strokesReceived(' 9 ', '1')).toBe(1);
+    });
 });
 
 describe('F-2 the stroke chart must wrap where the Daily Handicap was computed', () => {

@@ -1,15 +1,40 @@
+// @ts-check
 // One validity contract for surfaces that count WHS rounds.
 
 import { isPlausibleRating } from './course-data.js';
 
+/**
+ * Fields used by the round predicates, including incomplete and legacy cards.
+ * @typedef {object} Round
+ * @property {number|null} [slope]
+ * @property {number|null} [adjustedGross]
+ * @property {number|null} [rating]
+ * @property {number|null} [par]
+ * @property {number|null} [holesPlayed]
+ * @property {boolean} [notCounting]
+ * @property {string|null} [notCountingReason]
+ * @property {{putts?: number|string|null}|null} [stats]
+ */
+/** @typedef {Round & {slope: number, adjustedGross: number, rating: number}} ValidRound */
+/** @typedef {Round|null|undefined} RoundInput */
+
+/**
+ * @param {RoundInput} round
+ * @returns {round is ValidRound}
+ */
 export function isValidRound(round) {
     return !!round
         && typeof round.slope === 'number'
+        && Number.isFinite(round.slope)
         && round.slope > 0
         && Number.isFinite(round.adjustedGross)
         && Number.isFinite(round.rating);
 }
 
+/**
+ * @param {RoundInput} round
+ * @returns {round is ValidRound & {notCounting?: false}}
+ */
 export function isCountingRound(round) {
     return isValidRound(round) && round.notCounting !== true;
 }
@@ -27,7 +52,7 @@ export function isCountingRound(round) {
  * rounds do). Manual, CSV and legacy rounds have no par, and guessing one
  * from holesPlayed would lock out old nines saved before holesPlayed existed;
  * the manual form stores its own reason since it gained the check.
- * @param {Object} round - A whs_rounds document.
+ * @param {RoundInput} round - A whs_rounds document.
  * @returns {string|null}
  */
 export function appExcludedReason(round) {
@@ -52,15 +77,27 @@ export function appExcludedReason(round) {
 // Performance Insights intentionally has its own gate: stats are optional on
 // a valid round, and the engine unlocks after three counting rounds carrying
 // putts. Keep this predicate identical to computeCategoryInsights.
+/**
+ * @param {RoundInput} round
+ * @returns {boolean}
+ */
 export function isPerformanceRound(round) {
-    return !!round && round.stats && Number(round.stats.putts) > 0
+    return !!round && Number(round.stats?.putts) > 0
         && round.notCounting !== true;
 }
 
+/**
+ * @param {RoundInput[]|null} [rounds]
+ * @returns {number}
+ */
 export function countCountingRounds(rounds = []) {
     return (Array.isArray(rounds) ? rounds : []).filter(isCountingRound).length;
 }
 
+/**
+ * @param {RoundInput[]|null} [rounds]
+ * @returns {number}
+ */
 export function countPerformanceRounds(rounds = []) {
     return (Array.isArray(rounds) ? rounds : []).filter(isPerformanceRound).length;
 }
@@ -71,7 +108,7 @@ export const INITIAL_INDEX_HOLES = 54;
 /**
  * Holes in the player's counting rounds: 9 for a nine, 18 otherwise (an old
  * round with no holesPlayed was always treated as an 18, and still is).
- * @param {Array<Object>} rounds
+ * @param {RoundInput[]|null} [rounds]
  * @returns {number}
  */
 export function countCountingHoles(rounds = []) {

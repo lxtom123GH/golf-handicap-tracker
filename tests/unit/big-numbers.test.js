@@ -22,6 +22,26 @@ afterEach(async () => {
     view.destroy();
 });
 
+it('leaves the openers unbound if the dialog is missing', () => {
+    view.destroy();
+    root.remove();
+    expect(() => createBigNumbersView()).toThrow();
+    document.getElementById('btn-big-numbers').click();
+    expect(AppState.bigNumbersOpen).toBe(false);
+});
+
+it('ignores state notifications with no property', () => {
+    const onError = vi.fn(event => event.preventDefault());
+    window.addEventListener('error', onError);
+    try {
+        window.dispatchEvent(new Event('stateChange'));
+        window.dispatchEvent(new CustomEvent('stateChange'));
+        expect(onError).not.toHaveBeenCalled();
+    } finally {
+        window.removeEventListener('error', onError);
+    }
+});
+
 it('opens from the obvious button and from a keyboard/tap on the existing widget', async () => {
     document.getElementById('btn-big-numbers').click();
     expect(AppState.bigNumbersOpen).toBe(true);
@@ -170,6 +190,13 @@ it('shows GPS warming without a good colour when cold or awaiting the first fix'
     view.update({ ...fix, warm: false });
     expect(read('accuracy').textContent).toBe('GPS warming');
     expect(read('accuracy').classList.contains('gps-acc-good')).toBe(false);
+});
+
+it('treats a non-finite GPS accuracy as unavailable', () => {
+    view.update({ ...fix, accuracyM: NaN });
+    document.getElementById('btn-big-numbers').click();
+    expect(read('accuracy').textContent).toBe('GPS');
+    expect(read('accuracy').className).toBe('');
 });
 
 it('visibility follows AppState and leaving On Course closes the view', () => {
