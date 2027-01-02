@@ -44,28 +44,40 @@ export function nineOnEighteenReason(holesPlayed, teePar) {
     return 'Nine holes off an 18-hole tee: there is no nine-hole Course Rating for it, so this round is saved but not counted in your index.';
 }
 
-/** WHS: an 18-hole score needs at least 14 holes played. */
-export const MIN_HOLES_FOR_EIGHTEEN = 14;
-
 /**
- * Why an 18-hole save can't count when too few holes were scored, or null.
- * Under WHS an 18-hole score is acceptable only when at least 14 holes were
- * played; with fewer, choosing 18 converted the missing holes as zero points
- * and stored an AGS far too high.
+ * Why an 18-hole save can't count when a hole has no score, or null.
+ * Owner's policy (2 Jan 2027): an incomplete 18 stays in History but out of the
+ * unofficial estimate. Golf Australia uses an expected score for holes not
+ * played, which the app does not calculate. New saves only: a stored 14 to 17
+ * hole round that counts keeps counting.
  * @param {number} holesPlayed - the Finish choice (9 or 18)
  * @param {number} scoredCount - holes this player scored
  * @returns {string|null}
  */
 export function tooFewForEighteenReason(holesPlayed, scoredCount) {
     const n = Number(scoredCount) || 0;
-    if (Number(holesPlayed) !== 18 || n >= MIN_HOLES_FOR_EIGHTEEN) return null;
-    return `Only ${n} hole${n === 1 ? '' : 's'} scored: an 18-hole score needs at least ${MIN_HOLES_FOR_EIGHTEEN} holes played, so this round is saved but not counted in your index.`;
+    if (Number(holesPlayed) !== 18 || n >= 18) return null;
+    return `Only ${n} of 18 holes ${n === 1 ? 'has' : 'have'} a score, so this round is saved in History but not counted in this app's unofficial estimate. The official Golf Australia handicap is what counts.`;
 }
 
 /**
- * Stableford points for the holes of an 18 that were not played. WHS counts a
- * hole not played as net par, which is 2 Stableford points; without this each
- * missing hole scored 0 and pushed the AGS up 2 strokes.
+ * Holes scored on a stored round kept out by the reason above, or null for any
+ * other round. Saved rounds hold the opening words, so keep matching them if the
+ * sentence ever changes. Rounds kept out by the old 14-hole rule say "Only 12
+ * holes scored" and are null.
+ * @param {Object} round - a whs_rounds document
+ * @returns {number|null}
+ */
+export function incompleteEighteenCount(round) {
+    const found = /^Only (\d+) of 18 holes ha(?:s|ve) a score\b/.exec(String(round?.notCountingReason ?? ''));
+    return found ? Number(found[1]) : null;
+}
+
+/**
+ * Stableford points for the holes of an 18 that were not played, at net par
+ * (2 points a hole); without this each missing hole scored 0 and pushed the
+ * adjusted score up 2 strokes. The adjusted score is for show: such a round
+ * does not count.
  * @param {number} holesPlayed - the Finish choice (9 or 18)
  * @param {number} scoredCount - holes this player scored
  * @returns {number}

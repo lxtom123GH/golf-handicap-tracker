@@ -251,8 +251,8 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         expect(d.adjustedGross).not.toBe(convertStablefordToAGS(d.totalStableford, 7, 36, 9));
     });
 
-    // Opus review P2 (WHS): an 18-hole score needs 14+ holes, and each hole
-    // of an 18 not played counts as net par (2 Stableford points).
+    // An 18 with a hole not scored is kept but does not count; its adjusted
+    // score takes each such hole at net par (2 Stableford points).
     const playEighteen = async (holesScored) => {
         const AppState = await playNine({ course: 'Test Eighteen' });
         AppState.currentRoundTee = 'White (Men)';
@@ -273,11 +273,11 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         return lastSetDoc.data;
     };
 
-    it('an 18 walked in after 15 holes counts, with the 3 missing holes at net par', async () => {
+    it('an 18 walked in after 15 holes is kept but not counted, with the 3 missing holes at net par', async () => {
         const { convertStablefordToAGS } = await import('../../src/whs.js');
         const d = await playEighteen(15);
         expect(d.holesPlayed).toBe(18);
-        expect(d.notCounting).toBe(false);
+        expect(d.notCounting).toBe(true);
         // Bogeys with DH 7 on SI 1-18: the points from 15 holes, plus 2 a hole for 16-18.
         expect(d.adjustedGross).toBe(convertStablefordToAGS(d.totalStableford + 6, 7, 74, 18));
         expect(d.adjustedGross).toBe(convertStablefordToAGS(d.totalStableford, 7, 74, 18) - 6);
@@ -294,13 +294,13 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
         const d = await playEighteen(12);
         expect(d.holesPlayed).toBe(18);
         expect(d.notCounting).toBe(true);
-        expect(String(d.notCountingReason)).toMatch(/at least 14 holes/);
+        expect(String(d.notCountingReason)).toMatch(/^Only 12 of 18 holes have a score/);
         expect(document.getElementById('oc-locker-room').textContent).toMatch(/not counted/);
     });
 
     // Codex P2: the Finish choice is confirmed against your own card. You
     // stopped at the turn (9), a partner played 16 holes: the partner is saved
-    // as the 18 they played, counting, with holes 17-18 at net par.
+    // as the 18 they played, not counting, with holes 17-18 at net par.
     it('a partner who played on past your nine is saved as an 18, not a nine', async () => {
         const fs = await import('firebase/firestore');
         const { convertStablefordToAGS } = await import('../../src/whs.js');
@@ -334,7 +334,7 @@ describe('F-9 the saved round is not scored against a fabricated stroke index', 
             expect(me.holesPlayed).toBe(9);
             expect(me.notCounting).toBe(true);
             expect(pal.holesPlayed).toBe(18);
-            expect(pal.notCounting).toBe(false);
+            expect(pal.notCounting).toBe(true);
             expect(pal.course).toMatch(/\(18H\)$/);
             expect(pal.adjustedGross).toBe(convertStablefordToAGS(pal.totalStableford + 4, 10, 74, 18));
         } finally {

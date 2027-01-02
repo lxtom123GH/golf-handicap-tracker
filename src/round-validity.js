@@ -1,6 +1,7 @@
 // One validity contract for surfaces that count WHS rounds.
 
 import { isPlausibleRating } from './course-data.js';
+import { incompleteEighteenCount, tooFewForEighteenReason } from './finish-holes.js';
 
 export function isValidRound(round) {
     return !!round
@@ -34,6 +35,10 @@ export function appExcludedReason(round) {
     if (!round) return null;
     const stored = typeof round.notCountingReason === 'string' ? round.notCountingReason.trim() : '';
     if (stored) {
+        // Before the labels below: the same card may also lack a stroke index
+        // or a Daily Handicap, and the missing holes are the reason to show.
+        const scored = incompleteEighteenCount(round);
+        if (scored !== null) return tooFewForEighteenReason(18, scored).replace(/\.$/, '');
         if (/stroke index/i.test(stored)) return 'this tee has no stroke index, so the score isn’t capped';
         if (/No Daily Handicap is available/i.test(stored)) {
             return 'played without a confirmed Daily Handicap, so the score isn’t capped';
