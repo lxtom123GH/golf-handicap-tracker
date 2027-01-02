@@ -4,6 +4,7 @@
   "description": "Golf Handicap Tracker with Sequential Shot Tracking",
   "type": "module",
   "scripts": {
+    "demo:security": "node scripts/demo/seed-demo.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
