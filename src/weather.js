@@ -28,12 +28,15 @@ export async function fetchCurrentWeather(lat, lon) {
         const data = await res.json();
         const c = data.current;
         if (!c) return null;
+        // Missing readings must not become zero or NaN in the cached distance estimate.
+        const reading = value => typeof value === 'string' && value.trim() ? Number(value) : value;
         const wx = {
-            tempC: Number(c.temperature_2m),
-            windKmh: Number(c.wind_speed_10m),
-            windFromDeg: Number(c.wind_direction_10m),
+            tempC: reading(c.temperature_2m),
+            windKmh: reading(c.wind_speed_10m),
+            windFromDeg: reading(c.wind_direction_10m),
             isRaining: Number(c.precipitation) > 0
         };
+        if (![wx.tempC, wx.windKmh, wx.windFromDeg].every(Number.isFinite)) return null;
         _cache = { at: Date.now(), lat, lon, wx };
         return wx;
     } catch (e) {
