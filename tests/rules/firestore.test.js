@@ -15,7 +15,7 @@ beforeAll(async () => {
     const started = Date.now();
     const port = Number(process.env.EMU_FIRESTORE_PORT || 8080);
     testEnv = await initializeTestEnvironment({
-        projectId: 'demo-golf-tracker',
+        projectId: 'demo-golf',
         firestore: {
             rules: readFileSync(resolve(__dirname, '../../firestore.rules'), 'utf8'),
             host: '127.0.0.1',
