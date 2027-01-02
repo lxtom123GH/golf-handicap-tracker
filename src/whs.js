@@ -711,12 +711,13 @@ async function updateUserHandicapIndexArray(index, canPublish) {
  * "+1.2", which is an index of -1.2; parseFloat("+1.2") is 1.2, about 2.5
  * strokes the wrong way on every Daily Handicap. "-1.2" is accepted too.
  * @param {string} typed - The prompt's text.
- * @returns {number} The index (negative for a plus handicap), or NaN.
+ * @returns {number} The finite index (negative for a plus handicap), or NaN.
  */
 export function parseDeclaredIndex(typed) {
     const s = String(typed).trim().replace(',', '.');
     if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s)) return NaN;
     const value = parseFloat(s);
+    if (!Number.isFinite(value)) return NaN;
     return s.startsWith('+') ? -value : value;
 }
 
