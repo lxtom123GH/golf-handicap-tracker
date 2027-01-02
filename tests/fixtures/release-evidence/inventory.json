@@ -1,0 +1,12 @@
+{
+    "plan": "Planned by Claude Opus 5.5 (fable). Executed by Codex.",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "author": "example-author",
+    "files": [
+        { "file": "tests/unit/example.test.js", "tests": 3 },
+        { "file": "tests/oncourse.test.js", "tests": 2 },
+        { "file": "tests/rules/example.test.js", "tests": 7 },
+        { "file": "tests/rules/another.test.js", "tests": 4 },
+        { "file": "tests/rules/storage.test.js", "tests": 8 }
+    ]
+}

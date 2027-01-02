@@ -1,0 +1,35 @@
+{
+    "plan": "Planned by Claude Opus 5.5 (fable). Executed by Codex.",
+    "runs": [
+        {
+            "suite": "unit", "services": [],
+            "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifact": "example-unit",
+            "exit": 0, "success": true, "total": 5, "passed": 5, "failed": 0, "skipped": 0, "todo": 0,
+            "files": [
+                { "file": "tests/unit/example.test.js", "passed": 3 },
+                { "file": "tests/oncourse.test.js", "passed": 2 }
+            ]
+        },
+        {
+            "suite": "firestore", "services": ["firestore"],
+            "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifact": "example-firestore",
+            "exit": 0, "success": true, "total": 11, "passed": 11, "failed": 0, "skipped": 0, "todo": 0,
+            "files": [
+                { "file": "tests/rules/example.test.js", "passed": 7 },
+                { "file": "tests/rules/another.test.js", "passed": 4 }
+            ]
+        },
+        {
+            "suite": "storage", "services": ["firestore", "storage"],
+            "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifact": "example-cross-service",
+            "exit": 0, "success": true, "total": 8, "passed": 8, "failed": 0, "skipped": 0, "todo": 0,
+            "files": [{ "file": "tests/rules/storage.test.js", "passed": 8 }]
+        }
+    ],
+    "browser": { "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifact": "example-browser", "status": "passed" },
+    "reconnect": { "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifact": "example-reconnect", "status": "passed" },
+    "review": {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifact": "example-review",
+        "status": "approved", "reviewer": "example-reviewer", "independent": true
+    }
+}
