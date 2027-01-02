@@ -1,3 +1,4 @@
+import { saveRepair } from '../save-mode.js';
 import { playerHandicapCategory, categoryForRating } from '../handicap-category.js';
 import { userErrorMessage } from '../user-messages.js';
 import { AppState, mutateList } from '../state.js';
@@ -1037,17 +1038,27 @@ export async function discardRound() {
 }
 
 async function discardRoundOnce() {
-    const { endRoundCleanup, roundAlreadySaved } = await import('../oncourse.js');
-    // Review P1: saving doesn't end the round (the locker room does), and a
-    // reload there restores it as live. Abandoning THAT must never delete the
-    // saved handicap round or its shots: leave it, keep the data.
-    if (roundAlreadySaved(AppState.activeRoundId)) {
+    const { endRoundCleanup, leaveRoundMessage, roundAlreadySaved } = await import('../oncourse.js');
+    if (saveRepair) {
+        const message = leaveRoundMessage(AppState.activeRoundId, AppState.currentUser?.uid);
+        if (message) {
+            if (confirm(message)) endRoundCleanup();
+            return;
+        }
+        if (AppState.draftUid) {
+            const { discardDraft } = await import('../persistence.js');
+            if (discardDraft(AppState.activeRoundId, AppState.currentUser?.uid, AppState.draftUid)) endRoundCleanup();
+            return;
+        }
+    } else if (roundAlreadySaved(AppState.activeRoundId)) {
         if (confirm("This round was already sent to save. Leave it? It and its shots are kept (nothing is deleted).")) {
             endRoundCleanup();
         }
         return;
     }
-    if (confirm("Abandon this round? Its scores and ALL logged shots will be deleted.")) {
+    if (confirm(saveRepair
+        ? "Abandon this round? Its scores will be removed from this phone. Logged shots will be deleted if sync succeeds."
+        : "Abandon this round? Its scores and ALL logged shots will be deleted.")) {
         // F-18: abandoning a round is a LOCAL decision and must never
         // depend on connectivity. The local teardown used to sit behind
         // `await batch.commit()`, which under persistentLocalCache never
@@ -1060,7 +1071,7 @@ async function discardRoundOnce() {
 
         const { showToast } = await import('./score-input.js');
         endRoundCleanup();
-        showToast("Round & Shots discarded 🗑️");
+        showToast(saveRepair ? "Round discarded on this phone 🗑️" : "Round & Shots discarded 🗑️");
 
         try {
             const { db } = await import('../firebase-config.js');

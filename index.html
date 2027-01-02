@@ -632,6 +632,7 @@
 
             <!-- Setup Screen -->
             <div id="oncourse-setup" class="card">
+                <section id="oc-local-cards" class="hidden" aria-live="polite"></section>
                 <h2 style="margin-bottom:20px;">⛳ Start New Round</h2>
                 <div id="oc-round-in-use" class="hidden">
                     <p role="status"></p>
@@ -1362,6 +1363,9 @@
                         <div id="oc-finish-unscored" class="hidden" role="status" style="overflow-wrap:anywhere;"></div>
                     </div>
                     <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px;">
+                        <p id="oc-save-plan" class="hidden" role="status" style="overflow-wrap:anywhere;"></p>
+                        <p id="oc-save-feedback" class="hidden" role="status"></p>
+                        <section id="oc-refused-copies" class="hidden" style="overflow-wrap:anywhere;"></section>
                         <button type="button" id="btn-oc-save-whs" class="btn btn-primary"
                             style="padding:15px; font-size:1.1rem; background-color: var(--success-readable);">Confirm & Save
                             Round</button>
@@ -1517,6 +1521,7 @@
                     style="display:flex; flex-direction:column; gap:8px; margin-top:10px; text-align:left;"></div>
 
                 <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 30px;">
+                    <button id="btn-post-retry" class="btn btn-primary hidden">Check and retry save</button>
                     <button id="btn-post-analyze" class="btn btn-primary"
                         style="width:100%; padding: 15px; font-size: 1.1rem;">📊 Run Stat Analysis</button>
                     <button id="btn-post-audio" class="btn btn-secondary"
