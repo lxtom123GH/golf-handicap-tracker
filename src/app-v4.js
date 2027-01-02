@@ -61,6 +61,7 @@ checkAppVersion();
 // sw.js owns its cache lifecycle now (activate() drops old cache names).
 
 import { UI, setupTabs, switchTab } from './ui.js';
+import { bindCoursePreview } from './course-preview.js';
 import { setupAuthUI } from './auth-v2.js';
 import { listenToWHSRounds, addRound, bindStartingIndexButton, indexOnDate, fetchIndexHistory, calculatedIndexFor } from './whs.js';
 import { initCompetitions } from './competitions.js';
@@ -164,6 +165,7 @@ async function bootstrapApplication() {
 
 // Kickoff Authentication Flow
 setupAuthUI(bootstrapApplication);
+bindCoursePreview();
 
 // ==========================================
 // WHS Manual Round Logging
