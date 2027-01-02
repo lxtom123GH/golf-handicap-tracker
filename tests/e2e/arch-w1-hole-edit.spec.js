@@ -142,6 +142,47 @@ for (const [name, { open, tap, before, after, shot }] of Object.entries(shotTaps
     });
 }
 
+/**
+ * How often an immediate reload keeps a logged shot from the server is a race,
+ * so this records it by shot ID and asserts only what holds in every run.
+ * "Not on the server by the deadline" is all it can say: not that a shot is
+ * lost for good, nor that losing one is, or is not, expected.
+ */
+test('Log shot then an immediate reload, 6 times: every shot is on the device, the server holds no other, and the record says which it got by the deadline', async ({ page }, testInfo) => {
+    const TRIES = 6, DEADLINE_MS = 10_000;
+    await pinLegacyShotEntry(page);
+    const uid = await signUp(page);
+    const roundId = await resumeRound(page, uid, { mode: 'detailed' });
+    const tapped = [], started = Date.now();
+    for (let i = 0; i < TRIES; i++) {
+        await openShot(page);
+        const { soon } = await tapAndReload(page, LOG);
+        tapped.push(...(soon?.currentHoleShots ?? []).map(s => s.id).filter(id => !tapped.includes(id)));
+    }
+    const deadline = Date.now() + DEADLINE_MS; // counted from the last reload
+    let server;
+    do {
+        await page.waitForTimeout(500);
+        server = await findDocs('shots', 'roundId', roundId);
+    } while (server.length < TRIES && Date.now() < deadline);
+    const device = (await snapshot(page)).currentHoleShots;
+    const onDevice = device.map(s => s.id), onServer = server.map(s => s._id);
+    const record = {
+        tries: TRIES, deadlineMs: DEADLINE_MS, tookMs: Date.now() - started, tapped, onDevice, onServerByDeadline: tapped.filter(id => onServer.includes(id)),
+        notOnServerByDeadline: tapped.filter(id => !onServer.includes(id)), unknownOnServer: onServer.filter(id => !tapped.includes(id)),
+    };
+    console.log('LOST-SHOT RECORD ' + JSON.stringify(record));
+    await testInfo.attach('lost-shot-record.json', { body: JSON.stringify(record, null, 2), contentType: 'application/json' });
+
+    expect(tapped).toHaveLength(TRIES);
+    expect(onDevice).toEqual(tapped);
+    expect(record.unknownOnServer).toEqual([]);
+    // One document for each shot it has: the same shot under the same ID, never twice.
+    const numbers = Object.fromEntries(device.map(s => [s.id, s.shotNumber]));
+    expect(new Set(Object.values(numbers)).size).toBe(TRIES);
+    expect(server.map(s => s.shotNumber)).toEqual(onServer.map(id => numbers[id]));
+});
+
 test('a full device: the golfer is told, the tap stays on screen, and the next tap after space returns saves it', async ({ page }) => {
     const uid = await signUp(page);
     await resumeRound(page, uid);
@@ -181,53 +222,75 @@ async function openHole1InReview(page) {
     await page.locator('#oc-hole-editor-modal [onclick="adjustEditorField(\'penalties\', 1)"]').click();
 }
 const allScores = async page => (await snapshot(page)).liveRoundGroups.map(p => p.scores);
+/** The current hole and every player's whole score and stat maps, as stored; the cards on screen must agree. */
+async function wholeCard(page) {
+    const { currentHole, liveRoundGroups } = await snapshot(page);
+    expect(await cardScores(page)).toEqual(liveRoundGroups.map(p => p.scores[currentHole] ?? 0));
+    return { hole: currentHole, players: liveRoundGroups.map(p => ({ scores: p.scores, simpleStats: p.simpleStats })) };
+}
+async function reloadRound(page) {
+    await page.reload();
+    await expect(page.locator('#oc-group-scores .btn-grid-plus')).toHaveCount(2, { timeout: 20_000 });
+}
+const blank = { scores: {}, simpleStats: {} };
 
-test('double taps count once on Log shot and Review Save, + counts both, and no other hole changes', async ({ page }) => {
+test('double taps count once on Log shot and Review Save, + counts both, and no other hole changes, before and after a reload', async ({ page }) => {
     await pinLegacyShotEntry(page);
     const uid = await signUp(page);
     const roundId = await resumeRound(page, uid, { mode: 'detailed' });
+    async function expectCard(players) {
+        expect(await wholeCard(page)).toEqual({ hole: 1, players });
+        await reloadRound(page);
+        expect(await wholeCard(page)).toEqual({ hole: 1, players });
+    }
+    // + is the one control here where both taps are deliberate: two taps, two strokes.
     await plus(page, 1).dblclick();
-    expect(await cardScores(page)).toEqual([0, 2]);
-    expect(await allScores(page)).toEqual([{}, { 1: 2 }]);
+    const guest = { scores: { 1: 2 }, simpleStats: {} };
+    await expectCard([blank, guest]);
 
+    // One deliberate tap logs one shot with no club or lie: one stroke, no stats.
     await openShot(page);
     await doubleTap(page, LOG);
     await expect(page.locator('#oncourse-wizard')).toBeHidden();
     await page.keyboard.press('Escape'); // closes what the second tap opens today
     await expect(page.locator('#big-numbers-view')).toBeHidden();
-    expect((await cardScores(page))[0]).toBe(1);
-    expect(await allScores(page)).toEqual([{ 1: 1 }, { 1: 2 }]);
+    await expectCard([{ scores: { 1: 1 }, simpleStats: {} }, guest]);
     expect((await snapshot(page)).currentHoleShots).toHaveLength(1);
     await expect.poll(async () => (await findDocs('shots', 'roundId', roundId)).length).toBe(1);
 
+    // One deliberate Save adds the one penalty and stores the putts and GIR it showed.
     await openHole1InReview(page);
     await doubleTap(page, '#btn-editor-save');
     await page.waitForTimeout(500);
-    expect(await allScores(page)).toEqual([{ 1: 2 }, { 1: 2 }]);
+    await expectCard([{ scores: { 1: 2 }, simpleStats: { 1: { putts: 0, gir: false } } }, guest]);
 });
 
 // A screen fault, not an owner decision: the golfer pressed one button, it did
 // its job, and the same gesture then worked a control they could not see. No
-// choice of rule asks for that. No score changes in these three cases.
+// choice of rule asks for that. In each case only the first tap is deliberate:
+// `mine` is the golfer's whole card after that one tap, the guest's is blank.
+const bigNumbers = async page => await page.locator('#big-numbers-view').isVisible() ? 'open' : 'closed';
+const editor = async page => await page.locator('#oc-hole-editor-modal').isVisible() ? page.locator('#hole-editor-title').innerText() : 'closed';
+const currentHole = async page => (await snapshot(page)).currentHole;
 const DOUBLE_TAP_FAULTS = {
     'Log shot opens Big numbers': {
         act: async page => { await openShot(page); await doubleTap(page, LOG); },
-        read: async page => ({ bigNumbers: await page.locator('#big-numbers-view').isVisible() }),
-        today: { bigNumbers: true }, wanted: { bigNumbers: false }, scores: { 1: 1 },
+        read: bigNumbers, today: { before: 'open', after: 'closed' }, wanted: { before: 'closed', after: 'closed' },
+        mine: { scores: { 1: 1 }, simpleStats: {} },
     },
     'Review Save opens the editor of another hole': {
         act: async page => { await openHole1InReview(page); await doubleTap(page, '#btn-editor-save'); },
-        read: async page => ({ editor: await page.locator('#oc-hole-editor-modal').isVisible() ? await page.locator('#hole-editor-title').innerText() : 'closed' }),
-        today: { editor: 'Hole 27 Editor' }, wanted: { editor: 'closed' }, scores: { 1: 1 },
+        read: editor, today: { before: 'Hole 27 Editor', after: 'closed' }, wanted: { before: 'closed', after: 'closed' },
+        mine: { scores: { 1: 1 }, simpleStats: { 1: { putts: 0, gir: false } } },
     },
     'Log shot on the play map moves the round to the next hole': {
         map: true,
         act: async page => { await openShot(page); await doubleTap(page, LOG); },
-        read: async page => ({ hole: (await snapshot(page)).currentHole }),
-        today: { hole: 2 }, wanted: { hole: 1 }, scores: { 1: 1 },
+        read: currentHole, today: { before: 2, after: 2 }, wanted: { before: 1, after: 1 },
+        mine: { scores: { 1: 1 }, simpleStats: {} },
     },
 };
-for (const [name, { map, act, read, today, wanted, scores }] of Object.entries(DOUBLE_TAP_FAULTS)) {
+for (const [name, { map, act, read, today, wanted, mine }] of Object.entries(DOUBLE_TAP_FAULTS)) {
     test.describe(`the second tap of a double tap on ${name}`, () => {
         let seen;
         test.beforeEach(async ({ page }) => {
@@ -235,16 +298,26 @@ for (const [name, { map, act, read, today, wanted, scores }] of Object.entries(D
             else await pinLegacyShotEntry(page);
             const uid = await signUp(page);
             await resumeRound(page, uid, { mode: 'detailed', playMode: map ? 'on' : 'off' });
-            if (map) await expect(page.locator('body')).toHaveClass(/play-quick/, { timeout: 15_000 });
+            const ready = async () => { if (map) await expect(page.locator('body')).toHaveClass(/play-quick/, { timeout: 15_000 }); };
+            // The first tap did its job, once, and nobody's card shows anything else.
+            async function look() {
+                const { hole, players } = await wholeCard(page);
+                expect(players).toEqual([mine, blank]);
+                if (!map) expect(hole).toBe(1); // on the map the hole is the fault itself
+                return read(page);
+            }
+            await ready();
             await act(page);
             await page.waitForTimeout(500);
-            expect(await allScores(page)).toEqual([scores, {}]); // the first tap did its job, once
-            seen = await read(page);
+            const before = await look();
+            await reloadRound(page);
+            await ready();
+            seen = { before, after: await look() };
         });
         test('CURRENT FAULT: it does', () => {
             expect(seen).toEqual(today);
         });
-        test('it does nothing', () => {
+        test('it does nothing, before or after a reload', () => {
             expect(Object.keys(seen)).toEqual(Object.keys(wanted));
             test.fail();
             expect(seen).toEqual(wanted);

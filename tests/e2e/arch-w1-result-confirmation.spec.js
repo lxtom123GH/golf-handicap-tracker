@@ -142,7 +142,32 @@ test('refused while the locker room is open: the screen says not saved and the b
     });
 });
 
-const NOT_SAVED = /not saved|could not save|refused|not confirmed/i;
+/**
+ * Messages on screen that say THIS round was not saved. No screen has one
+ * today, so there is no selector to name. What a fix is assumed to do: keep a
+ * message on screen that, within one short block (300 characters), says a
+ * round or card was not saved, refused or not confirmed, and names the course.
+ * The course tells this round apart because the browser holds no other saved
+ * round, which the setup checks. "Your round was not saved" alone is not enough
+ * away from the locker room: a phone keeps up to five backups. A fix that names
+ * the round another way, say by date, must add that here.
+ */
+const notSavedMessages = page => page.evaluate(() => {
+    const about = text => text.length <= 300 && /keperra/i.test(text) && (
+        /\b(round|card)\b[^.!\n]*\b(not saved|refused|not confirmed)\b/i.test(text)
+        || /\b(could not|couldn.t) save\b[^.!\n]*\b(round|card)\b/i.test(text));
+    const hits = [...document.body.querySelectorAll('*')]
+        .filter(el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && about(el.innerText ?? ''));
+    return hits.filter(el => !hits.some(other => other !== el && el.contains(other))).map(el => el.innerText.trim());
+});
+/** Put one message on screen the way the app's own toast does. */
+const showMessage = (page, text) => page.evaluate(text => {
+    const el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.className = 'app-toast';
+    el.textContent = text;
+    document.body.appendChild(el);
+}, text);
 for (const leave of ['returning Home', 'a reload']) {
     test.describe(`refused after ${leave}`, () => {
         let round;
@@ -171,17 +196,34 @@ for (const leave of ['returning Home', 'a reload']) {
                 await expect.poll(() => answers.some(t => /permission[-_ ]denied|insufficient permissions/i.test(t)), { timeout: 60_000 }).toBe(true);
             }
             await page.waitForTimeout(2000);
-            expect((await facts(page, round)).onServer).toBe(false);
+            // This round's own record is the only one on the device, and the server has no copy.
+            const { backups, onServer } = await facts(page, round);
+            expect(backups.map(b => b.roundId)).toEqual([round.roundId]);
+            expect(onServer).toBe(false);
         });
-        test('CURRENT FAULT: nothing on screen says the round was not saved', async ({ page }) => {
-            expect(await page.locator('body').innerText()).not.toMatch(NOT_SAVED);
+        test('CURRENT FAULT: nothing on screen says this round was not saved', async ({ page }) => {
+            expect(await notSavedMessages(page)).toEqual([]);
             // Only the page that made the save can correct its backup.
             expect((await facts(page, round)).backups).toEqual(backup(round, leave === 'a reload'));
         });
-        test('the golfer is told the round was not saved', async ({ page }) => {
-            const text = await page.locator('body').innerText();
+        test('the golfer is told this round was not saved', async ({ page }) => {
+            const messages = await notSavedMessages(page);
             test.fail();
-            expect(text).toMatch(NOT_SAVED);
+            expect(messages).not.toEqual([]);
+        });
+        test('the check for that message ignores an unrelated "could not save" and finds one about this round', async ({ page }) => {
+            for (const unrelated of [
+                'Could not save your drawn lines. Keep this video open and try Save again.',
+                'Could not save the hole map for Keperra – West Course.',
+                'Your round at Ashgrove GC was not saved to the cloud.',
+            ]) {
+                await showMessage(page, unrelated);
+                await expect(page.getByText(unrelated)).toBeVisible();
+            }
+            expect(await notSavedMessages(page)).toEqual([]);
+            const told = 'Your round at Keperra – West Course was not saved to the cloud (refused).';
+            await showMessage(page, told);
+            expect(await notSavedMessages(page)).toEqual([told]);
         });
     });
 }
