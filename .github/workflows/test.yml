@@ -65,6 +65,13 @@ jobs:
     - name: Run Unit Tests (tests/unit + oncourse)
       run: npx vitest run tests/unit tests/oncourse.test.js
 
+    - name: Demo build cannot reach live Firebase, production has no demo code
+      run: |
+        npm run build:demo
+        node scripts/check-demo-bundle.mjs demo
+        npm run build
+        node scripts/check-demo-bundle.mjs prod
+
     - name: Run published GA acceptance examples
       run: npm run test:acceptance
 

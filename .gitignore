@@ -31,3 +31,4 @@ test-results/.last-run.json
 
 # Private agent context, copied in by a local hook
 CLAUDE.local.md
+demo-site/public

@@ -1,0 +1,30 @@
+name: Deploy Golf demo (manual only)
+
+# DRAFT FOR DECISION. Nothing runs this automatically. It builds the no-login
+# demo (src/demo/, fake Firebase) and deploys only that static site.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:demo
+      - run: node scripts/check-demo-bundle.mjs demo
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GOLF_HANDICAP_TRACKER_B677C }}
+          projectId: golf-handicap-tracker-b677c
+          entryPoint: demo-site
+          # Alex's choice (not decided yet):
+          # (a) free second Hosting site: add "site" to demo-site/firebase.json, use channelId: live
+          # (b) no new site: use channelId: demo with expires: 30d
+          channelId: demo
+          expires: 30d
