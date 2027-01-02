@@ -8,11 +8,15 @@
 //
 // Usage: node scripts/delete-pr-preview.mjs <prNumber>
 // Env:   FIREBASE_SA_JSON (service-account JSON), FIREBASE_PROJECT (optional)
+import { cliUsage } from './lib/cli.js';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+cliUsage(import.meta.url, '<prNumber>',
+    'Delete the preview channels for one closed PR. Requires FIREBASE_SA_JSON. FIREBASE_PROJECT is optional.');
 
 const PROJECT = process.env.FIREBASE_PROJECT || 'golf-handicap-tracker-b677c';
 
@@ -26,9 +30,9 @@ export function channelsForPr(pr, channelNames) {
 }
 
 function firebase(args) {
-    // npx is a .cmd on Windows (the self-hosted runner), so go through the shell.
+    // The cleanup workflow uses npx without a local install. Windows uses a .cmd shim.
     return execFileSync('npx', ['--yes', 'firebase-tools@15', ...args, '--project', PROJECT, '--non-interactive'],
-        { encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
+        { encoding: 'utf8', shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
 function main() {

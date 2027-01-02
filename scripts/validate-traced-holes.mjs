@@ -5,17 +5,21 @@
 //
 //   node scripts/validate-traced-holes.mjs public/courses/keperra.traced.json
 //
-// The gate for machine-traced holes (docs/agent-briefs/HERMES-hole-tracing-brief.md).
+// Supply a generated trace file. Only the base course JSON ships in the checkout.
 // Exit 0 = every hole passes; otherwise each failure is printed with the
 // hole number and the rule. Rules are geometric, not aesthetic: a human
 // still eyeballs the PNGs before anything is merged.
 
+import { cliUsage } from './lib/cli.js';
 import { readFileSync } from 'node:fs';
 import { distanceM, makeFrame, toFrame, pointInRing, centroid, distanceToLineM } from '../src/geo.js';
 import { KEPERRA_GPS } from '../src/course-data.js';
 
+const usage = cliUsage(import.meta.url, '<file.json>',
+    'Check traced hole geometry and provenance. Exit 1 reports validation failures.');
+
 const path = process.argv[2];
-if (!path) { console.error('usage: node scripts/validate-traced-holes.mjs <file.json>'); process.exit(2); }
+if (!path) { console.error(usage); process.exit(2); }
 const course = JSON.parse(readFileSync(path, 'utf8'));
 const problems = [];
 const fail = (n, msg) => problems.push(`hole ${n}: ${msg}`);

@@ -1,7 +1,11 @@
 // One command, existing private-port demo harness, five isolated synthetic users.
+import { cliUsage } from './lib/cli.js';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+
+cliUsage(import.meta.url, '[--check] [--iphone-se]',
+    'Open five synthetic users on private emulator ports. Use --check for headless screenshots and --iphone-se for the small viewport.');
 
 export function uxHarnessCommand(args = []) {
     const allowed = new Set(['--check', '--iphone-se']);

@@ -6,6 +6,10 @@
  * an authorUid on holes the current run does not touch.
  */
 
+import { cliUsage } from './lib/cli.js';
+cliUsage(import.meta.url, '--help',
+    'Library only. Import stripIdentity(object) to clean a course object in place.');
+
 export const IDENTITY_KEYS = ['authorUid', 'uid', 'userId', 'email'];
 
 /** Delete every IDENTITY_KEYS key, at any depth, in place. Returns the input. */

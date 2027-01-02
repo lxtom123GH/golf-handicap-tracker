@@ -4,11 +4,11 @@
  * them into the shipped course file, ready for the existing validator and
  * merge pipeline.
  *
- * OWNER-RUN ONLY. Reads production Firestore through the Admin SDK with the
- * owner's credentials (mirrors scripts/seed_test_rounds.mjs). Default mode
- * is --dry-run, which needs no credentials at all.
+ * Install the dependencies in functions/ for the Admin SDK. Use --emulator
+ * for a local dry run. Without --emulator, --write reads production and
+ * is for the owner only.
  *
- *   node scripts/export-hand-traces.mjs --course keperra                (dry run)
+ *   node scripts/export-hand-traces.mjs --course keperra --emulator
  *   node scripts/export-hand-traces.mjs --course keperra --write
  *   node scripts/export-hand-traces.mjs --course keperra --key sa.json --write
  *
@@ -30,11 +30,18 @@
  *      scripts/merge-traced-holes.mjs afterwards, exactly as for a model run.
  */
 
+import { repoPath } from './lib/paths.js';
+import { cliUsage } from './lib/cli.js';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { EMULATOR_PROJECT_ID } from '../src/emulator-project.js';
 import { golfTag } from '../src/golf-tags.js';
 import { stripIdentity } from './strip-identity.mjs';
+
+const usage = cliUsage(import.meta.url, '--course <slug> [--emulator] [--write] [--key <file>]',
+    'Use --emulator for a local dry run. --write updates public/courses/<slug>.traced.json. Without --emulator, --write reads production (owner only).');
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -45,7 +52,7 @@ const has = (name) => args.includes(`--${name}`);
 
 const course = opt('course');
 if (!course) {
-    console.error('usage: node scripts/export-hand-traces.mjs --course <slug> [--write] [--key <sa.json>] [--emulator]');
+    console.error(usage);
     process.exit(1);
 }
 const write = has('write');
@@ -79,11 +86,21 @@ function toGeoFeature(stored) {
 let traces;
 if (write || has('emulator')) {
     // Admin SDK path (also the emulator path — no credentials needed there).
-    const { default: admin } = await import(path.resolve('functions/node_modules/firebase-admin/lib/index.js'));
+    const require = createRequire(new URL('../functions/package.json', import.meta.url));
+    let admin;
+    try {
+        admin = require('firebase-admin');
+    } catch (error) {
+        if (error.code !== 'MODULE_NOT_FOUND') throw error;
+        console.error('Install the dependencies in functions/ before exporting traces.', error.message);
+        process.exit(1);
+    }
     const options = { projectId: 'golf-handicap-tracker-b677c' };
     if (has('emulator')) {
-        process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
-        options.projectId = 'golf-handicap-tracker-b677c';
+        const port = Number(process.env.EMU_FIRESTORE_PORT || 8080);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid EMU_FIRESTORE_PORT');
+        process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${port}`;
+        options.projectId = EMULATOR_PROJECT_ID;
     } else if (opt('key')) {
         options.credential = admin.credential.cert(JSON.parse(fs.readFileSync(path.resolve(opt('key')), 'utf8')));
     } else {
@@ -139,8 +156,8 @@ for (const t of traces) {
 }
 
 // ---- merge -----------------------------------------------------------------
-const coursePath = path.resolve(`public/courses/${course}.json`);
-const tracedPath = path.resolve(`public/courses/${course}.traced.json`);
+const coursePath = repoPath(`public/courses/${course}.json`);
+const tracedPath = repoPath(`public/courses/${course}.traced.json`);
 const base = JSON.parse(fs.readFileSync(coursePath, 'utf8'));
 let out;
 if (fs.existsSync(tracedPath)) {
