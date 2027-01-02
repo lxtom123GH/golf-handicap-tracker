@@ -19,6 +19,7 @@ import { gaScoreRecord } from './ga-score-record.js';
 import { expectedNineDifferential, roundDifferential } from './differential.js';
 import { HandicapDecimal, formatHandicap, meanHandicap, roundHandicap } from './handicap-decimal.js';
 import { isValidRound, isCountingRound, appExcludedReason } from './round-validity.js';
+import { incompleteEighteenCount } from './finish-holes.js';
 
 // Re-exported so `import { expectedNineDifferential } from './whs.js'` keeps
 // working; the definitions now live in differential.js (F-6).
@@ -238,7 +239,10 @@ export function calculateIndex(rounds, lowHI = null, priorHI = null, established
     // AFTER the W4 validity filter but BEFORE the notCounting filter.
     // Record size and counting size are different quantities under the rules:
     // the caps gate on the former, the 5.2 table row on the latter.
-    const recordCount = gaScoreRecord(rounds.filter(isValidRound).map(r => ({ ...r, notCounting: false }))).completed.length;
+    // An incomplete 18 is not an acceptable score either: saving one must not
+    // be what brings the caps in. Rounds excluded under the old 14-hole rule
+    // carry a different reason and keep their place in the record.
+    const recordCount = gaScoreRecord(rounds.filter(r => isValidRound(r) && incompleteEighteenCount(r) === null).map(r => ({ ...r, notCounting: false }))).completed.length;
 
     // Soft/hard caps apply only once a Low HI exists (WHS: 20+ scores).
     if (lowHI != null && Number.isFinite(lowHI) && recordCount >= 20) {

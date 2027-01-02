@@ -45,11 +45,13 @@ describe('finish-holes helpers', () => {
     });
 });
 
-describe('WHS: 14 holes for an 18; unplayed holes are net par', () => {
-    it('an 18 with fewer than 14 holes scored has a reason not to count', () => {
-        expect(tooFewForEighteenReason(18, 13)).toMatch(/at least 14 holes/);
-        expect(tooFewForEighteenReason(18, 9)).toMatch(/^Only 9 holes scored/);
-        expect(tooFewForEighteenReason(18, 14)).toBeNull();
+describe('An 18 needs all 18 holes scored; unplayed holes are net par', () => {
+    it('an 18 with fewer than 18 holes scored has a reason not to count', () => {
+        expect(tooFewForEighteenReason(18, 13)).toMatch(/^Only 13 of 18 holes have a score/);
+        expect(tooFewForEighteenReason(18, 9)).toMatch(/^Only 9 of 18 holes have a score/);
+        expect(tooFewForEighteenReason(18, 14)).toMatch(/^Only 14 of 18 holes have a score/);
+        expect(tooFewForEighteenReason(18, 17)).toMatch(/not counted in this app's unofficial estimate/);
+        expect(tooFewForEighteenReason(18, 1)).toMatch(/^Only 1 of 18 holes has a score/);
         expect(tooFewForEighteenReason(18, 18)).toBeNull();
         expect(tooFewForEighteenReason(9, 5)).toBeNull();
     });
@@ -92,7 +94,7 @@ describe('openFinishModal', () => {
         sel.value = '18';
         sel.dispatchEvent(new Event('change'));
         expect(warn.classList.contains('hidden')).toBe(false);
-        expect(warn.textContent).toBe("You scored 9 holes but chose 18. Fewer than 14 holes won't count as an 18.");
+        expect(warn.textContent).toBe("You scored 9 holes but chose 18. This round will be saved in History but not counted in this app's unofficial estimate. The official Golf Australia handicap is what counts.");
         sel.value = '9';
         sel.dispatchEvent(new Event('change'));
         expect(warn.classList.contains('hidden')).toBe(true);
@@ -135,7 +137,7 @@ describe('openFinishModal', () => {
         AppState.liveRoundGroups = [card('me', Array.from({ length: 12 }, (_, i) => i + 1))];
         openFinishModal();
         expect(document.getElementById('oc-finish-holes').value).toBe('18');
-        expect(document.getElementById('oc-finish-holes-warn').textContent).toMatch(/Fewer than 14 holes won't count as an 18/);
+        expect(document.getElementById('oc-finish-holes-warn').textContent).toMatch(/saved in History but not counted in this app's unofficial estimate/);
     });
 
     it('a full 18 stays 18', () => {
