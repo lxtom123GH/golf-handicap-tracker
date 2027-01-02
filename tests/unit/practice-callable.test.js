@@ -1,21 +1,14 @@
 // @vitest-environment node
 // Exercise the real callable with local Firestore/Gemini doubles; no AI billing.
-import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { runInNewContext } from 'node:vm';
+import { describe, expect, it } from 'vitest';
+import { loadCallables } from './functions-fixture.js';
 
-const requireFunction = createRequire(new URL('../../functions/index.js', import.meta.url));
-const source = readFileSync(new URL('../../functions/index.js', import.meta.url), 'utf8');
 const steps = ['Start with a gate drill.', 'Practise distance control.', 'Finish with a challenge.'];
 
 function callable({ cached = false, noRounds = false, cachedDrill, modelData = { category: 'Putting', steps }, approved = true } = {}) {
     const writes = [];
     const reads = [];
     const filters = [];
-    const consumeQuota = vi.fn();
-    const generateContent = vi.fn(async () => ({ text: JSON.stringify(modelData) }));
-    const log = vi.fn();
     const doc = data => ({ exists: !!data, data: () => data });
     const documents = {
         'users/alice/practice_plans/active': doc(cached ? { status: 'active', drillId: 'cached', drill: cachedDrill } : null),
@@ -37,28 +30,9 @@ function callable({ cached = false, noRounds = false, cachedDrill, modelData = {
         async set(data) { writes.push({ path, data }); },
     });
     const db = { collection: name => ref(name) };
-    class HttpsError extends Error {
-        constructor(code, message) { super(message); this.code = code; }
-    }
-    const modules = {
-        'firebase-functions/v2/https': {
-            HttpsError, onCall: (options, handler) => Object.assign(handler, { options }),
-        },
-        'firebase-functions/v2/firestore': {
-            onDocumentCreated: vi.fn(), onDocumentDeleted: vi.fn(), onDocumentWritten: vi.fn(),
-        },
-        '@google/genai': { GoogleGenAI: class { models = { generateContent }; } },
-        'firebase-admin': { initializeApp() {}, firestore: () => db },
-        'firebase-admin/firestore': { FieldValue: { serverTimestamp: () => 'timestamp' } },
-        './quota': { checkAndConsumeQuota: consumeQuota },
-    };
-    const exports = {};
-    runInNewContext(source, {
-        exports, require: name => modules[name] || requireFunction(name),
-        console: { log, warn() {}, error() {} },
-        process: { env: { GEMINI_API_KEY: 'test-key' } },
-    });
-    return { run: exports.generatePracticePlan, writes, reads, filters, consumeQuota, generateContent, log };
+    const { handlers, consumeQuota, generateContent, log } = loadCallables(db);
+    generateContent.mockResolvedValue({ text: JSON.stringify(modelData) });
+    return { run: handlers.generatePracticePlan, writes, reads, filters, consumeQuota, generateContent, log };
 }
 
 describe('generatePracticePlan preferences boundary', () => {

@@ -273,7 +273,9 @@ function summariseShots(shots, { minShots = MIN_SHOTS_FOR_PATTERN, maxClubs = 2 
     for (const s of clubs) {
         const angle = typeof s.startAngleGapDeg === 'number' ? Math.abs(s.startAngleGapDeg) : 0;
         const long = typeof s.finish.meanLongM === 'number' ? Math.abs(s.finish.meanLongM) : 0;
-        const shapeChanged = modeOf(s.planned.shape) !== modeOf(s.executed.shape);
+        const plannedShape = modeOf(s.planned.shape);
+        const executedShape = modeOf(s.executed.shape);
+        const shapeChanged = plannedShape !== null && executedShape !== null && plannedShape !== executedShape;
         // One club, one lesson: rank by the biggest single gap. Degrees and
         // metres are not comparable, so each is scored against its own
         // "worth practising" threshold and the largest ratio wins.
@@ -313,9 +315,11 @@ function intentPromptSection(shots, opts) {
                 ? (summary.finish.meanLongM > 0 ? 'past' : 'short of')
                 : 'different from';
         const gap = unit ? `${Math.abs(gapValue)}${unit === 'deg' ? '°' : ' m'} ${direction} plan` : `${direction} plan`;
-        return `- ${club} (${summary.n} shots): ${summary.sentence} Gap: ${gapType}, ${gap}.`;
+        const verdict = modeOf(summary.planned.shape) && modeOf(summary.executed.shape)
+            ? `${summary.sentence} ` : '';
+        return `- ${club} (${summary.n} shots): ${verdict}Gap: ${gapType}, ${gap}.`;
     });
-    return `\nIntent vs execution (${considered} shots with both lines):\n${lines.join('\n')}`;
+    return `\nIntent vs execution (${considered} shots considered):\n${lines.join('\n')}`;
 }
 
 module.exports = {
