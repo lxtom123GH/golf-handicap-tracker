@@ -42,6 +42,17 @@ export function localToday() {
     return toLocalDateString(new Date());
 }
 
+/** Share one formatter across the series, picking up the local zone on each render. */
+export function trendDateLabels(scores) {
+    const options = { day: 'numeric', month: 'short' };
+    const formatter = new Intl.DateTimeFormat('en-AU', options);
+    return scores.map(({ date }) => {
+        const day = date?.toDate ? date.toDate() : new Date(date);
+        // Intl.format throws on an invalid date. Keep the existing label for it.
+        return Number.isNaN(day.getTime()) ? day.toLocaleDateString('en-AU', options) : formatter.format(day);
+    });
+}
+
 /**
  * Turns a YYYY-MM-DD day (what an `<input type="date">` gives you) into an
  * instant at LOCAL midnight. `new Date('2026-09-11')` parses as UTC midnight,
