@@ -42,7 +42,7 @@ const DB_NAME = 'golf-flightrec';
 const STORE = 'batches';
 
 /** Full build identity of the executing bundle (embedded at build time). */
-export function executingBuild() {
+function executingBuild() {
     try {
         const v = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
         const c = typeof __BUILD_COMMIT_FULL__ !== 'undefined' && __BUILD_COMMIT_FULL__ ? __BUILD_COMMIT_FULL__ : 'unknown';

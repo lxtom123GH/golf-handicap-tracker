@@ -83,7 +83,7 @@ export function chooseGoogleSignInMode(env = {}) {
 }
 
 /** The provider the button uses; always offer the account chooser. */
-export function buildGoogleProvider() {
+function buildGoogleProvider() {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     return provider;

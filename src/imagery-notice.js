@@ -12,7 +12,7 @@
 // service's own terms rather than asserting a version.
 export const QLD_IMAGERY_LICENCE_URL =
     'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer/info/iteminfo';
-export const QLD_IMAGERY_SOURCE_URL =
+const QLD_IMAGERY_SOURCE_URL =
     'https://www.data.qld.gov.au/dataset/queensland-imagery-latest-state-program-public-basemap-service';
 
 export const QLD_IMAGERY_NOTICE =

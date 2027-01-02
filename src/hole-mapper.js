@@ -32,7 +32,7 @@ export const MAPPER_KINDS = ['tee', 'fairway', 'green', 'bunker', 'water'];
 
 // Fill colours per kind — the same hues the overlay uses where they exist,
 // distinct where it does not. Rendered at 40% alpha, stroke at full.
-export const MAPPER_COLOURS = {
+const MAPPER_COLOURS = {
     tee: '#8b5cf6',
     fairway: '#16a34a',
     green: '#059669',

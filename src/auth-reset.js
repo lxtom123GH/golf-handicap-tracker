@@ -78,7 +78,7 @@ export async function requestPasswordReset(auth, rawEmail, options = {}) {
  * email goes out depends on an account existing for this address.
  * @param {string} email
  */
-export function sentMessage(email) {
+function sentMessage(email) {
     return `If an account exists for ${email}, a reset link is on its way. `
         + `It can take a few minutes - check spam. The link expires in an hour; `
         + `if you asked more than once, open the newest email.`;

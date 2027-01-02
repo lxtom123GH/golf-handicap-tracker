@@ -47,7 +47,7 @@ export function quickDrawUsable(points) {
 }
 
 /** On the green (or nearly): the putter is the likely club. */
-export const PUTT_M = 20;
+const PUTT_M = 20;
 
 /**
  * Is one-tap logging on? Map first shot entry + Play mode + a Detailed

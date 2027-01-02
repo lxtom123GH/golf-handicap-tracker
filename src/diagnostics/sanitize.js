@@ -14,7 +14,7 @@
 
 export const SCHEMA = 'golf-flightrec/1';
 
-export const EVENT_TYPES = new Set([
+const EVENT_TYPES = new Set([
     'boot', 'session', 'round_start', 'round_end', 'hole', 'score', 'tab',
     'gps', 'gps_err', 'gps_stop', 'net', 'vis', 'page', 'sw', 'error',
     'rejection', 'write', 'slow', 'rec', 'upload', 'auth',
@@ -74,7 +74,7 @@ const buildRe = v => (typeof v === 'string' && v.length <= 64 && BUILD_RE.test(v
 const en = set => v => (typeof v === 'string' && set.has(v)) ? v : undefined;
 const distOrNull = v => (v === null ? null : int(0, 2000)(v));
 
-export const FIELDS = {
+const FIELDS = {
     hole: int(0, 54), phys: int(0, 54), holes: int(0, 54), shot: int(0, 30),
     acc: num1(0, 100000), spd: num1(0, 500), age: int(0, 86400000),
     f: distOrNull, c: distOrNull, b: distOrNull,
@@ -91,7 +91,7 @@ export const FIELDS = {
     dropped: int(0, 1e9), evicted: int(0, 1e9), failed: int(0, 1e9), committed: int(0, 1e9),
 };
 
-export const MAX_KEYS = 24;
+const MAX_KEYS = 24;
 export const MAX_EVENT_BYTES = 400;
 
 /**

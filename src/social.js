@@ -166,7 +166,7 @@ async function loadFollowRequests() {
     }
 }
 
-export async function unfollowPlayer(targetUid) {
+async function unfollowPlayer(targetUid) {
     const myUid = AppState.currentUser.uid;
     // F-20: revoke the consent record first — the follower is allowed to, and
     // onFollowerWritten removes the following edge in response, so the two

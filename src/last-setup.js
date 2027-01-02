@@ -19,7 +19,7 @@ import { distanceM } from './geo.js';
 
 const MAX_SETUPS = 6;
 const MAX_PLAYERS = 8;
-export const GPS_PICK_RADIUS_M = 1500;
+const GPS_PICK_RADIUS_M = 1500;
 
 /** localStorage key for a user's remembered setups. */
 export function lastSetupKey(uid) {

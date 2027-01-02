@@ -15,7 +15,7 @@ import { isPerformanceRound } from './round-validity.js';
  * in the UI. This is honest benchmarking, NOT true strokes gained (which
  * needs per-shot distance/lie baselines the app doesn't capture).
  */
-export const HANDICAP_BENCHMARKS = [
+const HANDICAP_BENCHMARKS = [
     { maxHI: 5,   putts: 30, girPct: 56, firPct: 55 },
     { maxHI: 12,  putts: 32, girPct: 41, firPct: 50 },
     { maxHI: 20,  putts: 34, girPct: 27, firPct: 45 },
