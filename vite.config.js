@@ -8,6 +8,9 @@ import { readFileSync } from 'node:fs';
 // build moment + commit. ui.js renders these; the meta tag is now fallback only.
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
+const { hosting } = JSON.parse(readFileSync(new URL('./firebase.json', import.meta.url), 'utf8'));
+const siteHeaders = hosting.headers.find(rule => rule.source === '**').headers;
+
 let commit = 'local';
 try {
     commit = execSync('git rev-parse --short HEAD').toString().trim();
@@ -58,6 +61,9 @@ export const offlineShellManifest = () => ({
 
 export default defineConfig({
     plugins: [versionJson(), offlineShellManifest()],
+    preview: {
+        headers: Object.fromEntries(siteHeaders.map(({ key, value }) => [key, value]))
+    },
     define: {
         __APP_VERSION__: JSON.stringify(`v${pkg.version}`),
         __BUILD_STAMP__: JSON.stringify(stamp),
