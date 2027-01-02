@@ -1,0 +1,7 @@
+paths-ignore:
+  - '**/node_modules/**'
+  - '**/vendor/**'
+  - '**/dist/**'
+  - '**/generated/**'
+  - '**/coverage/**'
+  - '**/*.min.js'
