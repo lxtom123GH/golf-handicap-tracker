@@ -12,7 +12,7 @@ vi.mock('../../src/firebase-config.js', () => ({ db: {}, auth: {}, functions: {}
 vi.mock('firebase/firestore', () => ({
     collection: vi.fn(), query: vi.fn(), where: vi.fn(), orderBy: vi.fn(), onSnapshot: vi.fn(), addDoc: vi.fn(),
     serverTimestamp: vi.fn(), getDocs: vi.fn(async () => ({ forEach() {}, docs: [] })), doc: h.doc, deleteDoc: h.deleteDoc,
-    updateDoc: vi.fn(), getDoc: vi.fn(), setDoc: vi.fn(() => Promise.resolve()), arrayUnion: vi.fn(), arrayRemove: vi.fn(),
+    updateDoc: vi.fn(), getDoc: vi.fn(async () => ({ exists: () => false })), setDoc: vi.fn(() => Promise.resolve()), arrayUnion: vi.fn(), arrayRemove: vi.fn(),
     limit: vi.fn(),
 }));
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }));
@@ -34,6 +34,32 @@ const sessions = (n) => Array.from({ length: n }, (_, i) => ({
     id: `p${i}`, uid: 'me', drillId: 'bunker_game', drillName: `Drill ${i}`, score: 10 + i, date: new Date(2026, 9, 7 - i),
 }));
 const shown = (id) => !document.getElementById(id).classList.contains('hidden');
+
+it.each(['de-DE', 'ar-EG', 'th-TH'])(
+    'shows the local date in %s but exports an unambiguous calendar day', async locale => {
+        const date = new Date(2024, 1, 29, 0, 15);
+        const format = new Intl.DateTimeFormat(locale);
+        const display = vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function () {
+            return format.format(this);
+        });
+        const download = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:practice');
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            practice.initPractice();
+            AppState.currentPracticeRounds = [
+                { uid: 'me', drillName: 'Précision 東京', score: 9, date: { toDate: () => date } },
+            ];
+            practice.renderRecentPractice();
+            expect(document.querySelector('#practice-history-tbody td').textContent).toBe(format.format(date));
+            document.getElementById('btn-export-practice').click();
+            const [[blob]] = download.mock.calls;
+            expect(await blob.text()).toBe('Date,Drill,Score,Details\n2024-02-29,"Précision 東京",9,""');
+        } finally {
+            display.mockRestore();
+            download.mockRestore();
+            click.mockRestore();
+        }
+    });
 
 describe('Practice: last 5 sessions', () => {
     it('no sessions: the empty line shows and the table is hidden', () => {
